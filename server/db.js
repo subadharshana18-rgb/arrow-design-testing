@@ -27,6 +27,23 @@ async function openDatabase() {
     db.exec('ALTER TABLE users ADD COLUMN name_change TEXT');
   }
   db.exec(fs.readFileSync(schemaPath, 'utf8'));
+  const currentUsers = db.exec('PRAGMA table_info(users)');
+  const currentFields = currentUsers[0]?.values.map((row) => row[1]) ?? [];
+  if (currentFields.length && !currentFields.includes('is_admin')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
+  }
+  if (currentFields.length && !currentFields.includes('is_blocked')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_blocked INTEGER NOT NULL DEFAULT 0');
+  }
+  if (currentFields.length && !currentFields.includes('block_reason')) {
+    db.exec('ALTER TABLE users ADD COLUMN block_reason TEXT');
+  }
+  if (currentFields.length && !currentFields.includes('last_seen')) {
+    db.exec('ALTER TABLE users ADD COLUMN last_seen TEXT');
+  }
+  if (currentFields.length && !currentFields.includes('auth_provider')) {
+    db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'password'");
+  }
   saveDatabase(db);
   return db;
 }

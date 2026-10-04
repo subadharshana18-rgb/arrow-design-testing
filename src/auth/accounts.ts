@@ -1,6 +1,8 @@
 import { sha256 } from './hash';
 import type { Kv } from './storage';
 
+export type Role = 'user' | 'admin' | 'super';
+
 export type User = {
   id: string;
   /** Name entered the first time. Later edits do not replace this. */
@@ -9,9 +11,11 @@ export type User = {
   nameChange: string | null;
   email: string;
   guest: boolean;
+  role?: Role;
+  token?: string;
 };
 
-export type AuthFailure = 'name' | 'taken' | 'email' | 'password' | 'exists' | 'credentials' | 'storage' | 'google';
+export type AuthFailure = 'name' | 'taken' | 'email' | 'password' | 'exists' | 'credentials' | 'storage' | 'google' | 'blocked';
 
 type Account = User & {
   salt: string;
@@ -32,6 +36,7 @@ export const AUTH_MESSAGES: Record<AuthFailure, string> = {
   credentials: 'Email or password is incorrect.',
   storage: 'Could not save your account on this device.',
   google: 'Google sign-in did not finish. Try again.',
+  blocked: 'This account is blocked.',
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -374,6 +379,14 @@ export async function deleteAccount(store: Kv, user: User): Promise<{ ok: true }
   const remaining = loaded.accounts.filter((account) => account.id !== user.id);
   if (!(await writeAccounts(store, remaining))) return { error: 'storage' };
   return { ok: true };
+}
+
+export async function credentialRecord(store: Kv, userId: string) {
+  const loaded = await readAccounts(store);
+  if ('error' in loaded) return null;
+  const account = loaded.accounts.find((item) => item.id === userId);
+  if (!account?.salt || !account.hash) return null;
+  return { salt: account.salt, hash: account.hash };
 }
 
 export async function nameChangeRecord(store: Kv, user: User) {

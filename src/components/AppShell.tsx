@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 
@@ -55,9 +56,38 @@ export function AppShell() {
   const [toast, setToast] = useState('');
   const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
   const [giftOpen, setGiftOpen] = useState(false);
+  const { user, invite, clearInvite } = useSession();
+  const freePlay = user?.role === 'admin' || user?.role === 'super';
+  const [maintenance, setMaintenance] = useState<{ enabled: boolean; message: string } | null>(null);
   useEffect(() => {
     recordDailyLogin();
   }, []);
+  useEffect(() => {
+    let stop = false;
+    void fetch(`${apiBase()}/api/status`)
+      .then((response) => response.json())
+      .then((body) => {
+        if (!stop) setMaintenance({ enabled: Boolean(body.maintenance), message: String(body.message || '') });
+      })
+      .catch(() => undefined);
+    if (user?.guest) {
+      void fetch(`${apiBase()}/api/announcements?audience=guest`)
+        .then((response) => response.json())
+        .then((body: { announcements?: { subject?: string; message?: string }[] }) => {
+          const firstNotice = body.announcements?.[0];
+          if (!stop && firstNotice?.message) showToast(`${firstNotice.subject || 'Notice'}: ${firstNotice.message}`);
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      stop = true;
+    };
+  }, [user?.guest]);
+  useEffect(() => {
+    if (!invite) return;
+    showToast(`${invite.from} invited you. Code ${invite.code}`);
+    clearInvite();
+  }, [invite, clearInvite]);
   const slide = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
   const pill = useRef(new Animated.Value(0)).current;
@@ -119,7 +149,7 @@ export function AppShell() {
   }
 
   function playDuel() {
-    if (progress.lv < TWO_PLAYER_LEVEL) {
+    if (!freePlay && progress.lv < TWO_PLAYER_LEVEL) {
       showToast(`Reach level ${TWO_PLAYER_LEVEL} to play together`);
       return;
     }
@@ -129,7 +159,6 @@ export function AppShell() {
 
   const slot = navW > 0 ? (navW - 14) / TABS.length : 0;
   const shellWidth = wide ? Math.min(width - 48, 1120) : width;
-  const { user } = useSession();
   const stage = (
     <>
       {screen === 'home' ? (
@@ -140,7 +169,7 @@ export function AppShell() {
           onPlay={() => play(Math.min(progress.lv, SOLO_LEVEL_COUNT))}
           onDaily={() => go('daily', 1)}
           onGift={() => setGiftOpen(true)}
-          twoPlayer={progress.lv >= TWO_PLAYER_LEVEL}
+          twoPlayer={freePlay || progress.lv >= TWO_PLAYER_LEVEL}
           onRace={playDuel}
         />
       ) : null}
@@ -149,7 +178,8 @@ export function AppShell() {
           palette={palette}
           wide={wide}
           progress={progress}
-          twoPlayer={progress.lv >= TWO_PLAYER_LEVEL}
+          twoPlayer={freePlay || progress.lv >= TWO_PLAYER_LEVEL}
+          freePlay={freePlay}
           onPlay={play}
           onDuel={playDuel}
           onLocked={() => showToast(`Finish level ${progress.lv} first`)}
@@ -176,7 +206,8 @@ export function AppShell() {
             const coins = progress.coins + 10 * stars + (daily ? 30 : 0);
             const starsMap = { ...progress.stars, [String(levelNumber)]: Math.max(progress.stars[String(levelNumber)] || 0, stars) };
             const next = { ...progress, coins, stars: starsMap };
-            if (!daily && levelNumber === progress.lv) next.lv = progress.lv + 1;
+            if (!daily && freePlay) next.lv = Math.max(progress.lv, levelNumber + 1);
+            else if (!daily && levelNumber === progress.lv) next.lv = progress.lv + 1;
             if (daily && progress.daily !== todayKey()) {
               const key = todayKey();
               next.daily = key;
@@ -194,6 +225,15 @@ export function AppShell() {
       {screen === 'duel' ? <Duel palette={palette} onBack={() => go(prev === 'duel' ? 'home' : prev, -1)} /> : null}
     </>
   );
+
+  if (maintenance?.enabled && !freePlay) {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#0f172a', alignItems: 'center', justifyContent: 'center', padding: 28 }}>
+        <Text style={{ color: '#f8fafc', fontSize: 32, fontWeight: '800' }}>Maintenance</Text>
+        <Text style={{ color: '#cbd5e1', fontSize: 16, fontWeight: '700', textAlign: 'center', marginTop: 12 }}>{maintenance.message}</Text>
+      </View>
+    );
+  }
 
   if (wide) {
     const canvas = progress.theme === 'ink' ? '#0C0C0F' : progress.theme === 'sage' ? '#D5E2D2' : '#E6E0D4';
@@ -612,6 +652,7 @@ function Levels({
   onPlay,
   onDuel,
   onLocked,
+  freePlay = false,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
@@ -620,6 +661,7 @@ function Levels({
   onPlay: (level: number) => void;
   onDuel: () => void;
   onLocked: () => void;
+  freePlay?: boolean;
   wide?: boolean;
 }) {
   const starTotal = Object.values(progress.stars).reduce((sum, value) => sum + value, 0);
@@ -632,7 +674,7 @@ function Levels({
     <ScrollView style={{ alignSelf: 'stretch', flex: 1 }} contentContainerStyle={styles.lmap} showsVerticalScrollIndicator={false}>
       {Array.from({ length: end - start + 1 }, (_, index) => {
         const level = start + index;
-        const state = finished || level < progress.lv ? 'done' : level === reached ? 'cur' : 'lock';
+        const state = freePlay || finished || level < progress.lv ? 'done' : level === reached ? 'cur' : 'lock';
         return (
           <View key={level} style={{ alignItems: 'center', gap: 14 }}>
             <LevelNode
@@ -896,6 +938,8 @@ function Shop({
   onToast: (message: string) => void;
   wide?: boolean;
 }) {
+  const { user: shopUser } = useSession();
+  const freePlay = shopUser?.role === 'admin' || shopUser?.role === 'super';
   const packs = [
     [1, 30],
     [3, 80],
@@ -938,7 +982,7 @@ function Shop({
         <Text style={[styles.section, { color: palette.mute, marginTop: 8 }]}>Themes</Text>
         <View style={desk.packRow}>
           {THEMES.map((theme) => {
-            const locked = progress.lv < theme.unlock;
+            const locked = !freePlay && progress.lv < theme.unlock;
             const equipped = progress.theme === theme.name;
             return (
               <Pressable
@@ -997,7 +1041,7 @@ function Shop({
       </View>
       <View style={styles.tileRow}>
         {THEMES.map((theme) => {
-          const locked = progress.lv < theme.unlock;
+          const locked = !freePlay && progress.lv < theme.unlock;
           const equipped = progress.theme === theme.name;
           return (
             <Pressable
@@ -1033,12 +1077,14 @@ function Settings({
   onToast: (message: string) => void;
   wide?: boolean;
 }) {
+  const router = useRouter();
   const { user, signOut, rename, deleteAccount } = useSession();
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const shown = user ? user.nameChange || user.name : '';
+  const freePlay = user?.role === 'admin' || user?.role === 'super';
   const rows: { key: 'snd' | 'hap' | 'col' | 'rem'; mark: string; label: string }[] = [
     { key: 'snd', mark: '🔊', label: 'Sound' },
     { key: 'hap', mark: '📳', label: 'Haptics' },
@@ -1125,14 +1171,14 @@ function Settings({
                     accessibilityRole="button"
                     accessibilityLabel={theme.name}
                     onPress={() => {
-                      if (progress.lv < theme.unlock) onToast(`Reach level ${theme.unlock} to unlock`);
+                      if (!freePlay && progress.lv < theme.unlock) onToast(`Reach level ${theme.unlock} to unlock`);
                       else patchProgress({ theme: theme.name });
                     }}
                     style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: progress.theme === theme.name ? palette.ink : palette.soft, borderWidth: progress.theme === theme.name ? 3 : 1 }]}
                   >
                     <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', textTransform: 'capitalize' }}>{theme.name}</Text>
                     <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
-                      {progress.lv < theme.unlock ? `Level ${theme.unlock}` : progress.theme === theme.name ? 'In use' : 'Use'}
+                      {!freePlay && progress.lv < theme.unlock ? `Level ${theme.unlock}` : progress.theme === theme.name ? 'In use' : 'Use'}
                     </Text>
                   </Pressable>
                 ))}
@@ -1181,6 +1227,15 @@ function Settings({
                   <Text style={[styles.ctaText, { color: colors.accentInk }]}>
                     {deleteConfirm ? 'Tap again to delete' : 'Delete account'}
                   </Text>
+                </Pressable>
+              ) : null}
+              {freePlay ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push(user?.role === 'super' ? '/super-admin' : '/admin')}
+                  style={[styles.cta, { backgroundColor: palette.acc }]}
+                >
+                  <Text style={[styles.ctaText, { color: colors.accentInk }]}>Admin panel</Text>
                 </Pressable>
               ) : null}
               <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, marginTop: 4 }}>
@@ -1276,13 +1331,13 @@ function Settings({
             accessibilityRole="button"
             accessibilityLabel={theme.name}
             onPress={() => {
-              if (progress.lv < theme.unlock) onToast(`Reach level ${theme.unlock} to unlock`);
+              if (!freePlay && progress.lv < theme.unlock) onToast(`Reach level ${theme.unlock} to unlock`);
               else patchProgress({ theme: theme.name });
             }}
             style={[styles.tile, { backgroundColor: theme.swatch, borderColor: progress.theme === theme.name ? palette.ink : palette.soft, borderWidth: progress.theme === theme.name ? 3 : 1 }]}
           >
             <Text style={{ fontSize: 16, color: theme.name === 'ink' ? '#F1EFE8' : '#16161A' }}>
-              {progress.lv < theme.unlock ? '🔒' : progress.theme === theme.name ? '✓' : ''}
+              {!freePlay && progress.lv < theme.unlock ? '🔒' : progress.theme === theme.name ? '✓' : ''}
             </Text>
             <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
               {theme.name}
@@ -1332,6 +1387,15 @@ function Settings({
           <Text style={[styles.ctaText, { color: colors.accentInk }]}>
             {deleteConfirm ? 'Tap again to delete' : 'Delete account'}
           </Text>
+        </Pressable>
+      ) : null}
+      {freePlay ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push(user?.role === 'super' ? '/super-admin' : '/admin')}
+          style={[styles.cta, { backgroundColor: palette.acc, marginTop: 12 }]}
+        >
+          <Text style={[styles.ctaText, { color: colors.accentInk }]}>Admin panel</Text>
         </Pressable>
       ) : null}
       <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, marginTop: 16 }}>

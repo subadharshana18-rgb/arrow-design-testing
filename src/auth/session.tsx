@@ -1,7 +1,8 @@
-import { createContext, use, useEffect, useMemo, type PropsWithChildren } from 'react';
+import { createContext, use, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
+import { io } from 'socket.io-client';
 
-import { createAccount, deleteAccount as removeStoredAccount, matchAccount, nameChangeRecord, playAsGuest, renameUser, setUsername, signInWithGoogle, type AuthFailure, type User } from './accounts';
+import { createAccount, credentialRecord, deleteAccount as removeStoredAccount, matchAccount, nameChangeRecord, playAsGuest, renameUser, setUsername, signInWithGoogle, type AuthFailure, type Role, type User } from './accounts';
 import { grantSignupCoins, markJoined, resetProgress } from '../progress';
 import { apiBase } from '../net/server';
 import { deviceStore, SESSION_KEY, useStorageState } from './storage';
@@ -9,7 +10,9 @@ import { deviceStore, SESSION_KEY, useStorageState } from './storage';
 type SessionValue = {
   user: User | null;
   isLoading: boolean;
-  signIn: (email: string, password: string) => Promise<AuthFailure | null>;
+  signIn: (email: string, password: string) => Promise<AuthFailure | 'admin' | 'super' | null>;
+  invite: { code: string; from: string } | null;
+  clearInvite: () => void;
   signUp: (name: string, email: string, password: string) => Promise<AuthFailure | null>;
   continueAsGuest: () => Promise<AuthFailure | null>;
   continueWithGoogle: (profile: { sub: string; email: string; name: string }) => Promise<AuthFailure | null>;
@@ -97,6 +100,8 @@ function parseUser(session: string | null): User | null {
         nameChange: typeof value.nameChange === 'string' && value.nameChange ? value.nameChange : null,
         email: value.email,
         guest: value.guest === true,
+        role: value.role === 'admin' || value.role === 'super' ? value.role : 'user',
+        token: typeof value.token === 'string' ? value.token : undefined,
       };
     }
   } catch {
@@ -105,9 +110,65 @@ function parseUser(session: string | null): User | null {
   return null;
 }
 
+async function serverLogin(email: string, password: string): Promise<{ role: Role; user: User } | 'blocked' | null> {
+  if (!canReachAccountServer() && Platform.OS === 'web') return null;
+  try {
+    const response = await fetch(`${apiBase()}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    if (response.status === 403) return 'blocked';
+    if (!response.ok) return null;
+    const body = (await response.json()) as { token?: string; role?: Role; user?: { id?: string; username?: string; name?: string; email?: string } };
+    const role = body.role === 'super' || body.role === 'admin' ? body.role : 'user';
+    if (!body.token || !body.user?.id || !body.user.email) return null;
+    return {
+      role,
+      user: {
+        id: body.user.id,
+        name: body.user.username || body.user.name || 'Admin',
+        nameChange: null,
+        email: body.user.email,
+        guest: false,
+        role,
+        token: body.token,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function syncPlayer(user: User, provider: 'password' | 'guest' | 'google') {
+  if (!canReachAccountServer() && Platform.OS === 'web') return null;
+  const creds = user.guest ? null : await credentialRecord(deviceStore, user.id);
+  try {
+    const response = await fetch(`${apiBase()}/auth/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: user.id,
+        name: user.name,
+        nameChange: user.nameChange,
+        email: user.email || null,
+        guest: user.guest,
+        salt: creds?.salt ?? null,
+        hash: creds?.hash ?? null,
+        provider,
+      }),
+    });
+    if (response.status === 403) return 'blocked' as const;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function SessionProvider({ children }: PropsWithChildren) {
   const [[isLoading, session], setSession] = useStorageState(SESSION_KEY);
   const user = useMemo(() => parseUser(session), [session]);
+  const [invite, setInvite] = useState<{ code: string; from: string } | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -115,13 +176,38 @@ export function SessionProvider({ children }: PropsWithChildren) {
     markJoined();
   }, [user]);
 
+  useEffect(() => {
+    if (!user) return;
+    const socket = io(apiBase(), { transports: ['websocket', 'polling'] });
+    const announce = () => socket.emit('here', { userId: user.id, name: user.nameChange || user.name });
+    socket.on('connect', announce);
+    socket.on('invite', (body: { code?: string; from?: string }) => {
+      if (body?.code) setInvite({ code: String(body.code), from: String(body.from || 'Admin') });
+    });
+    const beat = setInterval(announce, 30000);
+    return () => {
+      clearInterval(beat);
+      socket.disconnect();
+    };
+  }, [user]);
+
   const value = useMemo<SessionValue>(
     () => ({
       user,
       isLoading,
+      invite,
+      clearInvite: () => setInvite(null),
       signIn: async (email, password) => {
+        const remote = await serverLogin(email, password);
+        if (remote === 'blocked') return 'blocked';
+        if (remote && (remote.role === 'admin' || remote.role === 'super')) {
+          setSession(JSON.stringify(remote.user));
+          return remote.role;
+        }
         const result = await matchAccount(deviceStore, { email, password });
         if ('error' in result) return result.error;
+        const access = await syncPlayer(result.user, 'password');
+        if (access === 'blocked') return 'blocked';
         setSession(JSON.stringify(result.user));
         return null;
       },
@@ -133,6 +219,11 @@ export function SessionProvider({ children }: PropsWithChildren) {
           await removeStoredAccount(deviceStore, result.user);
           return reserved;
         }
+        const access = await syncPlayer(result.user, 'password');
+        if (access === 'blocked') {
+          await removeStoredAccount(deviceStore, result.user);
+          return 'blocked';
+        }
         grantSignupCoins(result.user.id);
         markJoined();
         setSession(JSON.stringify(result.user));
@@ -141,6 +232,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
       continueAsGuest: async () => {
         const result = await playAsGuest(deviceStore);
         if ('error' in result) return result.error;
+        const access = await syncPlayer(result.user, 'guest');
+        if (access === 'blocked') return 'blocked';
         grantSignupCoins(result.user.id);
         markJoined();
         setSession(JSON.stringify(result.user));
@@ -158,6 +251,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
           }
           nextUser = claimed.user;
         }
+        const access = await syncPlayer(nextUser, 'google');
+        if (access === 'blocked') return 'blocked';
         grantSignupCoins(nextUser.id);
         markJoined();
         setSession(JSON.stringify(nextUser));
@@ -185,7 +280,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
       },
       signOut: () => setSession(null),
     }),
-    [isLoading, setSession, user],
+    [invite, isLoading, setSession, user],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

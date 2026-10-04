@@ -101,6 +101,7 @@ export const privacyPolicy: LegalSection[] = [
     heading: 'Information sent for online play',
     paragraphs: [
       'While you play online, the game sends what the match needs to the game server: your display name, the room, and the moves in that match. A live room is kept while the match runs.',
+      'Signing in also sends the account id, username, email, and password hash to the game server so the account can be managed. The password itself is not stored there.',
       'If you edit your name, the new name can be sent to the game server. The first name you chose stays on record, and the edited name is stored separately.',
     ],
   },

@@ -38,6 +38,14 @@ export default function LoginScreen() {
     setSubmitting(true);
     try {
       const error = await signIn(email, password);
+      if (error === 'super') {
+        router.replace('/super-admin');
+        return;
+      }
+      if (error === 'admin') {
+        router.replace('/admin');
+        return;
+      }
       if (error) {
         setErrors(fieldErrors(error));
         setSubmitting(false);

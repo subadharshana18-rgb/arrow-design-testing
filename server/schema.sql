@@ -9,6 +9,11 @@ CREATE TABLE IF NOT EXISTS users (
   password_salt TEXT,
   password_hash TEXT,
   is_guest INTEGER NOT NULL DEFAULT 0 CHECK (is_guest IN (0, 1)),
+  is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
+  is_blocked INTEGER NOT NULL DEFAULT 0 CHECK (is_blocked IN (0, 1)),
+  block_reason TEXT,
+  last_seen TEXT,
+  auth_provider TEXT NOT NULL DEFAULT 'password',
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   CHECK (
     (
@@ -89,6 +94,40 @@ CREATE TABLE IF NOT EXISTS usernames (
   user_id TEXT NOT NULL
 );
 
+-- Permanent sign-in history for admin analytics.
+CREATE TABLE IF NOT EXISTS login_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+-- System switches such as maintenance mode.
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- In-app notices for guests. They expire after about 7 days.
+CREATE TABLE IF NOT EXISTS announcements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  subject TEXT NOT NULL,
+  message TEXT NOT NULL,
+  audience TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  expires_at TEXT NOT NULL
+);
+
+-- A direct match invite from an admin.
+CREATE TABLE IF NOT EXISTS invites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  to_user_id TEXT NOT NULL,
+  from_name TEXT NOT NULL,
+  code TEXT NOT NULL,
+  delivered INTEGER NOT NULL DEFAULT 0 CHECK (delivered IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
 CREATE INDEX IF NOT EXISTS sessions_user_id ON sessions (user_id);
+CREATE INDEX IF NOT EXISTS login_events_user_id ON login_events (user_id, created_at);
 CREATE INDEX IF NOT EXISTS matches_code ON matches (code);
 CREATE INDEX IF NOT EXISTS match_players_user_id ON match_players (user_id);

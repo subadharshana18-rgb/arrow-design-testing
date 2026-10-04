@@ -3,6 +3,7 @@ const http = require('http');
 const cors = require('cors');
 const { Server } = require('socket.io');
 const { openDatabase, saveDatabase } = require('./db');
+const { registerAdmin, bootstrapAdmins } = require('./admin');
 
 const app = express();
 app.use(cors());
@@ -227,6 +228,85 @@ function hasEntryCoins(coins) {
 }
 
 const rooms = new Map();
+const live = new Map();
+
+function userIdFor(socketId) {
+  return live.get(socketId)?.userId || null;
+}
+
+function knownUser(userId) {
+  if (!database || !userId) return null;
+  const stmt = database.prepare('SELECT id FROM users WHERE id = ?');
+  stmt.bind([userId]);
+  const ok = stmt.step();
+  stmt.free();
+  return ok ? userId : null;
+}
+
+function accountBlocked(socket) {
+  const userId = userIdFor(socket.id);
+  if (!database || !userId) return false;
+  const stmt = database.prepare('SELECT is_blocked, email, is_admin FROM users WHERE id = ?');
+  stmt.bind([userId]);
+  const row = stmt.step() ? stmt.getAsObject() : null;
+  stmt.free();
+  if (!row || Number(row.is_blocked) !== 1) return false;
+  const superEmail = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+  if (superEmail && String(row.email || '').toLowerCase() === superEmail && Number(row.is_admin) === 1) return false;
+  socket.emit('error_msg', 'This account is blocked.');
+  return true;
+}
+
+function rememberMatch(room) {
+  if (!database) return;
+  try {
+    database.run('INSERT INTO matches (code, seed, mode, move_seconds, status) VALUES (?, ?, ?, ?, ?)', [
+      room.code,
+      room.seed,
+      room.mode,
+      room.moveSeconds,
+      'open',
+    ]);
+    const inserted = database.exec('SELECT last_insert_rowid()');
+    room.dbId = inserted[0]?.values?.[0]?.[0];
+    addMatchPlayer(room, room.players[0]);
+    saveDatabase(database);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function addMatchPlayer(room, player) {
+  if (!database || !room.dbId || !player) return;
+  database.run('INSERT INTO match_players (match_id, seat, user_id, name, emoji) VALUES (?, ?, ?, ?, ?)', [
+    room.dbId,
+    player.seat,
+    knownUser(userIdFor(player.id)),
+    String(player.name || 'Player').slice(0, 16),
+    player.emoji || '🚀',
+  ]);
+}
+
+function markMatch(room, status) {
+  if (!database || !room.dbId) return;
+  try {
+    if (status === 'finished') {
+      const winner = room.players.find((player) => player.id === room.winnerId);
+      database.run('UPDATE matches SET status = ?, winner_seat = ?, win_reason = ?, finished_at = ? WHERE id = ?', [
+        'finished',
+        winner?.seat ?? null,
+        room.winReason,
+        new Date().toISOString(),
+        room.dbId,
+      ]);
+    } else {
+      database.run('UPDATE matches SET status = ? WHERE id = ?', [status, room.dbId]);
+    }
+    saveDatabase(database);
+  } catch (error) {
+    console.error(error);
+  }
+}
 const EMOJIS = ['🚀', '🐯', '👑', '🐸', '🦊', '🐼'];
 const REACTIONS = ['🔥', '😱', '👏', '🚀', '😂', '💀'];
 const MOVE_SECONDS = new Set([0, 8, 12]);
@@ -318,6 +398,7 @@ function finish(room, seat, reason) {
   room.timer = null;
   room.turnDeadline = null;
   broadcast(room);
+  markMatch(room, 'finished');
 }
 
 function beginDuel(room) {
@@ -330,6 +411,7 @@ function beginDuel(room) {
   room.removed = [];
   room.reaction = null;
   armClock(room);
+  markMatch(room, 'playing');
 }
 
 function armClock(room) {
@@ -383,7 +465,21 @@ function blankRoom(code, host, extra) {
 }
 
 io.on('connection', (socket) => {
+  socket.on('here', ({ userId, name }) => {
+    const id = String(userId || '').trim();
+    if (!id) return;
+    live.set(socket.id, { userId: id, name: String(name || '').slice(0, 40), at: Date.now() });
+    if (!database) return;
+    try {
+      database.run('UPDATE users SET last_seen = ? WHERE id = ?', [new Date().toISOString(), id]);
+      saveDatabase(database);
+    } catch (error) {
+      console.error(error);
+    }
+  });
+
   socket.on('create', ({ name, emoji, mode, moveSeconds, coins }) => {
+    if (accountBlocked(socket)) return;
     if (!hasEntryCoins(coins)) {
       socket.emit('error_msg', 'You need 50 coins to play online.');
       return;
@@ -401,11 +497,13 @@ io.on('connection', (socket) => {
     };
     const room = blankRoom(makeCode(), host, { mode, moveSeconds: Number(moveSeconds) });
     rooms.set(room.code, room);
+    rememberMatch(room);
     socket.join(room.code);
     socket.emit('room', publicRoom(room));
   });
 
   socket.on('join', ({ code, name, emoji, coins }) => {
+    if (accountBlocked(socket)) return;
     if (!hasEntryCoins(coins)) {
       socket.emit('error_msg', 'You need 50 coins to play online.');
       return;
@@ -428,12 +526,19 @@ io.on('connection', (socket) => {
       socket.emit('error_msg', 'That room is full.');
       return;
     }
-    room.players.push({
+    const joiner = {
       id: socket.id,
       name: sanitizeName(name, 'Player 2'),
       emoji: sanitizeEmoji(emoji, '🐯'),
       seat: 2,
-    });
+    };
+    room.players.push(joiner);
+    try {
+      addMatchPlayer(room, joiner);
+      if (database) saveDatabase(database);
+    } catch (error) {
+      console.error(error);
+    }
     socket.join(room.code);
     beginDuel(room);
     broadcast(room);
@@ -499,6 +604,7 @@ io.on('connection', (socket) => {
       room.removed = [];
       room.reaction = null;
       armClock(room);
+      markMatch(room, 'playing');
       broadcast(room);
       return;
     }
@@ -517,6 +623,7 @@ io.on('connection', (socket) => {
     room.removed = [];
     room.reaction = null;
     armClock(room);
+    markMatch(room, 'playing');
     broadcast(room);
   });
 
@@ -579,6 +686,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
+    live.delete(socket.id);
     for (const [code, room] of rooms) {
       const index = room.players.findIndex((player) => player.id === socket.id);
       if (index === -1) continue;
@@ -601,9 +709,17 @@ io.on('connection', (socket) => {
 });
 
 const port = process.env.PORT || 3011;
+registerAdmin(app, {
+  getDb: () => database,
+  save: () => saveDatabase(database),
+  io,
+  rooms,
+  live,
+});
 openDatabase()
   .then((db) => {
     database = db;
+    bootstrapAdmins(db, () => saveDatabase(db));
     server.listen(port, () => {
       console.log(`Arrow Rush server listening on ${port}`);
     });
