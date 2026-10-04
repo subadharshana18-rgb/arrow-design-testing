@@ -1437,6 +1437,7 @@ type NetRoom = {
   hostId: string;
   turn: Seat;
   turnDeadline: number | null;
+  moveSeconds?: number;
   hearts: Record<Seat, number>;
   blasts: Record<Seat, number>;
   removed: string[];
@@ -1672,7 +1673,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           names={{ 1: seatName(1), 2: seatName(2) }}
           emoji={{ 1: '⚫', 2: '🔴' }}
           you={you}
-          moveSeconds={0}
+          moveSeconds={room.moveSeconds || 30}
           disabled={room.winnerId != null || room.turn !== you}
           sync={{
             turn: room.turn,

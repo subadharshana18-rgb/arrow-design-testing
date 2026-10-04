@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 
 import { canExit, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
@@ -298,12 +299,13 @@ export function SharedDuel({
           hearts={activeHearts[1]}
           blasts={goal > 1 ? `${activeBlasts[1]}/${goal}` : undefined}
           reaction={shownReaction?.seat === 1 ? shownReaction.emoji : null}
+          clock={activeTurn === 1 && secondsLeft != null ? { seconds: secondsLeft, ratio: timerRatio } : null}
         />
         <View style={styles.center}>
           {rocketsLeft > 0 ? (
             <Text style={styles.rocketCount}>{rocketsLeft === 1 ? '1 blue' : `${rocketsLeft} blue`}</Text>
           ) : null}
-          <Text style={styles.turn}>{secondsLeft == null ? emoji[activeTurn] : `${secondsLeft}s`}</Text>
+          <Text style={styles.turn}>{emoji[activeTurn]}</Text>
         </View>
         <PlayerCard
           emoji={emoji[2]}
@@ -314,6 +316,7 @@ export function SharedDuel({
           hearts={activeHearts[2]}
           blasts={goal > 1 ? `${activeBlasts[2]}/${goal}` : undefined}
           reaction={shownReaction?.seat === 2 ? shownReaction.emoji : null}
+          clock={activeTurn === 2 && secondsLeft != null ? { seconds: secondsLeft, ratio: timerRatio } : null}
         />
       </View>
       {moveSeconds > 0 ? (
@@ -375,6 +378,34 @@ export function SharedDuel({
   );
 }
 
+function TurnRing({ seconds, ratio, color, emoji }: { seconds: number; ratio: number; color: string; emoji: string }) {
+  const size = 46;
+  const stroke = 3.5;
+  const radius = (size - stroke) / 2;
+  const length = 2 * Math.PI * radius;
+  const remain = Math.max(0, Math.min(1, ratio));
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size} style={{ position: 'absolute', left: 0, top: 0 }}>
+        <Circle cx={size / 2} cy={size / 2} r={radius} stroke={colors.line} strokeWidth={stroke} fill="none" />
+        <Circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          stroke={seconds <= 5 ? colors.accent : color}
+          strokeWidth={stroke}
+          fill="none"
+          strokeDasharray={`${length} ${length}`}
+          strokeDashoffset={length * (1 - remain)}
+          strokeLinecap="round"
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </Svg>
+      <Text style={styles.emoji}>{emoji}</Text>
+    </View>
+  );
+}
+
 function PlayerCard({
   emoji,
   you,
@@ -383,6 +414,7 @@ function PlayerCard({
   hearts,
   blasts,
   reaction,
+  clock,
 }: {
   emoji: string;
   name: string;
@@ -392,20 +424,29 @@ function PlayerCard({
   hearts: number;
   blasts?: string;
   reaction: string | null;
+  clock?: { seconds: number; ratio: number } | null;
 }) {
   return (
     <View style={[styles.score, active && (tone === 'red' ? styles.scoreOnRed : styles.scoreOn)]}>
       {reaction ? <Text style={styles.bubble}>{reaction}</Text> : null}
-      <Text style={styles.emoji}>{emoji}</Text>
-      <Text style={[styles.player, tone === 'red' && styles.playerRed]} numberOfLines={1}>
-        {you ? 'You' : 'Opponent'}
-      </Text>
-      <Text style={styles.hearts}>
-        <Text style={{ color: hearts > 0 ? colors.accent : colors.line }}>{'♥'.repeat(Math.max(hearts, 0))}</Text>
-        <Text style={styles.heartsEmpty}>{'♡'.repeat(Math.max(0, START_HEARTS - hearts))}</Text>
-      </Text>
+      <View style={styles.profileRow}>
+        {clock ? (
+          <TurnRing seconds={clock.seconds} ratio={clock.ratio} color={tone === 'red' ? colors.red : colors.text} emoji={emoji} />
+        ) : (
+          <Text style={styles.emoji}>{emoji}</Text>
+        )}
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.player, tone === 'red' && styles.playerRed]} numberOfLines={1}>
+            {you ? 'You' : 'Opponent'}
+          </Text>
+          <Text style={styles.hearts}>
+            <Text style={{ color: hearts > 0 ? colors.accent : colors.line }}>{'♥'.repeat(Math.max(hearts, 0))}</Text>
+            <Text style={styles.heartsEmpty}>{'♡'.repeat(Math.max(0, START_HEARTS - hearts))}</Text>
+          </Text>
+        </View>
+      </View>
       {blasts ? <Text style={styles.blasts}>{blasts} blasts</Text> : null}
-      {active ? <Text style={styles.yourTurn}>Turn</Text> : null}
+      {active ? <Text style={styles.yourTurn}>{clock ? `${clock.seconds}s` : 'Turn'}</Text> : null}
     </View>
   );
 }
@@ -443,6 +484,11 @@ const styles = StyleSheet.create({
   },
   emoji: {
     fontSize: 22,
+  },
+  profileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   player: {
     color: colors.text,

@@ -310,6 +310,7 @@ function markMatch(room, status) {
 const EMOJIS = ['🚀', '🐯', '👑', '🐸', '🦊', '🐼'];
 const REACTIONS = ['🔥', '😱', '👏', '🚀', '😂', '💀'];
 const MOVE_SECONDS = new Set([0, 8, 12]);
+const DUEL_MOVE_SECONDS = 30;
 
 function makeCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -457,7 +458,7 @@ function blankRoom(code, host, extra) {
     code,
     seed: Math.floor(Math.random() * 1_000_000_000),
     mode: extra.mode === 'rocket3' ? 'rocket3' : extra.mode === 'duel' ? 'duel' : 'rocket',
-    moveSeconds: extra.mode === 'duel' ? 0 : MOVE_SECONDS.has(extra.moveSeconds) ? extra.moveSeconds : 8,
+    moveSeconds: extra.mode === 'duel' ? DUEL_MOVE_SECONDS : MOVE_SECONDS.has(extra.moveSeconds) ? extra.moveSeconds : 8,
     started: false,
     winnerId: null,
     winReason: null,
@@ -636,7 +637,7 @@ io.on('connection', (socket) => {
     const room = roomOf(socket.id);
     if (!room || room.hostId !== socket.id || room.started) return;
     if (mode === 'rocket' || mode === 'rocket3' || mode === 'duel') room.mode = mode;
-    if (room.mode === 'duel') room.moveSeconds = 0;
+    if (room.mode === 'duel') room.moveSeconds = DUEL_MOVE_SECONDS;
     const seconds = Number(moveSeconds);
     if (room.mode !== 'duel' && MOVE_SECONDS.has(seconds)) room.moveSeconds = seconds;
     broadcast(room);
