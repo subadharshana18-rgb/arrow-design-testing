@@ -14,6 +14,7 @@
   ],
   "exclude": [
     "src/game/engine.test.ts",
+    "src/game/bot.test.ts",
     "src/auth/accounts.test.ts",
     "src/progress.test.ts",
     "server"

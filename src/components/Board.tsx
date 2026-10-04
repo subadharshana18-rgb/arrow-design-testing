@@ -20,9 +20,12 @@ type Props = {
   onClear: (id: string) => void;
   onMiss?: () => void;
   onBusyChange?: (busy: boolean) => void;
+  /** An arrow the other player already launched. Slide it off instead of deleting it. */
+  releaseId?: string | null;
+  onReleased?: (id: string) => void;
 };
 
-export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, colorFor, onClear, onMiss, onBusyChange }: Props) {
+export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, colorFor, onClear, onMiss, onBusyChange, releaseId, onReleased }: Props) {
   const [leaving, setLeaving] = useState<Arrow | null>(null);
   const [travel, setTravel] = useState(0);
   const [badId, setBadId] = useState<string | null>(null);
@@ -30,7 +33,9 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
   const frameRef = useRef(0);
   const arrowsRef = useRef(arrows);
   const tokenRef = useRef(0);
+  const onReleasedRef = useRef(onReleased);
   arrowsRef.current = arrows;
+  onReleasedRef.current = onReleased;
   const levelStamp = `${level.seed}:${level.arrows.map((arrow) => arrow.id).join(',')}`;
   const [stamp, setStamp] = useState(levelStamp);
   if (stamp !== levelStamp) {
@@ -39,11 +44,59 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
     tokenRef.current += 1;
   }
 
+  function depart(arrow: Arrow, done: () => void) {
+    const token = tokenRef.current;
+    let body = 0;
+    for (let i = 1; i < arrow.cells.length; i += 1) {
+      const prev = arrow.cells[i - 1];
+      const next = arrow.cells[i];
+      body += Math.hypot((next.c - prev.c) * cellSize, (next.r - prev.r) * cellSize);
+    }
+    const exit = (Math.max(level.rows, level.cols) + 2) * cellSize;
+    const total = Math.max(cellSize, body) + exit;
+    const duration = Math.min(980, Math.max(320, (total / Math.max(cellSize * 16, 1)) * 1000));
+    cancelAnimationFrame(frameRef.current);
+    setLeaving(arrow);
+    setTravel(0);
+    const started = performance.now();
+    const tick = (now: number) => {
+      if (tokenRef.current !== token) return;
+      const t = Math.min(1, (now - started) / duration);
+      setTravel(total * t);
+      if (t < 1) {
+        frameRef.current = requestAnimationFrame(tick);
+        return;
+      }
+      setLeaving(null);
+      setTravel(0);
+      done();
+    };
+    frameRef.current = requestAnimationFrame(tick);
+  }
+
   useEffect(() => {
     onBusyChange?.(leaving !== null);
   }, [leaving, onBusyChange]);
 
   useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
+
+  useEffect(() => {
+    if (!releaseId) return;
+    const arrow = arrowsRef.current.find((item) => item.id === releaseId);
+    if (!arrow) return;
+    let finished = false;
+    depart(arrow, () => {
+      finished = true;
+      onReleasedRef.current?.(releaseId);
+    });
+    return () => {
+      if (finished) return;
+      tokenRef.current += 1;
+      cancelAnimationFrame(frameRef.current);
+      setLeaving(null);
+      setTravel(0);
+    };
+  }, [releaseId]);
 
   const width = level.cols * cellSize;
   const height = level.rows * cellSize;
@@ -84,33 +137,7 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
       return;
     }
 
-    const token = tokenRef.current;
-    let body = 0;
-    for (let i = 1; i < arrow.cells.length; i += 1) {
-      const prev = arrow.cells[i - 1];
-      const next = arrow.cells[i];
-      body += Math.hypot((next.c - prev.c) * cellSize, (next.r - prev.r) * cellSize);
-    }
-    const exit = (Math.max(level.rows, level.cols) + 2) * cellSize;
-    const total = Math.max(cellSize, body) + exit;
-    const duration = Math.min(980, Math.max(320, (total / Math.max(cellSize * 16, 1)) * 1000));
-    cancelAnimationFrame(frameRef.current);
-    setLeaving(arrow);
-    setTravel(0);
-    const started = performance.now();
-    const tick = (now: number) => {
-      if (tokenRef.current !== token) return;
-      const t = Math.min(1, (now - started) / duration);
-      setTravel(total * t);
-      if (t < 1) {
-        frameRef.current = requestAnimationFrame(tick);
-        return;
-      }
-      setLeaving(null);
-      setTravel(0);
-      onClear(id);
-    };
-    frameRef.current = requestAnimationFrame(tick);
+    depart(arrow, () => onClear(id));
   }
 
   const shakeX = shake.interpolate({ inputRange: [-1, 1], outputRange: [-8, 8] });

@@ -76,6 +76,7 @@ export function SharedDuel({
   const [now, setNow] = useState(() => Date.now());
   const [flash, setFlash] = useState<string | null>(null);
   const [shownReaction, setShownReaction] = useState<Props['reaction']>(null);
+  const [releaseId, setReleaseId] = useState<string | null>(null);
   const arrowsRef = useRef(arrows);
   const turnRef = useRef(turn);
   const heartsRef = useRef(hearts);
@@ -108,12 +109,20 @@ export function SharedDuel({
   const removedKey = sync?.removed.join(',') ?? '';
   const online = sync != null;
   const removedRef = useRef<string[]>([]);
+  const shownLeave = useRef(new Set<string>());
   removedRef.current = sync?.removed ?? [];
 
   useEffect(() => {
     if (!online) return;
     const removed = removedRef.current;
-    setArrows(level.arrows.filter((arrow) => !removed.includes(arrow.id)));
+    const waiting = removed.filter(
+      (id) => !shownLeave.current.has(id) && arrowsRef.current.some((arrow) => arrow.id === id),
+    );
+    const hide = new Set(removed.filter((id) => !waiting.includes(id)));
+    const next = level.arrows.filter((arrow) => !hide.has(arrow.id));
+    arrowsRef.current = next;
+    setArrows(next);
+    setReleaseId((current) => current ?? waiting[0] ?? null);
     const released = removed.filter((id) => rocketSet.has(id)).length;
     if (released > seenRockets.current) {
       setFlash('Rocket blast');
@@ -132,9 +141,11 @@ export function SharedDuel({
 
   useEffect(() => {
     if (disabled || wonRef.current || launchedRef.current) return;
-    const legal = arrows.filter((arrow) => isRocket(arrow, rocketSet) || arrow.owner === activeTurn);
+    const gone = new Set(removedRef.current);
+    const board = arrows.filter((arrow) => !gone.has(arrow.id));
+    const legal = board.filter((arrow) => isRocket(arrow, rocketSet) || arrow.owner === activeTurn);
     if (legal.length === 0) return;
-    if (legal.some((arrow) => canPlay(arrow, arrows, level.rows, level.cols))) return;
+    if (legal.some((arrow) => canPlay(arrow, board, level.rows, level.cols))) return;
     wonRef.current = true;
     if (online) onStuckRef.current?.();
     else onWinRef.current(activeTurn === 1 ? 2 : 1, 'stuck');
@@ -180,6 +191,18 @@ export function SharedDuel({
     const timer = setTimeout(() => setShownReaction(null), 2000);
     return () => clearTimeout(timer);
   }, [reaction]);
+
+  function arrowReleased(id: string) {
+    shownLeave.current.add(id);
+    const removed = removedRef.current;
+    const waiting = removed.filter(
+      (item) => !shownLeave.current.has(item) && arrowsRef.current.some((arrow) => arrow.id === item && arrow.id !== id),
+    );
+    const next = level.arrows.filter((arrow) => !removed.includes(arrow.id) || waiting.includes(arrow.id));
+    arrowsRef.current = next;
+    setArrows(next);
+    setReleaseId(waiting[0] ?? null);
+  }
 
   function clearArrow(id: string) {
     const current = arrowsRef.current;
@@ -321,6 +344,8 @@ export function SharedDuel({
           colorFor={(arrow) => (isRocket(arrow, rocketSet) ? colors.rocket : arrow.owner === 2 ? colors.red : colors.ink)}
           onClear={clearArrow}
           onMiss={miss}
+          releaseId={releaseId}
+          onReleased={arrowReleased}
         />
       </View>
       {onReact ? (
@@ -352,7 +377,6 @@ export function SharedDuel({
 
 function PlayerCard({
   emoji,
-  name,
   you,
   active,
   tone,
@@ -374,7 +398,7 @@ function PlayerCard({
       {reaction ? <Text style={styles.bubble}>{reaction}</Text> : null}
       <Text style={styles.emoji}>{emoji}</Text>
       <Text style={[styles.player, tone === 'red' && styles.playerRed]} numberOfLines={1}>
-        {you ? 'You' : name}
+        {you ? 'You' : 'Opponent'}
       </Text>
       <Text style={styles.hearts}>
         <Text style={{ color: hearts > 0 ? colors.accent : colors.line }}>{'♥'.repeat(Math.max(hearts, 0))}</Text>

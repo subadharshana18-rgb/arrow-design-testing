@@ -371,6 +371,7 @@ function publicRoom(room) {
       name: player.name,
       emoji: player.emoji,
       seat: player.seat,
+      bot: Boolean(player.bot),
     })),
   };
 }
@@ -384,6 +385,18 @@ function roomOf(socketId) {
 
 function seatOf(room, socketId) {
   return room.players.find((player) => player.id === socketId)?.seat ?? null;
+}
+
+function actingSeat(room, socketId, asBot) {
+  if (asBot) {
+    const bot = room.players.find((player) => player.bot);
+    const human = room.players.some((player) => player.id === socketId && !player.bot);
+    if (!bot || !human || room.turn !== bot.seat) return null;
+    return bot.seat;
+  }
+  const seat = seatOf(room, socketId);
+  if (seat == null || room.turn !== seat) return null;
+  return seat;
 }
 
 function broadcast(room) {
@@ -464,6 +477,69 @@ function blankRoom(code, host, extra) {
   return room;
 }
 
+const matchQueue = new Map();
+const BOT_NAMES = ['Aria', 'Noah', 'Mina', 'Leo', 'Priya', 'Owen', 'Sasha', 'Kai'];
+const BOT_WAIT_MS = 5000;
+
+function leaveMatchQueue(socketId) {
+  const waiting = matchQueue.get(socketId);
+  if (!waiting) return;
+  clearTimeout(waiting.timer);
+  matchQueue.delete(socketId);
+}
+
+function openDuel(hostSocket, hostName, hostEmoji, guest) {
+  const host = { id: hostSocket.id, name: hostName, emoji: hostEmoji, seat: 1, bot: false };
+  const room = blankRoom(makeCode(), host, { mode: 'duel', moveSeconds: 0 });
+  rooms.set(room.code, room);
+  rememberMatch(room);
+  hostSocket.join(room.code);
+  room.players.push(guest);
+  try {
+    addMatchPlayer(room, guest);
+    if (database) saveDatabase(database);
+  } catch (error) {
+    console.error(error);
+  }
+  if (!guest.bot) io.sockets.sockets.get(guest.id)?.join(room.code);
+  beginDuel(room);
+  broadcast(room);
+}
+
+function pairQueued(socket, name, emoji) {
+  leaveMatchQueue(socket.id);
+  for (const [otherId, waiting] of matchQueue) {
+    const other = io.sockets.sockets.get(otherId);
+    if (!other || roomOf(otherId)) {
+      leaveMatchQueue(otherId);
+      continue;
+    }
+    leaveMatchQueue(otherId);
+    openDuel(other, waiting.name, waiting.emoji, {
+      id: socket.id,
+      name,
+      emoji,
+      seat: 2,
+      bot: false,
+    });
+    return;
+  }
+  const timer = setTimeout(() => {
+    if (!matchQueue.has(socket.id)) return;
+    matchQueue.delete(socket.id);
+    if (!io.sockets.sockets.get(socket.id) || roomOf(socket.id)) return;
+    openDuel(socket, name, emoji, {
+      id: `bot:${socket.id}`,
+      name: BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)],
+      emoji: '🦊',
+      seat: 2,
+      bot: true,
+    });
+  }, BOT_WAIT_MS);
+  matchQueue.set(socket.id, { timer, name, emoji });
+  socket.emit('queue', { waiting: true });
+}
+
 io.on('connection', (socket) => {
   socket.on('here', ({ userId, name }) => {
     const id = String(userId || '').trim();
@@ -477,6 +553,18 @@ io.on('connection', (socket) => {
       console.error(error);
     }
   });
+
+  socket.on('queue', ({ name, emoji, coins }) => {
+    if (accountBlocked(socket)) return;
+    if (!hasEntryCoins(coins)) {
+      socket.emit('error_msg', 'You need 50 coins to play online.');
+      return;
+    }
+    if (roomOf(socket.id)) return;
+    pairQueued(socket, sanitizeName(name, 'Player'), sanitizeEmoji(emoji, '🚀'));
+  });
+
+  socket.on('queue-leave', () => leaveMatchQueue(socket.id));
 
   socket.on('create', ({ name, emoji, mode, moveSeconds, coins }) => {
     if (accountBlocked(socket)) return;
@@ -627,10 +715,10 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('launch', ({ id, ownedLeft }) => {
+  socket.on('launch', ({ id, ownedLeft, asBot }) => {
     const room = roomOf(socket.id);
-    const seat = room ? seatOf(room, socket.id) : null;
-    if (!room || !seat || !room.started || room.winnerId || room.turn !== seat) return;
+    const seat = room ? actingSeat(room, socket.id, asBot) : null;
+    if (!room || !seat || !room.started || room.winnerId) return;
     const arrowId = String(id || '');
     if (!arrowId || room.removed.includes(arrowId)) return;
     room.removed = [...room.removed, arrowId];
@@ -650,17 +738,17 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('miss', () => {
+  socket.on('miss', ({ asBot } = {}) => {
     const room = roomOf(socket.id);
-    const seat = room ? seatOf(room, socket.id) : null;
-    if (!room || !seat || room.turn !== seat) return;
+    const seat = room ? actingSeat(room, socket.id, asBot) : null;
+    if (!room || !seat) return;
     punish(room, seat, false);
   });
 
-  socket.on('stuck', () => {
+  socket.on('stuck', ({ asBot } = {}) => {
     const room = roomOf(socket.id);
-    const seat = room ? seatOf(room, socket.id) : null;
-    if (!room || !seat || !room.started || room.winnerId || room.turn !== seat) return;
+    const seat = room ? actingSeat(room, socket.id, asBot) : null;
+    if (!room || !seat || !room.started || room.winnerId) return;
     finish(room, otherSeat(seat), 'stuck');
   });
 
@@ -687,11 +775,18 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     live.delete(socket.id);
+    leaveMatchQueue(socket.id);
     for (const [code, room] of rooms) {
       const index = room.players.findIndex((player) => player.id === socket.id);
       if (index === -1) continue;
       const name = room.players[index].name;
       room.players.splice(index, 1);
+      if (!room.players.some((player) => !player.bot)) {
+        if (room.started && !room.winnerId) markMatch(room, 'finished');
+        if (room.timer) clearTimeout(room.timer);
+        rooms.delete(code);
+        continue;
+      }
       if (room.players.length === 0) {
         if (room.timer) clearTimeout(room.timer);
         rooms.delete(code);
@@ -703,7 +798,10 @@ io.on('connection', (socket) => {
       } else {
         broadcast(room);
       }
-      io.to(code).emit('error_msg', `${name} left the room.`);
+      io.to(code).emit(
+        'error_msg',
+        room.winReason === 'leave' ? 'Opponent left the game. You win.' : `${name} left the room.`,
+      );
     }
   });
 });

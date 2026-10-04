@@ -6,6 +6,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 import { AUTH_MESSAGES } from '../auth/accounts';
 import { useSession } from '../auth/session';
+import { botThinkMs, chooseBotMove } from '../game/bot';
 import { freeArrows, withoutArrow } from '../game/engine';
 import { makeDuelLevel, makeLevel, SOLO_LEVEL_COUNT } from '../game/generate';
 import type { Arrow, Level } from '../game/types';
@@ -1425,7 +1426,7 @@ function builtDuel(seed: number): Level | null {
   }
 }
 
-type NetPlayer = { id: string; name: string; emoji: string; seat: Seat };
+type NetPlayer = { id: string; name: string; emoji: string; seat: Seat; bot?: boolean };
 
 type NetRoom = {
   code: string;
@@ -1449,11 +1450,14 @@ function serverUrl() {
 
 function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack: () => void }) {
   const progress = useProgress();
+  const { user } = useSession();
+  const playerName = user?.name || 'Player';
   const socketRef = useRef<Socket | null>(null);
   const [room, setRoom] = useState<NetRoom | null>(null);
   const [myId, setMyId] = useState('');
   const [code, setCode] = useState('');
   const [note, setNote] = useState('');
+  const [lobby, setLobby] = useState<'menu' | 'code' | 'online'>('menu');
   const shortOfCoins = !canAffordMatch(progress.coins);
 
   useOnlineMatchPurse(
@@ -1496,7 +1500,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       return;
     }
     const socket = connect();
-    const send = () => socket.emit('create', { name: '1', emoji: '🚀', mode: 'duel', moveSeconds: 0, coins: coinBalance() });
+    const send = () => socket.emit('create', { name: playerName, emoji: '🚀', mode: 'duel', moveSeconds: 0, coins: coinBalance() });
     if (socket.connected) send();
     else socket.once('connect', send);
   }
@@ -1512,9 +1516,30 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       return;
     }
     const socket = connect();
-    const send = () => socket.emit('join', { code: next, name: '2', emoji: '🐯', coins: coinBalance() });
+    const send = () => socket.emit('join', { code: next, name: playerName, emoji: '🐯', coins: coinBalance() });
     if (socket.connected) send();
     else socket.once('connect', send);
+  }
+
+  function findOnline() {
+    if (!canAffordMatch()) {
+      setNote('You need 50 coins to play online.');
+      return;
+    }
+    setNote('');
+    setLobby('online');
+    const socket = connect();
+    const send = () => socket.emit('queue', { name: playerName, emoji: '🚀', coins: coinBalance() });
+    if (socket.connected) send();
+    else socket.once('connect', send);
+  }
+
+  function cancelSearch() {
+    socketRef.current?.emit('queue-leave');
+    socketRef.current?.disconnect();
+    socketRef.current = null;
+    setLobby('menu');
+    setNote('');
   }
 
   const level = useMemo(() => (room?.started ? builtDuel(room.seed) : null), [room?.seed, room?.started]);
@@ -1522,20 +1547,83 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const you: Seat = me?.seat === 2 ? 2 : 1;
   const host = myId !== '' && room?.hostId === myId;
   const winner = room?.players.find((player) => player.id === room.winnerId);
+  const bot = room?.players.find((player) => player.bot);
+  const removed = room?.removed;
+  const seatName = (seat: Seat) => room?.players.find((player) => player.seat === seat)?.name || String(seat);
+
+  useEffect(() => {
+    if (!room?.started || room.winnerId || !bot || room.turn !== bot.seat || !removed) return;
+    const board = builtDuel(room.seed);
+    if (!board) return;
+    const taken = removed.slice();
+    const seat = bot.seat;
+    const timer = setTimeout(() => {
+      const choice = chooseBotMove(board, taken, seat);
+      if (!choice) socketRef.current?.emit('stuck', { asBot: true });
+      else socketRef.current?.emit('launch', { id: choice.id, ownedLeft: choice.ownedLeft, asBot: true });
+    }, botThinkMs());
+    return () => clearTimeout(timer);
+  }, [room?.started, room?.winnerId, room?.turn, room?.seed, removed, bot]);
+
+  function goBack() {
+    if (room) {
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+      onBack();
+      return;
+    }
+    if (lobby === 'online') {
+      cancelSearch();
+      return;
+    }
+    if (lobby === 'code') {
+      setLobby('menu');
+      setNote('');
+      return;
+    }
+    onBack();
+  }
+
+  const foe = room?.players.find((player) => player.seat !== you);
+  const botThinking = Boolean(room?.started && !room.winnerId && bot && room.turn === bot.seat);
+  const opponentLeft = Boolean(room?.started && room.winReason === 'leave' && room.winnerId === myId);
 
   return (
     <View style={[styles.pad, { flex: 1, paddingBottom: 16 }]}>
       <View style={styles.bar}>
-        <Pressable accessibilityRole="button" onPress={onBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
+        <Pressable accessibilityRole="button" onPress={goBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
           <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
         </Pressable>
         <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>
-          {winner?.seat === 2 ? '🔴' : winner?.seat === 1 ? '⚫' : '👥'}
+          {winner ? (winner.id === myId ? 'You win' : 'Opponent') : foe && room?.started ? `${foe.emoji} Opponent` : '👥'}
         </Text>
         <View style={{ width: 44 }} />
       </View>
       {note ? <Text style={{ color: palette.acc, fontWeight: '800', textAlign: 'center' }}>{note}</Text> : null}
-      {!room ? (
+      {opponentLeft ? (
+        <View style={styles.leaveNotice}>
+          <WinBlast />
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18, textAlign: 'center', zIndex: 1 }}>Opponent left the game</Text>
+          <Text style={{ color: palette.acc, fontWeight: '800', fontSize: 16, textAlign: 'center', zIndex: 1 }}>You win</Text>
+        </View>
+      ) : null}
+      {botThinking ? (
+        <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>{bot?.name} is thinking…</Text>
+      ) : null}
+      {!room && lobby === 'menu' ? (
+        <View style={{ gap: 12 }}>
+          <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
+            🪙 {progress.coins} · {MATCH_ENTRY_COINS} to play
+          </Text>
+          <Pressable accessibilityRole="button" disabled={shortOfCoins} onPress={() => setLobby('code')} style={[styles.cta, { backgroundColor: '#2F6BFF', opacity: shortOfCoins ? 0.4 : 1 }]}>
+            <Text style={[styles.ctaText, { color: '#fff' }]}>Room code</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={shortOfCoins} onPress={findOnline} style={[styles.cta, { backgroundColor: palette.ink, opacity: shortOfCoins ? 0.4 : 1 }]}>
+            <Text style={[styles.ctaText, { color: palette.paper }]}>Online player</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {!room && lobby === 'code' ? (
         <View style={{ gap: 12 }}>
           <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
             🪙 {progress.coins} · {MATCH_ENTRY_COINS} to play
@@ -1558,6 +1646,17 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           </Pressable>
         </View>
       ) : null}
+      {!room && lobby === 'online' ? (
+        <View style={{ gap: 12, paddingTop: 28, alignItems: 'center' }}>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22 }}>Finding a player…</Text>
+          <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
+            If nobody else is waiting, you play our bot.
+          </Text>
+          <Pressable accessibilityRole="button" onPress={cancelSearch} style={[styles.cta, { backgroundColor: palette.soft, alignSelf: 'stretch' }]}>
+            <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {room && !room.started ? (
         <View style={{ alignItems: 'center', gap: 16, paddingTop: 28 }}>
           <Text style={[styles.hero, { fontSize: 64, lineHeight: 68, color: palette.ink }]}>{room.code}</Text>
@@ -1570,7 +1669,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           level={level}
           rocketIds={[]}
           goal={1}
-          names={{ 1: '1', 2: '2' }}
+          names={{ 1: seatName(1), 2: seatName(2) }}
           emoji={{ 1: '⚫', 2: '🔴' }}
           you={you}
           moveSeconds={0}
@@ -1923,6 +2022,7 @@ const styles = StyleSheet.create({
   sheet: { borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 26, alignItems: 'center' },
   sheetTitle: { fontSize: 30, fontWeight: '800' },
   hoorayWrap: { height: 72, alignItems: 'center', justifyContent: 'center' },
+  leaveNotice: { minHeight: 96, alignItems: 'center', justifyContent: 'center', overflow: 'visible', gap: 2 },
   blast: { position: 'absolute', width: 8, height: 8, left: '50%', top: '50%', marginLeft: -4, marginTop: -4 },
   nextPlain: { backgroundColor: 'transparent', paddingHorizontal: 28 },
   stars: { fontSize: 36, marginVertical: 8, color: colors.accent, letterSpacing: 8 },
