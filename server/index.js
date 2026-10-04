@@ -14,11 +14,29 @@ app.get('/health', (_req, res) => {
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_WEB_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
 
+function publicOrigin() {
+  const raw = process.env.PUBLIC_URL || process.env.PUBLIC_APP_URL || 'https://arrow.sharedboxchess.com';
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return 'https://arrow.sharedboxchess.com';
+  }
+}
+
 function allowedGoogleRedirect(uri) {
   try {
     const url = new URL(uri);
+    const configured = process.env.GOOGLE_REDIRECT_URI;
+    if (configured) {
+      try {
+        const expected = new URL(configured);
+        if (url.origin === expected.origin && url.pathname === expected.pathname) return true;
+      } catch {
+        // Ignore a redirect value that is not a URL.
+      }
+    }
     if (url.pathname !== '/login' && url.pathname !== '/api/google/callback') return false;
-    if (url.origin === 'https://arrow.sharedboxchess.com') return true;
+    if (url.origin === publicOrigin()) return true;
     return url.hostname === 'localhost' || url.hostname === '127.0.0.1';
   } catch {
     return false;
