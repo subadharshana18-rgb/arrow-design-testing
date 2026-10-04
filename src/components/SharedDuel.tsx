@@ -135,8 +135,8 @@ export function SharedDuel({
   }, [removedKey, online, level, rocketSet]);
 
   const cellSize = useMemo(() => {
-    const availW = box.w > 0 ? box.w : Math.min(width - 16, 384);
-    const availH = box.h > 0 ? box.h : Math.max(160, Math.min(height, 844) - 210);
+    const availW = box.w > 0 ? box.w : Math.max(280, width - 16);
+    const availH = box.h > 0 ? box.h : Math.max(160, height - 210);
     return Math.max(6, Math.floor(Math.min(availW / level.cols, availH / level.rows)));
   }, [box.w, box.h, width, height, level.cols, level.rows]);
 

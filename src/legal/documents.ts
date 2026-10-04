@@ -9,7 +9,7 @@ export const termsOfService: LegalSection[] = [
   {
     heading: 'Agreement',
     paragraphs: [
-      'Arrow Rush is a puzzle game. These terms cover the Arrow Rush app and website.',
+      'Dual Dart: Multiplayer Arrow is a puzzle game. These terms cover the Dual Dart: Multiplayer Arrow app and website.',
       'Creating an account, playing as a guest, or continuing to play means you accept these terms and the Privacy Policy.',
     ],
   },
@@ -33,7 +33,7 @@ export const termsOfService: LegalSection[] = [
   {
     heading: 'Coins and hints',
     paragraphs: [
-      'Coins and hints are part of the game. They have no cash value, cannot be sold, and cannot be redeemed outside Arrow Rush.',
+      'Coins and hints are part of the game. They have no cash value, cannot be sold, and cannot be redeemed outside Dual Dart: Multiplayer Arrow.',
       'A new account and a first-time guest each receive a starting coin balance once. Daily play, streaks, and matches can add or remove coins. Online play spends coins before the match begins. Without enough coins, that match cannot start.',
       'Signing out leaves the coin balance in place. Delete account clears the play data stored with that account.',
     ],
@@ -56,13 +56,13 @@ export const termsOfService: LegalSection[] = [
     heading: 'Your progress',
     paragraphs: [
       'Level progress, stars, streaks, and coins are kept on your device. Signing out leaves them in place. Delete account clears them. Uninstalling the app, or clearing site data in a browser, can remove them.',
-      'Arrow Rush does not promise that progress on a device can be restored.',
+      'Dual Dart: Multiplayer Arrow does not promise that progress on a device can be restored.',
     ],
   },
   {
     heading: 'The service',
     paragraphs: [
-      'Arrow Rush is provided as it is. Online play needs a connection to the game server and may be unavailable. The game can be updated, paused, or stopped.',
+      'Dual Dart: Multiplayer Arrow is provided as it is. Online play needs a connection to the game server and may be unavailable. The game can be updated, paused, or stopped.',
     ],
   },
   {
@@ -83,7 +83,7 @@ export const privacyPolicy: LegalSection[] = [
   {
     heading: 'Overview',
     paragraphs: [
-      'This policy explains what Arrow Rush stores when you play.',
+      'This policy explains what Dual Dart: Multiplayer Arrow stores when you play.',
       'The game does not show ads and does not include a third-party analytics service. Play information is not sold.',
     ],
   },
@@ -91,7 +91,7 @@ export const privacyPolicy: LegalSection[] = [
     heading: 'Information on your device',
     paragraphs: [
       'When you create an account, the device stores your username, email, and a salted hash of your password. The password itself is not stored. A username is 6 to 20 characters and can use letters, numbers, and underscores.',
-      'If you continue with Google, Google shares your name and email with Arrow Rush. Those are used to open the account on this device. Arrow Rush does not receive your Google password.',
+      'If you continue with Google, Google shares your name and email with Dual Dart: Multiplayer Arrow. Those are used to open the account on this device. Dual Dart: Multiplayer Arrow does not receive your Google password.',
       'A guest stores a guest ID. After you change a guest name, the game shows the new name.',
       'The game also stores play data on the device: level, stars, coins, hints, streak, daily puzzle days, theme, and the sound, haptics, colour, and reminder settings.',
       'On a phone this stays in the device secure store. On the website it stays in the browser’s local storage.',
@@ -122,7 +122,7 @@ export const privacyPolicy: LegalSection[] = [
   {
     heading: 'Children',
     paragraphs: [
-      'Arrow Rush is a puzzle game for a general audience. If you are under the age required where you live to agree to these terms, review them with a parent or guardian before creating an account.',
+      'Dual Dart: Multiplayer Arrow is a puzzle game for a general audience. If you are under the age required where you live to agree to these terms, review them with a parent or guardian before creating an account.',
     ],
   },
   {

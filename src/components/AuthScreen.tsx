@@ -78,7 +78,7 @@ export function AuthScreen({
   }
 
   const { width } = useWindowDimensions();
-  const wide = width >= 960;
+  const wide = width >= 768;
   const body = (
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
@@ -92,7 +92,7 @@ export function AuthScreen({
                 <ArrowMark size={88} color={colors.ink} accent={colors.accent} />
               </View>
             )}
-            {wide ? null : <Text style={styles.kicker}>Arrow Rush</Text>}
+            {wide ? null : <Text style={styles.kicker}>Dual Dart: Multiplayer Arrow</Text>}
             <Text accessibilityRole="header" style={styles.title}>
               {title}
             </Text>
@@ -126,7 +126,7 @@ export function AuthScreen({
         <View style={styles.aside}>
           <ArrowMark size={92} color="#F6F3EC" accent={colors.accent} />
           <View style={styles.asideCopy}>
-            <Text style={styles.asideKicker}>Arrow Rush</Text>
+            <Text style={styles.asideKicker}>Dual Dart: Multiplayer Arrow</Text>
             <Text style={styles.asideTitle}>Clear the board.</Text>
             <Text style={styles.asideBody}>
               Tap an arrow once its path is open. Keep a daily streak, spend coins on hints, then race a friend.

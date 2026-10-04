@@ -107,7 +107,7 @@ export function AdminPanel({ mode }: { mode: Mode }) {
             const next = !maintenance.enabled;
             void api(token, '/api/admin/maintenance', {
               method: 'POST',
-              body: JSON.stringify({ enabled: next, message: maintenance.message || 'Arrow Rush is down for maintenance.' }),
+              body: JSON.stringify({ enabled: next, message: maintenance.message || 'Dual Dart: Multiplayer Arrow is down for maintenance.' }),
             })
               .then((body) => setMaintenance(body.maintenance))
               .catch(() => setToast('Could not update maintenance.'));
@@ -577,7 +577,7 @@ function SettingsTab({
         <Text style={styles.actionText}>Save maintenance</Text>
       </Pressable>
       <Text style={styles.cardLabel}>Server status follows the maintenance switch. Database status is checked when this panel loads.</Text>
-      <Text style={styles.empty}>Payments, community feedback, and safety reports are not part of Arrow Rush, so those tools are not here.</Text>
+      <Text style={styles.empty}>Payments, community feedback, and safety reports are not part of Dual Dart: Multiplayer Arrow, so those tools are not here.</Text>
     </View>
   );
 }

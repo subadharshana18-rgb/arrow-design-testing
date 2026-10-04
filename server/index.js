@@ -820,7 +820,7 @@ openDatabase()
     database = db;
     bootstrapAdmins(db, () => saveDatabase(db));
     server.listen(port, () => {
-      console.log(`Arrow Rush server listening on ${port}`);
+      console.log(`Dual Dart: Multiplayer Arrow server listening on ${port}`);
     });
   })
   .catch((error) => {

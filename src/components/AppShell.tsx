@@ -47,7 +47,8 @@ const PALETTE = {
 export function AppShell() {
   const progress = useProgress();
   const { width } = useWindowDimensions();
-  const wide = width >= 960;
+  const wide = width >= 768;
+  const spacious = width >= 600 && width < 768;
   const palette = PALETTE[progress.theme];
   const [screen, setScreen] = useState<ScreenName>('home');
   const [prev, setPrev] = useState<ScreenName>('levels');
@@ -175,6 +176,7 @@ export function AppShell() {
         <Home
           palette={palette}
           wide={wide}
+          spacious={spacious}
           progress={progress}
           onPlay={() => play(Math.min(progress.lv, SOLO_LEVEL_COUNT))}
           onDaily={() => go('daily', 1)}
@@ -202,7 +204,8 @@ export function AppShell() {
         <Game
           key={`${daily ? 'd' : 'l'}-${levelNumber}-${attempt}`}
           palette={palette}
-          wide={wide}
+          wide={width >= 1080}
+          navSpace={width < 768}
           levelNumber={levelNumber}
           daily={daily}
           hints={progress.hints}
@@ -250,12 +253,13 @@ export function AppShell() {
     const player =
       user?.guest && !user.nameChange ? `Guest ${user.id}` : user ? user.nameChange || user.name : 'Player';
     return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: canvas }} edges={['top', 'bottom']}>
       <View style={[desk.page, { backgroundColor: canvas }]}>
         <View style={[desk.side, { backgroundColor: palette.paper, borderRightColor: palette.soft }]}>
           <View style={{ gap: 22 }}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Arrow Rush" onPress={() => go('home', -1)} style={desk.brand}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Dual Dart: Multiplayer Arrow" onPress={() => go('home', -1)} style={desk.brand}>
               <ArrowMark size={46} color={palette.ink} accent={palette.acc} />
-              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>Arrow Rush</Text>
+              <Text numberOfLines={2} style={{ color: palette.ink, fontWeight: '800', fontSize: 15, flex: 1 }}>Dual Dart: Multiplayer Arrow</Text>
             </Pressable>
             <View style={{ gap: 6 }}>
               {TABS.map((tab) => {
@@ -340,11 +344,12 @@ export function AppShell() {
           ) : null}
         </View>
       </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={[styles.page, { backgroundColor: wide ? '#DCD8CC' : palette.paper }]} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.page, { backgroundColor: palette.paper }]} edges={['top', 'bottom']}>
       <View style={[styles.device, { width: shellWidth, backgroundColor: palette.paper, borderRadius: wide ? 28 : 0 }]}>
         <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>{stage}</Animated.View>
 
@@ -526,9 +531,11 @@ function Home({
   onGift,
   onRace,
   twoPlayer,
+  spacious = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   wide: boolean;
+  spacious?: boolean;
   progress: ReturnType<typeof useProgress>;
   onPlay: () => void;
   onDaily: () => void;
@@ -544,7 +551,7 @@ function Home({
         ? `Guest ${user.id}`
         : user
           ? `${['Hi', 'Hello', 'Welcome back'][new Date().getDate() % 3]} ${user.nameChange || user.name}!`
-          : 'Arrow Rush';
+          : 'Dual Dart: Multiplayer Arrow';
     return (
       <View style={desk.home}>
         <View style={[desk.hero, { backgroundColor: palette.ink }]}>
@@ -600,8 +607,8 @@ function Home({
     );
   }
   return (
-    <ScrollView contentContainerStyle={[styles.pad, wide && styles.homeWide]}>
-      <View style={wide ? styles.homeMain : undefined}>
+    <ScrollView contentContainerStyle={[styles.pad, spacious && styles.homeWide]}>
+      <View style={spacious ? styles.homeMain : undefined}>
         <Rise index={0}>
           <View style={styles.bar}>
             <Pressable accessibilityRole="button" onPress={onGift} style={[styles.chip, { backgroundColor: palette.soft }]}>
@@ -634,7 +641,7 @@ function Home({
           <Text style={[styles.levelNum, { color: palette.ink }]}>{progress.lv}</Text>
         </Rise>
       </View>
-      <View style={[styles.homeActions, wide && styles.homeSide]}>
+      <View style={[styles.homeActions, spacious && styles.homeSide]}>
         <Rise index={4}>
           <View style={styles.tileRow}>
             <Pressable accessibilityRole="button" accessibilityLabel="Daily" onPress={onDaily} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
@@ -1811,12 +1818,14 @@ function Game({
   onHint,
   onWin,
   onLose,
+  navSpace = true,
 }: {
   palette: (typeof PALETTE)['paper'];
   wide: boolean;
   levelNumber: number;
   daily: boolean;
   hints: number;
+  navSpace?: boolean;
   onBack: () => void;
   onHint: () => void;
   onWin: (heartsLeft: number) => void;
@@ -1926,7 +1935,7 @@ function Game({
   }
 
   return (
-    <View style={[styles.pad, { flex: 1, paddingBottom: 16 }]}>
+    <View style={[styles.pad, { flex: 1, paddingBottom: navSpace ? 96 : 24 }]}>
       <View style={styles.bar}>
         <Pressable accessibilityRole="button" onPress={onBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
           <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
@@ -1988,7 +1997,7 @@ const styles = StyleSheet.create({
   pad: { paddingHorizontal: 22, paddingTop: 8, paddingBottom: 110, gap: 10 },
   homeWide: { flexDirection: 'row', alignItems: 'center', gap: 36, paddingTop: 28 },
   homeMain: { flex: 1.1 },
-  homeSide: { flex: 0.9, gap: 10 },
+  homeSide: { flex: 0.9, gap: 10, marginTop: 0 },
   homeActions: { marginTop: 36 },
   bar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 40 },
   chip: { borderRadius: 99, paddingVertical: 8, paddingHorizontal: 13 },

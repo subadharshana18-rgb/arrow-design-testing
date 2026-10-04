@@ -83,7 +83,7 @@ function putSetting(db, key, value) {
 function maintenance(db) {
   return {
     enabled: setting(db, 'maintenance_enabled') === '1',
-    message: setting(db, 'maintenance_message', 'Arrow Rush is down for maintenance.'),
+    message: setting(db, 'maintenance_message', 'Dual Dart: Multiplayer Arrow is down for maintenance.'),
   };
 }
 
@@ -569,7 +569,7 @@ function registerAdmin(app, { getDb, save, io, rooms, live }) {
     const admin = database && requireAdmin(req, res, database);
     if (!admin) return;
     const enabled = Boolean(req.body?.enabled);
-    const message = String(req.body?.message || 'Arrow Rush is down for maintenance.').trim().slice(0, 400);
+    const message = String(req.body?.message || 'Dual Dart: Multiplayer Arrow is down for maintenance.').trim().slice(0, 400);
     putSetting(database, 'maintenance_enabled', enabled ? '1' : '0');
     putSetting(database, 'maintenance_message', message);
     save();
