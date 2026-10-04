@@ -140,6 +140,15 @@ export function AppShell() {
     }
   }, [sheet, sheetY]);
 
+  useEffect(() => {
+    if (sheet !== 'win' || !daily) return;
+    const timer = setTimeout(() => {
+      setSheet(null);
+      go('daily', -1);
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [sheet, daily]);
+
   function play(level: number, isDaily = false) {
     setPrev(screen === 'game' ? prev : screen);
     setLevelNumber(level);
@@ -290,21 +299,22 @@ export function AppShell() {
                   <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
                 )}
                 <Text style={styles.stars}>{sheet === 'win' ? '★★★' : '☆☆☆'}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  style={[styles.cta, sheet === 'lose' || (sheet === 'win' && !daily) ? styles.nextPlain : { backgroundColor: palette.ink }]}
-                  onPress={() => {
-                    setSheet(null);
-                    if (sheet === 'win' && daily) go('daily', -1);
-                    else if (sheet === 'win' && levelNumber >= SOLO_LEVEL_COUNT) go('levels', -1);
-                    else if (sheet === 'win') play(levelNumber + 1);
-                    else play(levelNumber, daily);
-                  }}
-                >
-                  <Text style={[styles.ctaText, { color: sheet === 'lose' || (sheet === 'win' && !daily) ? palette.ink : palette.paper }]}>
-                    {sheet === 'win' ? (daily ? '📅' : 'Next') : 'Restart'}
-                  </Text>
-                </Pressable>
+                {sheet === 'win' && daily ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={[styles.cta, sheet === 'lose' || sheet === 'win' ? styles.nextPlain : { backgroundColor: palette.ink }]}
+                    onPress={() => {
+                      setSheet(null);
+                      if (sheet === 'win' && levelNumber >= SOLO_LEVEL_COUNT) go('levels', -1);
+                      else if (sheet === 'win') play(levelNumber + 1);
+                      else play(levelNumber, daily);
+                    }}
+                  >
+                    <Text style={[styles.ctaText, { color: palette.ink }]}>
+                      {sheet === 'win' ? 'Next' : 'Restart'}
+                    </Text>
+                  </Pressable>
+                )}
               </Animated.View>
             </Pressable>
           ) : null}
@@ -384,21 +394,22 @@ export function AppShell() {
                 <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
               )}
               <Text style={styles.stars}>{sheet === 'win' ? '★★★' : '☆☆☆'}</Text>
-              <Pressable
-                accessibilityRole="button"
-                style={[styles.cta, sheet === 'lose' || (sheet === 'win' && !daily) ? styles.nextPlain : { backgroundColor: palette.ink }]}
-                onPress={() => {
-                  setSheet(null);
-                  if (sheet === 'win' && daily) go('daily', -1);
-                  else if (sheet === 'win' && levelNumber >= SOLO_LEVEL_COUNT) go('levels', -1);
-                  else if (sheet === 'win') play(levelNumber + 1);
-                  else play(levelNumber, daily);
-                }}
-              >
-                <Text style={[styles.ctaText, { color: sheet === 'lose' || (sheet === 'win' && !daily) ? palette.ink : palette.paper }]}>
-                  {sheet === 'win' ? (daily ? '📅' : 'Next') : 'Restart'}
-                </Text>
-              </Pressable>
+              {sheet === 'win' && daily ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  style={[styles.cta, sheet === 'lose' || sheet === 'win' ? styles.nextPlain : { backgroundColor: palette.ink }]}
+                  onPress={() => {
+                    setSheet(null);
+                    if (sheet === 'win' && levelNumber >= SOLO_LEVEL_COUNT) go('levels', -1);
+                    else if (sheet === 'win') play(levelNumber + 1);
+                    else play(levelNumber, daily);
+                  }}
+                >
+                  <Text style={[styles.ctaText, { color: palette.ink }]}>
+                    {sheet === 'win' ? 'Next' : 'Restart'}
+                  </Text>
+                </Pressable>
+              )}
             </Animated.View>
           </Pressable>
         ) : null}
@@ -1459,6 +1470,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const [code, setCode] = useState('');
   const [note, setNote] = useState('');
   const [lobby, setLobby] = useState<'menu' | 'code' | 'online'>('menu');
+  const [leaveAsk, setLeaveAsk] = useState(false);
   const shortOfCoins = !canAffordMatch(progress.coins);
 
   useOnlineMatchPurse(
@@ -1566,11 +1578,20 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     return () => clearTimeout(timer);
   }, [room?.started, room?.winnerId, room?.turn, room?.seed, removed, bot]);
 
+  function exitMatch() {
+    setLeaveAsk(false);
+    socketRef.current?.disconnect();
+    socketRef.current = null;
+    onBack();
+  }
+
   function goBack() {
+    if (room?.started && !room.winnerId) {
+      setLeaveAsk(true);
+      return;
+    }
     if (room) {
-      socketRef.current?.disconnect();
-      socketRef.current = null;
-      onBack();
+      exitMatch();
       return;
     }
     if (lobby === 'online') {
@@ -1703,6 +1724,19 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           }
           newPuzzleLabel="↺"
         />
+      ) : null}
+      {leaveAsk ? (
+        <View style={[styles.veil, styles.leaveAsk]}>
+          <View style={[styles.leaveCard, { backgroundColor: palette.card }]}>
+            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 20, textAlign: 'center' }}>Are you sure you want to leave?</Text>
+            <Pressable accessibilityRole="button" onPress={exitMatch} style={[styles.cta, { backgroundColor: colors.accent }]}>
+              <Text style={[styles.ctaText, { color: '#fff' }]}>Leave</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => setLeaveAsk(false)} style={[styles.cta, { backgroundColor: palette.soft }]}>
+              <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
       ) : null}
       {room?.started && !level && host ? (
         <Pressable accessibilityRole="button" onPress={() => {
@@ -2024,6 +2058,8 @@ const styles = StyleSheet.create({
   sheetTitle: { fontSize: 30, fontWeight: '800' },
   hoorayWrap: { height: 72, alignItems: 'center', justifyContent: 'center' },
   leaveNotice: { minHeight: 96, alignItems: 'center', justifyContent: 'center', overflow: 'visible', gap: 2 },
+  leaveAsk: { justifyContent: 'center', alignItems: 'center', padding: 24 },
+  leaveCard: { width: '100%', maxWidth: 360, borderRadius: 24, padding: 22, gap: 12 },
   blast: { position: 'absolute', width: 8, height: 8, left: '50%', top: '50%', marginLeft: -4, marginTop: -4 },
   nextPlain: { backgroundColor: 'transparent', paddingHorizontal: 28 },
   stars: { fontSize: 36, marginVertical: 8, color: colors.accent, letterSpacing: 8 },
