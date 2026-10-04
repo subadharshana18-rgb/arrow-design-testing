@@ -1,0 +1,449 @@
+const express = require('express');
+const http = require('http');
+const cors = require('cors');
+const { Server } = require('socket.io');
+const { openDatabase, saveDatabase } = require('./db');
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+app.get('/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+let database = null;
+
+app.post('/profile/name', (req, res) => {
+  if (!database) {
+    res.status(503).json({ error: 'storage' });
+    return;
+  }
+  const id = String(req.body?.id || '');
+  const name = String(req.body?.name || '').trim();
+  const nameChange = String(req.body?.nameChange || '').trim();
+  const guest = Boolean(req.body?.guest);
+  const email = req.body?.email ? String(req.body.email).trim().toLowerCase() : '';
+  const salt = req.body?.salt ? String(req.body.salt) : '';
+  const hash = req.body?.hash ? String(req.body.hash) : '';
+  if (!id || name.length < 1 || name.length > 40 || nameChange.length < 2 || nameChange.length > 40) {
+    res.status(400).json({ error: 'name' });
+    return;
+  }
+  const lookup = database.prepare('SELECT name FROM users WHERE id = ?');
+  lookup.bind([id]);
+  const exists = lookup.step();
+  lookup.free();
+  if (!exists) {
+    if (guest) {
+      database.run('INSERT INTO users (id, name, is_guest, name_change) VALUES (?, ?, 1, ?)', [id, name, nameChange]);
+    } else if (email && salt && hash) {
+      database.run(
+        'INSERT INTO users (id, name, email, password_salt, password_hash, is_guest, name_change) VALUES (?, ?, ?, ?, ?, 0, ?)',
+        [id, name, email, salt, hash, nameChange],
+      );
+    } else {
+      res.status(400).json({ error: 'storage' });
+      return;
+    }
+  } else {
+    database.run('UPDATE users SET name_change = ? WHERE id = ?', [nameChange, id]);
+  }
+  saveDatabase(database);
+  res.json({ ok: true });
+});
+
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: '*' } });
+
+const MATCH_ENTRY_COINS = 50;
+
+function hasEntryCoins(coins) {
+  return Number(coins) >= MATCH_ENTRY_COINS;
+}
+
+const rooms = new Map();
+const EMOJIS = ['🚀', '🐯', '👑', '🐸', '🦊', '🐼'];
+const REACTIONS = ['🔥', '😱', '👏', '🚀', '😂', '💀'];
+const MOVE_SECONDS = new Set([0, 8, 12]);
+
+function makeCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let value = '';
+  for (let i = 0; i < 4; i += 1) {
+    value += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return rooms.has(value) ? makeCode() : value;
+}
+
+function otherSeat(seat) {
+  return seat === 1 ? 2 : 1;
+}
+
+function sanitizeName(name, fallback) {
+  const clean = String(name || '').trim().slice(0, 16);
+  return clean || fallback;
+}
+
+function sanitizeEmoji(emoji, fallback) {
+  return EMOJIS.includes(emoji) ? emoji : fallback;
+}
+
+function freshBoard(room) {
+  if (room.timer) clearTimeout(room.timer);
+  room.timer = null;
+  room.started = false;
+  room.winnerId = null;
+  room.winReason = null;
+  room.turn = 1;
+  room.hearts = { 1: 3, 2: 3 };
+  room.blasts = { 1: 0, 2: 0 };
+  room.removed = [];
+  room.rocketIds = [];
+  room.turnDeadline = null;
+  room.reaction = null;
+}
+
+function publicRoom(room) {
+  return {
+    code: room.code,
+    seed: room.seed,
+    mode: room.mode,
+    moveSeconds: room.moveSeconds,
+    started: room.started,
+    winnerId: room.winnerId,
+    winReason: room.winReason,
+    hostId: room.hostId,
+    turn: room.turn,
+    turnDeadline: room.turnDeadline,
+    hearts: room.hearts,
+    blasts: room.blasts,
+    removed: room.removed,
+    rocketIds: room.rocketIds,
+    chat: room.chat,
+    reaction: room.reaction,
+    players: room.players.map((player) => ({
+      id: player.id,
+      name: player.name,
+      emoji: player.emoji,
+      seat: player.seat,
+    })),
+  };
+}
+
+function roomOf(socketId) {
+  for (const room of rooms.values()) {
+    if (room.players.some((player) => player.id === socketId)) return room;
+  }
+  return null;
+}
+
+function seatOf(room, socketId) {
+  return room.players.find((player) => player.id === socketId)?.seat ?? null;
+}
+
+function broadcast(room) {
+  io.to(room.code).emit('room', publicRoom(room));
+}
+
+function finish(room, seat, reason) {
+  const winner = room.players.find((player) => player.seat === seat);
+  room.winnerId = winner?.id ?? null;
+  room.winReason = reason;
+  if (room.timer) clearTimeout(room.timer);
+  room.timer = null;
+  room.turnDeadline = null;
+  broadcast(room);
+}
+
+function beginDuel(room) {
+  if (room.mode !== 'duel' || room.started || room.winnerId || room.players.length < 2) return;
+  room.rocketIds = [];
+  room.started = true;
+  room.turn = 1;
+  room.hearts = { 1: 3, 2: 3 };
+  room.blasts = { 1: 0, 2: 0 };
+  room.removed = [];
+  room.reaction = null;
+  armClock(room);
+}
+
+function armClock(room) {
+  if (room.timer) clearTimeout(room.timer);
+  room.timer = null;
+  room.turnDeadline = null;
+  if (!room.started || room.winnerId || !room.moveSeconds) return;
+  room.turnDeadline = Date.now() + room.moveSeconds * 1000;
+  room.timer = setTimeout(() => {
+    const live = rooms.get(room.code);
+    if (!live || live !== room || !live.started || live.winnerId) return;
+    punish(live, live.turn, true);
+  }, room.moveSeconds * 1000);
+}
+
+function punish(room, seat, passTurn) {
+  if (!room.started || room.winnerId) return;
+  room.hearts[seat] = Math.max(0, (room.hearts[seat] ?? 0) - 1);
+  if (room.hearts[seat] <= 0) {
+    finish(room, otherSeat(seat), 'hearts');
+    return;
+  }
+  if (passTurn) room.turn = otherSeat(seat);
+  armClock(room);
+  broadcast(room);
+}
+
+function blankRoom(code, host, extra) {
+  const room = {
+    code,
+    seed: Math.floor(Math.random() * 1_000_000_000),
+    mode: extra.mode === 'rocket3' ? 'rocket3' : extra.mode === 'duel' ? 'duel' : 'rocket',
+    moveSeconds: extra.mode === 'duel' ? 0 : MOVE_SECONDS.has(extra.moveSeconds) ? extra.moveSeconds : 8,
+    started: false,
+    winnerId: null,
+    winReason: null,
+    hostId: host.id,
+    turn: 1,
+    turnDeadline: null,
+    hearts: { 1: 3, 2: 3 },
+    blasts: { 1: 0, 2: 0 },
+    removed: [],
+    rocketIds: [],
+    chat: [],
+    chatSeq: 1,
+    reaction: null,
+    timer: null,
+    players: [host],
+  };
+  return room;
+}
+
+io.on('connection', (socket) => {
+  socket.on('create', ({ name, emoji, mode, moveSeconds, coins }) => {
+    if (!hasEntryCoins(coins)) {
+      socket.emit('error_msg', 'You need 50 coins to play online.');
+      return;
+    }
+    const existing = roomOf(socket.id);
+    if (existing) {
+      socket.emit('room', publicRoom(existing));
+      return;
+    }
+    const host = {
+      id: socket.id,
+      name: sanitizeName(name, 'Player 1'),
+      emoji: sanitizeEmoji(emoji, '🚀'),
+      seat: 1,
+    };
+    const room = blankRoom(makeCode(), host, { mode, moveSeconds: Number(moveSeconds) });
+    rooms.set(room.code, room);
+    socket.join(room.code);
+    socket.emit('room', publicRoom(room));
+  });
+
+  socket.on('join', ({ code, name, emoji, coins }) => {
+    if (!hasEntryCoins(coins)) {
+      socket.emit('error_msg', 'You need 50 coins to play online.');
+      return;
+    }
+    const room = rooms.get(String(code || '').toUpperCase());
+    if (!room) {
+      socket.emit('error_msg', 'Room not found.');
+      return;
+    }
+    if (room.started) {
+      socket.emit('error_msg', 'That match already started.');
+      return;
+    }
+    if (room.players.some((player) => player.id === socket.id)) {
+      socket.join(room.code);
+      socket.emit('room', publicRoom(room));
+      return;
+    }
+    if (room.players.length >= 2) {
+      socket.emit('error_msg', 'That room is full.');
+      return;
+    }
+    room.players.push({
+      id: socket.id,
+      name: sanitizeName(name, 'Player 2'),
+      emoji: sanitizeEmoji(emoji, '🐯'),
+      seat: 2,
+    });
+    socket.join(room.code);
+    beginDuel(room);
+    broadcast(room);
+  });
+
+  socket.on('settings', ({ mode, moveSeconds }) => {
+    const room = roomOf(socket.id);
+    if (!room || room.hostId !== socket.id || room.started) return;
+    if (mode === 'rocket' || mode === 'rocket3' || mode === 'duel') room.mode = mode;
+    if (room.mode === 'duel') room.moveSeconds = 0;
+    const seconds = Number(moveSeconds);
+    if (room.mode !== 'duel' && MOVE_SECONDS.has(seconds)) room.moveSeconds = seconds;
+    broadcast(room);
+  });
+
+  socket.on('emoji', ({ emoji }) => {
+    const room = roomOf(socket.id);
+    if (!room || room.started || !EMOJIS.includes(emoji)) return;
+    const player = room.players.find((item) => item.id === socket.id);
+    if (!player) return;
+    player.emoji = emoji;
+    broadcast(room);
+  });
+
+  socket.on('chat', ({ text }) => {
+    const room = roomOf(socket.id);
+    if (!room || room.started) return;
+    const player = room.players.find((item) => item.id === socket.id);
+    if (!player) return;
+    const clean = String(text || '').trim().slice(0, 80);
+    if (!clean) return;
+    room.chat.push({ id: room.chatSeq, name: player.name, emoji: player.emoji, text: clean });
+    room.chatSeq += 1;
+    if (room.chat.length > 30) room.chat.shift();
+    broadcast(room);
+  });
+
+  socket.on('start', ({ rocketIds, coins }) => {
+    if (!hasEntryCoins(coins)) {
+      socket.emit('error_msg', 'You need 50 coins to play online.');
+      return;
+    }
+    const room = roomOf(socket.id);
+    if (!room) return;
+    if (room.hostId !== socket.id) {
+      socket.emit('error_msg', 'Only the host can start.');
+      return;
+    }
+    if (room.players.length < 2) {
+      socket.emit('error_msg', 'Wait for a second player.');
+      return;
+    }
+    if (room.started) return;
+    const ids = Array.isArray(rocketIds) ? rocketIds.map((id) => String(id)) : [];
+    if (room.mode === 'duel') {
+      room.rocketIds = [];
+      room.started = true;
+      room.winnerId = null;
+      room.winReason = null;
+      room.turn = 1;
+      room.hearts = { 1: 3, 2: 3 };
+      room.blasts = { 1: 0, 2: 0 };
+      room.removed = [];
+      room.reaction = null;
+      armClock(room);
+      broadcast(room);
+      return;
+    }
+    const expected = room.mode === 'rocket3' ? 3 : 1;
+    if (ids.length !== expected || new Set(ids).size !== expected) {
+      socket.emit('error_msg', 'Could not place the blue rocket. Try again.');
+      return;
+    }
+    room.rocketIds = ids;
+    room.started = true;
+    room.winnerId = null;
+    room.winReason = null;
+    room.turn = 1;
+    room.hearts = { 1: 3, 2: 3 };
+    room.blasts = { 1: 0, 2: 0 };
+    room.removed = [];
+    room.reaction = null;
+    armClock(room);
+    broadcast(room);
+  });
+
+  socket.on('launch', ({ id, ownedLeft }) => {
+    const room = roomOf(socket.id);
+    const seat = room ? seatOf(room, socket.id) : null;
+    if (!room || !seat || !room.started || room.winnerId || room.turn !== seat) return;
+    const arrowId = String(id || '');
+    if (!arrowId || room.removed.includes(arrowId)) return;
+    room.removed = [...room.removed, arrowId];
+    const rocket = room.rocketIds.includes(arrowId);
+    if (rocket) room.blasts[seat] += 1;
+    const goal = room.mode === 'rocket3' ? 2 : 1;
+    if (rocket && room.blasts[seat] >= goal) {
+      finish(room, seat, 'rocket');
+      return;
+    }
+    if (Number(ownedLeft) === 0) {
+      finish(room, seat, 'clear');
+      return;
+    }
+    room.turn = otherSeat(seat);
+    armClock(room);
+    broadcast(room);
+  });
+
+  socket.on('miss', () => {
+    const room = roomOf(socket.id);
+    const seat = room ? seatOf(room, socket.id) : null;
+    if (!room || !seat || room.turn !== seat) return;
+    punish(room, seat, false);
+  });
+
+  socket.on('stuck', () => {
+    const room = roomOf(socket.id);
+    const seat = room ? seatOf(room, socket.id) : null;
+    if (!room || !seat || !room.started || room.winnerId || room.turn !== seat) return;
+    finish(room, otherSeat(seat), 'stuck');
+  });
+
+  socket.on('react', ({ emoji }) => {
+    const room = roomOf(socket.id);
+    const seat = room ? seatOf(room, socket.id) : null;
+    if (!room || !seat || !room.started || !REACTIONS.includes(emoji)) return;
+    room.reaction = { seat, emoji, nonce: Date.now() };
+    broadcast(room);
+  });
+
+  socket.on('rematch', ({ coins }) => {
+    const room = roomOf(socket.id);
+    if (!room || room.hostId !== socket.id) return;
+    if (!hasEntryCoins(coins)) {
+      socket.emit('error_msg', 'You need 50 coins to play online.');
+      return;
+    }
+    room.seed = Math.floor(Math.random() * 1_000_000_000);
+    freshBoard(room);
+    beginDuel(room);
+    broadcast(room);
+  });
+
+  socket.on('disconnect', () => {
+    for (const [code, room] of rooms) {
+      const index = room.players.findIndex((player) => player.id === socket.id);
+      if (index === -1) continue;
+      const name = room.players[index].name;
+      room.players.splice(index, 1);
+      if (room.players.length === 0) {
+        if (room.timer) clearTimeout(room.timer);
+        rooms.delete(code);
+        continue;
+      }
+      if (room.hostId === socket.id) room.hostId = room.players[0].id;
+      if (room.started && !room.winnerId) {
+        finish(room, room.players[0].seat, 'leave');
+      } else {
+        broadcast(room);
+      }
+      io.to(code).emit('error_msg', `${name} left the room.`);
+    }
+  });
+});
+
+const port = process.env.PORT || 3011;
+openDatabase()
+  .then((db) => {
+    database = db;
+    server.listen(port, () => {
+      console.log(`Arrow Rush server listening on ${port}`);
+    });
+  })
+  .catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });

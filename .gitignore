@@ -36,6 +36,9 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# local database file; schema lives in server/schema.sql
+server/data/
+
 # generated native folders
 /ios
 /android

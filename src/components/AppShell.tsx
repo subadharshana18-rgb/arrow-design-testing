@@ -1,0 +1,1882 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Circle, Path } from 'react-native-svg';
+
+import { useSession } from '../auth/session';
+import { freeArrows, withoutArrow } from '../game/engine';
+import { makeDuelLevel, makeLevel, SOLO_LEVEL_COUNT } from '../game/generate';
+import type { Arrow, Level } from '../game/types';
+import { canAffordMatch, claimDailyGift, coinBalance, DAILY_GIFT_COINS, MATCH_ENTRY_COINS, patchProgress, recordDailyLogin, recordGameClear, resetProgress, todayKey, useProgress, type ThemeName } from '../progress';
+import { matchResultLabel, useOnlineMatchPurse } from '../game/matchPurse';
+import { colors, type Seat, type WinReason } from '../theme';
+import { ArrowMark } from './ArrowMark';
+import { LegalLinks } from './LegalDocument';
+import { Board } from './Board';
+import { SharedDuel } from './SharedDuel';
+import { io, type Socket } from 'socket.io-client';
+
+type ScreenName = 'home' | 'levels' | 'daily' | 'shop' | 'settings' | 'game' | 'duel';
+
+const TWO_PLAYER_LEVEL = 10;
+
+const TABS: ScreenName[] = ['home', 'levels', 'daily', 'shop', 'settings'];
+const TAB_LABELS: Partial<Record<ScreenName, string>> = {
+  home: 'Home',
+  levels: 'Levels',
+  daily: 'Daily',
+  shop: 'Shop',
+  settings: 'Settings',
+};
+const THEMES: { name: ThemeName; swatch: string; unlock: number }[] = [
+  { name: 'paper', swatch: '#F6F3EC', unlock: 1 },
+  { name: 'ink', swatch: '#111114', unlock: 3 },
+  { name: 'sage', swatch: '#A9C4A6', unlock: 6 },
+];
+
+const PALETTE = {
+  paper: { paper: '#F6F3EC', ink: '#16161A', mute: '#8D8A82', soft: '#E9E5DA', acc: '#FF5A3C', card: '#FFFDF8' },
+  ink: { paper: '#111114', ink: '#F1EFE8', mute: '#77756E', soft: '#26262B', acc: '#FF5A3C', card: '#1A1A1F' },
+  sage: { paper: '#E3EBE0', ink: '#1C2B20', mute: '#78897B', soft: '#CFDCCB', acc: '#2F9E6B', card: '#EEF4EC' },
+};
+
+export function AppShell() {
+  const progress = useProgress();
+  const { width } = useWindowDimensions();
+  const wide = width >= 960;
+  const palette = PALETTE[progress.theme];
+  const [screen, setScreen] = useState<ScreenName>('home');
+  const [prev, setPrev] = useState<ScreenName>('levels');
+  const [levelNumber, setLevelNumber] = useState(1);
+  const [attempt, setAttempt] = useState(0);
+  const [daily, setDaily] = useState(false);
+  const [toast, setToast] = useState('');
+  const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
+  const [giftOpen, setGiftOpen] = useState(false);
+  useEffect(() => {
+    recordDailyLogin();
+  }, []);
+  const slide = useRef(new Animated.Value(0)).current;
+  const fade = useRef(new Animated.Value(1)).current;
+  const pill = useRef(new Animated.Value(0)).current;
+  const navY = useRef(new Animated.Value(0)).current;
+  const sheetY = useRef(new Animated.Value(420)).current;
+  const toastY = useRef(new Animated.Value(-80)).current;
+  const [navW, setNavW] = useState(0);
+
+  function showToast(message: string) {
+    setToast(message);
+    toastY.setValue(-80);
+    Animated.spring(toastY, { toValue: 0, useNativeDriver: true, speed: 16, bounciness: 7 }).start();
+    setTimeout(() => {
+      Animated.timing(toastY, { toValue: -80, duration: 280, useNativeDriver: true }).start();
+    }, 2200);
+  }
+
+  function go(next: ScreenName, dir = 1) {
+    if (next === screen) return;
+    Animated.timing(fade, { toValue: 0, duration: 120, useNativeDriver: true }).start(() => {
+      setScreen(next);
+      slide.setValue(dir * 36);
+      fade.setValue(0);
+      Animated.parallel([
+        Animated.timing(fade, { toValue: 1, duration: 320, useNativeDriver: true }),
+        Animated.spring(slide, { toValue: 0, useNativeDriver: true, speed: 16, bounciness: 5 }),
+      ]).start();
+    });
+  }
+
+  useEffect(() => {
+    const index = TABS.indexOf(screen);
+    if (index >= 0) {
+      Animated.spring(pill, { toValue: index, useNativeDriver: true, speed: 16, bounciness: 8 }).start();
+    }
+    Animated.spring(navY, {
+      toValue: screen === 'game' || screen === 'duel' ? 140 : 0,
+      useNativeDriver: true,
+      speed: 14,
+      bounciness: 4,
+    }).start();
+  }, [navY, pill, screen]);
+
+  useEffect(() => {
+    sheetY.setValue(sheet ? 0 : 420);
+    if (sheet) {
+      sheetY.setValue(420);
+      Animated.spring(sheetY, { toValue: 0, useNativeDriver: true, speed: 12, bounciness: 6 }).start();
+    }
+  }, [sheet, sheetY]);
+
+  function play(level: number, isDaily = false) {
+    setPrev(screen === 'game' ? prev : screen);
+    setLevelNumber(level);
+    setDaily(isDaily);
+    setAttempt((current) => current + 1);
+    setSheet(null);
+    go('game', 1);
+  }
+
+  function playDuel() {
+    if (progress.lv < TWO_PLAYER_LEVEL) {
+      showToast(`Reach level ${TWO_PLAYER_LEVEL} to play together`);
+      return;
+    }
+    setPrev(screen === 'duel' ? prev : screen);
+    go('duel', 1);
+  }
+
+  const slot = navW > 0 ? (navW - 14) / TABS.length : 0;
+  const shellWidth = wide ? Math.min(width - 48, 1120) : width;
+  const { user } = useSession();
+  const stage = (
+    <>
+      {screen === 'home' ? (
+        <Home
+          palette={palette}
+          wide={wide}
+          progress={progress}
+          onPlay={() => play(Math.min(progress.lv, SOLO_LEVEL_COUNT))}
+          onDaily={() => go('daily', 1)}
+          onGift={() => setGiftOpen(true)}
+          twoPlayer={progress.lv >= TWO_PLAYER_LEVEL}
+          onRace={playDuel}
+        />
+      ) : null}
+      {screen === 'levels' ? (
+        <Levels
+          palette={palette}
+          wide={wide}
+          progress={progress}
+          twoPlayer={progress.lv >= TWO_PLAYER_LEVEL}
+          onPlay={play}
+          onDuel={playDuel}
+          onLocked={() => showToast(`Finish level ${progress.lv} first`)}
+        />
+      ) : null}
+      {screen === 'daily' ? <Daily palette={palette} wide={wide} progress={progress} onPlay={() => play(9, true)} /> : null}
+      {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
+      {screen === 'settings' ? <Settings palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
+      {screen === 'game' ? (
+        <Game
+          key={`${daily ? 'd' : 'l'}-${levelNumber}-${attempt}`}
+          palette={palette}
+          wide={wide}
+          levelNumber={levelNumber}
+          daily={daily}
+          hints={progress.hints}
+          onBack={() => go(prev === 'game' ? 'levels' : prev, -1)}
+          onHint={() => {
+            if (progress.hints < 1) showToast('💡 0');
+            else patchProgress({ hints: progress.hints - 1 });
+          }}
+          onWin={(heartsLeft) => {
+            const stars = Math.max(1, heartsLeft);
+            const coins = progress.coins + 10 * stars + (daily ? 30 : 0);
+            const starsMap = { ...progress.stars, [String(levelNumber)]: Math.max(progress.stars[String(levelNumber)] || 0, stars) };
+            const next = { ...progress, coins, stars: starsMap };
+            if (!daily && levelNumber === progress.lv) next.lv = progress.lv + 1;
+            if (daily && progress.daily !== todayKey()) {
+              const key = todayKey();
+              next.daily = key;
+              next.hints = progress.hints + 1;
+              next.dailyDone = progress.dailyDone.includes(key) ? progress.dailyDone : [...progress.dailyDone, key];
+            }
+            patchProgress(next);
+            const bonus = recordGameClear();
+            if (bonus > 0) showToast(`+${bonus} coins`);
+            setSheet('win');
+          }}
+          onLose={() => setSheet('lose')}
+        />
+      ) : null}
+      {screen === 'duel' ? <Duel palette={palette} onBack={() => go(prev === 'duel' ? 'home' : prev, -1)} /> : null}
+    </>
+  );
+
+  if (wide) {
+    const canvas = progress.theme === 'ink' ? '#0C0C0F' : progress.theme === 'sage' ? '#D5E2D2' : '#E6E0D4';
+    const player =
+      user?.guest && !user.nameChange ? `Guest ${user.id}` : user ? user.nameChange || user.name : 'Player';
+    return (
+      <View style={[desk.page, { backgroundColor: canvas }]}>
+        <View style={[desk.side, { backgroundColor: palette.paper, borderRightColor: palette.soft }]}>
+          <View style={{ gap: 22 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Arrow Rush" onPress={() => go('home', -1)} style={desk.brand}>
+              <ArrowMark size={46} color={palette.ink} accent={palette.acc} />
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>Arrow Rush</Text>
+            </Pressable>
+            <View style={{ gap: 6 }}>
+              {TABS.map((tab) => {
+                const on = screen === tab;
+                return (
+                  <Pressable
+                    key={tab}
+                    accessibilityRole="button"
+                    accessibilityLabel={TAB_LABELS[tab]}
+                    onPress={() => go(tab, TABS.indexOf(tab) >= TABS.indexOf(screen) ? 1 : -1)}
+                    style={[desk.navItem, { backgroundColor: on ? palette.ink : 'transparent' }]}
+                  >
+                    <NavIcon name={tab} color={on ? palette.paper : palette.mute} />
+                    <Text style={{ color: on ? palette.paper : palette.ink, fontWeight: '800', fontSize: 15 }}>{TAB_LABELS[tab]}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <View style={{ gap: 4 }}>
+            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 16 }} numberOfLines={1}>{player}</Text>
+            <Text style={{ color: palette.mute, fontWeight: '700' }}>Level {progress.lv} · {progress.coins} coins</Text>
+          </View>
+        </View>
+        <View style={desk.main}>
+          <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>{stage}</Animated.View>
+          {toast ? (
+            <Animated.View style={[styles.toast, { backgroundColor: palette.ink, transform: [{ translateY: toastY }] }]}>
+              <Text style={[styles.toastText, { color: palette.paper }]}>{toast}</Text>
+            </Animated.View>
+          ) : null}
+          {sheet ? (
+            <Pressable style={[styles.veil, desk.veilCenter]} onPress={() => undefined}>
+              <Animated.View style={[styles.sheet, desk.sheetCard, { backgroundColor: palette.card, transform: [{ translateY: sheetY }] }]}>
+                {sheet === 'win' ? (
+                  <View style={styles.hoorayWrap}>
+                    <WinBlast />
+                    <Text style={[styles.sheetTitle, { color: palette.ink }]}>hooray!</Text>
+                  </View>
+                ) : (
+                  <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
+                )}
+                <Text style={styles.stars}>{sheet === 'win' ? '★★★' : '☆☆☆'}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  style={[styles.cta, sheet === 'lose' || (sheet === 'win' && !daily) ? styles.nextPlain : { backgroundColor: palette.ink }]}
+                  onPress={() => {
+                    setSheet(null);
+                    if (sheet === 'win' && daily) go('daily', -1);
+                    else if (sheet === 'win' && levelNumber >= SOLO_LEVEL_COUNT) go('levels', -1);
+                    else if (sheet === 'win') play(levelNumber + 1);
+                    else play(levelNumber, daily);
+                  }}
+                >
+                  <Text style={[styles.ctaText, { color: sheet === 'lose' || (sheet === 'win' && !daily) ? palette.ink : palette.paper }]}>
+                    {sheet === 'win' ? (daily ? '📅' : 'Next') : 'Restart'}
+                  </Text>
+                </Pressable>
+              </Animated.View>
+            </Pressable>
+          ) : null}
+          {giftOpen ? (
+            <Pressable style={[styles.veil, desk.veilCenter]} onPress={() => setGiftOpen(false)}>
+              <View style={[styles.gift, desk.sheetCard, { backgroundColor: palette.card }]}>
+                <Text style={[styles.sheetTitle, { color: palette.ink }]}>🔥 {progress.streak}</Text>
+                <Text style={{ color: palette.mute, fontWeight: '700', marginBottom: 12 }}>Daily claim · {DAILY_GIFT_COINS} coins</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={progress.claimed === todayKey()}
+                  style={[styles.cta, { backgroundColor: progress.claimed === todayKey() ? palette.soft : palette.acc }]}
+                  onPress={() => {
+                    if (!claimDailyGift()) return;
+                    showToast(`+${DAILY_GIFT_COINS}`);
+                    setGiftOpen(false);
+                  }}
+                >
+                  <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.claimed === todayKey() ? '✓' : '🎁'}</Text>
+                </Pressable>
+              </View>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <SafeAreaView style={[styles.page, { backgroundColor: wide ? '#DCD8CC' : palette.paper }]} edges={['top', 'bottom']}>
+      <View style={[styles.device, { width: shellWidth, backgroundColor: palette.paper, borderRadius: wide ? 28 : 0 }]}>
+        <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>{stage}</Animated.View>
+
+        <Animated.View
+          style={[styles.nav, { backgroundColor: palette.card, borderColor: palette.soft, transform: [{ translateY: navY }] }]}
+          onLayout={(event) => setNavW(event.nativeEvent.layout.width)}
+        >
+          <Animated.View
+            style={[
+              styles.pill,
+              {
+                width: Math.max(0, slot - 4),
+                backgroundColor: palette.ink,
+                transform: [
+                  {
+                    translateX: pill.interpolate({
+                      inputRange: [0, 1, 2, 3, 4],
+                      outputRange: [7, 7 + slot, 7 + slot * 2, 7 + slot * 3, 7 + slot * 4],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+          {TABS.map((tab, index) => (
+            <Pressable key={tab} accessibilityRole="button" accessibilityLabel={TAB_LABELS[tab]} style={styles.navBtn} onPress={() => go(tab, index >= TABS.indexOf(screen) ? 1 : -1)}>
+              <NavIcon name={tab} color={screen === tab ? palette.paper : palette.mute} />
+            </Pressable>
+          ))}
+        </Animated.View>
+
+        {toast ? (
+          <Animated.View style={[styles.toast, { backgroundColor: palette.ink, transform: [{ translateY: toastY }] }]}>
+            <Text style={[styles.toastText, { color: palette.paper }]}>{toast}</Text>
+          </Animated.View>
+        ) : null}
+
+        {sheet ? (
+          <Pressable style={styles.veil} onPress={() => undefined}>
+            <Animated.View style={[styles.sheet, { backgroundColor: palette.card, transform: [{ translateY: sheetY }] }]}>
+              {sheet === 'win' ? (
+                <View style={styles.hoorayWrap}>
+                  <WinBlast />
+                  <Text style={[styles.sheetTitle, { color: palette.ink }]}>hooray!</Text>
+                </View>
+              ) : (
+                <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
+              )}
+              <Text style={styles.stars}>{sheet === 'win' ? '★★★' : '☆☆☆'}</Text>
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.cta, sheet === 'lose' || (sheet === 'win' && !daily) ? styles.nextPlain : { backgroundColor: palette.ink }]}
+                onPress={() => {
+                  setSheet(null);
+                  if (sheet === 'win' && daily) go('daily', -1);
+                  else if (sheet === 'win' && levelNumber >= SOLO_LEVEL_COUNT) go('levels', -1);
+                  else if (sheet === 'win') play(levelNumber + 1);
+                  else play(levelNumber, daily);
+                }}
+              >
+                <Text style={[styles.ctaText, { color: sheet === 'lose' || (sheet === 'win' && !daily) ? palette.ink : palette.paper }]}>
+                  {sheet === 'win' ? (daily ? '📅' : 'Next') : 'Restart'}
+                </Text>
+              </Pressable>
+            </Animated.View>
+          </Pressable>
+        ) : null}
+
+        {giftOpen ? (
+          <Pressable style={styles.veil} onPress={() => setGiftOpen(false)}>
+            <View style={[styles.gift, { backgroundColor: palette.card }]}>
+              <Text style={[styles.sheetTitle, { color: palette.ink }]}>🔥 {progress.streak}</Text>
+              <Text style={{ color: palette.mute, fontWeight: '700', marginBottom: 12 }}>Daily claim · {DAILY_GIFT_COINS} coins</Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={progress.claimed === todayKey()}
+                style={[styles.cta, { backgroundColor: progress.claimed === todayKey() ? palette.soft : palette.acc }]}
+                onPress={() => {
+                  if (!claimDailyGift()) return;
+                  showToast(`+${DAILY_GIFT_COINS}`);
+                  setGiftOpen(false);
+                }}
+              >
+                <Text style={[styles.ctaText, { color: '#fff' }]}>
+                  {progress.claimed === todayKey() ? '✓' : '🎁'}
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        ) : null}
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function WinBlast() {
+  const bits = useRef(
+    Array.from({ length: 18 }, (_, index) => {
+      const angle = (Math.PI * 2 * index) / 18;
+      const distance = 58 + (index % 4) * 16;
+      return {
+        color: ['#FF5A3C', '#F5A524', '#3B82F6', '#12B981'][index % 4],
+        x: Math.cos(angle) * distance,
+        y: Math.sin(angle) * distance,
+        size: index % 3 === 0 ? 10 : 7,
+        progress: new Animated.Value(0),
+      };
+    }),
+  ).current;
+
+  useEffect(() => {
+    Animated.stagger(
+      16,
+      bits.map((bit) =>
+        Animated.timing(bit.progress, {
+          toValue: 1,
+          duration: 720,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ),
+    ).start();
+  }, [bits]);
+
+  return (
+    <View pointerEvents="none" style={styles.blast}>
+      {bits.map((bit, index) => (
+        <Animated.View
+          key={index}
+          style={{
+            position: 'absolute',
+            width: bit.size,
+            height: bit.size,
+            borderRadius: bit.size / 2,
+            backgroundColor: bit.color,
+            opacity: bit.progress.interpolate({ inputRange: [0, 0.15, 0.75, 1], outputRange: [0, 1, 1, 0] }),
+            transform: [
+              { translateX: bit.progress.interpolate({ inputRange: [0, 1], outputRange: [0, bit.x] }) },
+              { translateY: bit.progress.interpolate({ inputRange: [0, 1], outputRange: [0, bit.y] }) },
+              { scale: bit.progress.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0.3, 1, 0.4] }) },
+            ],
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+function LogoMark({ color, accent }: { color: string; accent: string }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const beat = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 900, useNativeDriver: true }),
+      ]),
+    );
+    beat.start();
+    return () => beat.stop();
+  }, [pulse]);
+
+  return (
+    <View style={styles.logo}>
+      <Animated.View style={{ transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }] }}>
+        <ArrowMark size={148} color={color} accent={accent} />
+      </Animated.View>
+    </View>
+  );
+}
+
+function Home({
+  palette,
+  wide,
+  progress,
+  onPlay,
+  onDaily,
+  onGift,
+  onRace,
+  twoPlayer,
+}: {
+  palette: (typeof PALETTE)['paper'];
+  wide: boolean;
+  progress: ReturnType<typeof useProgress>;
+  onPlay: () => void;
+  onDaily: () => void;
+  onGift: () => void;
+  onRace: () => void;
+  twoPlayer: boolean;
+}) {
+  const { user } = useSession();
+  const done = progress.daily === todayKey();
+  if (wide) {
+    const hello =
+      user?.guest && !user.nameChange
+        ? `Guest ${user.id}`
+        : user
+          ? `${['Hi', 'Hello', 'Welcome back'][new Date().getDate() % 3]} ${user.nameChange || user.name}!`
+          : 'Arrow Rush';
+    return (
+      <View style={desk.home}>
+        <View style={[desk.hero, { backgroundColor: palette.ink }]}>
+          <ArrowMark size={84} color={palette.paper} accent={palette.acc} />
+          <View style={{ gap: 8 }}>
+            <Text style={{ color: palette.paper, opacity: 0.7, fontWeight: '700', fontSize: 16 }}>{hello}</Text>
+            <Text style={[desk.heroLevel, { color: palette.paper }]}>Level {progress.lv}</Text>
+            <Text style={[desk.heroBody, { color: palette.paper }]}>
+              Open a path, then tap the arrow. Clear the board to move on.
+            </Text>
+          </View>
+          <Pressable accessibilityRole="button" onPress={onPlay} style={[desk.play, { backgroundColor: '#2F6BFF' }]}>
+            <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? 'Play again' : `Play level ${Math.min(progress.lv, SOLO_LEVEL_COUNT)}`}</Text>
+          </Pressable>
+        </View>
+        <View style={desk.homeGrid}>
+          <Pressable accessibilityRole="button" onPress={onGift} style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+            <Text style={{ color: palette.mute, fontWeight: '800' }}>Streak</Text>
+            <Text style={[desk.statNum, { color: palette.ink }]}>{progress.streak}</Text>
+            <Text style={{ color: palette.mute, fontWeight: '700' }}>Daily claim</Text>
+          </Pressable>
+          <View style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+            <Text style={{ color: palette.mute, fontWeight: '800' }}>Coins</Text>
+            <Text style={[desk.statNum, { color: palette.ink }]}>{progress.coins}</Text>
+            <Text style={{ color: palette.mute, fontWeight: '700' }}>Spend them in the shop</Text>
+          </View>
+          <View style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+            <Text style={{ color: palette.mute, fontWeight: '800' }}>Hints</Text>
+            <Text style={[desk.statNum, { color: palette.ink }]}>{progress.hints}</Text>
+            <Text style={{ color: palette.mute, fontWeight: '700' }}>Marks a free arrow</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Daily" onPress={onDaily} style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+            <Text style={{ color: palette.mute, fontWeight: '800' }}>Daily puzzle</Text>
+            <Text style={[desk.statNum, { color: palette.ink }]}>{done ? 'Done' : 'Open'}</Text>
+            <Text style={{ color: palette.mute, fontWeight: '700' }}>{done ? 'Come back tomorrow' : 'One board for today'}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Two players"
+            onPress={onRace}
+            style={[desk.wideCard, { backgroundColor: twoPlayer ? palette.acc : palette.card, borderColor: palette.soft }]}
+          >
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={{ color: twoPlayer ? '#fff' : palette.ink, fontWeight: '800', fontSize: 18 }}>Two players</Text>
+              <Text style={{ color: twoPlayer ? 'rgba(255,255,255,0.85)' : palette.mute, fontWeight: '700' }}>
+                {twoPlayer ? 'Share a code and race' : `Unlocks at level ${TWO_PLAYER_LEVEL}`}
+              </Text>
+            </View>
+            <Text style={{ color: twoPlayer ? '#fff' : palette.ink, fontWeight: '800', fontSize: 22 }}>{twoPlayer ? 'Play' : 'Locked'}</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+  return (
+    <ScrollView contentContainerStyle={[styles.pad, wide && styles.homeWide]}>
+      <View style={wide ? styles.homeMain : undefined}>
+        <Rise index={0}>
+          <View style={styles.bar}>
+            <Pressable accessibilityRole="button" onPress={onGift} style={[styles.chip, { backgroundColor: palette.soft }]}>
+              <Text style={[styles.chipText, { color: palette.ink }]}>🔥 {progress.streak}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => onDaily()} style={[styles.chip, { backgroundColor: palette.soft }]}>
+              <Text style={[styles.chipText, { color: palette.ink }]}>💡 {progress.hints}</Text>
+            </Pressable>
+            <View style={[styles.chip, { backgroundColor: palette.soft }]}>
+              <Text style={[styles.chipText, { color: palette.ink }]}>🪙 {progress.coins}</Text>
+            </View>
+          </View>
+        </Rise>
+        <Rise index={1}>
+          <View style={styles.mini}>
+            <LogoMark color={palette.ink} accent={palette.acc} />
+          </View>
+        </Rise>
+        <Rise index={2}>
+          {user?.guest && !user.nameChange ? (
+            <Text accessibilityLabel={`Guest ID ${user.id}`} style={[styles.kicker, { color: palette.mute }]}>
+              Guest {user.id}
+            </Text>
+          ) : user ? (
+            <Text style={[styles.greeting, { color: palette.mute }]}>
+              {['Hi', 'Hello', 'Welcome back'][new Date().getDate() % 3]} {user.nameChange || user.name}!
+            </Text>
+          ) : null}
+          <Text style={[styles.kicker, { color: palette.mute }]}>Level</Text>
+          <Text style={[styles.levelNum, { color: palette.ink }]}>{progress.lv}</Text>
+        </Rise>
+      </View>
+      <View style={[styles.homeActions, wide && styles.homeSide]}>
+        <Rise index={4}>
+          <View style={styles.tileRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Daily" onPress={onDaily} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+              <Text style={styles.tileMark}>📅</Text>
+              {done ? <Text style={{ color: palette.ink, fontWeight: '800' }}>✓</Text> : <View style={[styles.dot, { backgroundColor: palette.acc }]} />}
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Two players" onPress={onRace} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft, opacity: twoPlayer ? 1 : 0.5 }]}>
+              <Text style={styles.tileMark}>👥</Text>
+              <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>{twoPlayer ? '2' : TWO_PLAYER_LEVEL}</Text>
+            </Pressable>
+          </View>
+        </Rise>
+        <Rise index={5}>
+          <Pressable accessibilityRole="button" onPress={onPlay} style={[styles.cta, { backgroundColor: '#2F6BFF' }]}>
+            <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? '↺' : 'Play'}</Text>
+          </Pressable>
+        </Rise>
+      </View>
+    </ScrollView>
+  );
+}
+
+function Levels({
+  palette,
+  progress,
+  twoPlayer,
+  onPlay,
+  onDuel,
+  wide = false,
+}: {
+  palette: (typeof PALETTE)['paper'];
+  progress: ReturnType<typeof useProgress>;
+  twoPlayer: boolean;
+  onPlay: (level: number) => void;
+  onDuel: () => void;
+  onLocked: () => void;
+  wide?: boolean;
+}) {
+  const starTotal = Object.values(progress.stars).reduce((sum, value) => sum + value, 0);
+  const reached = Math.min(Math.max(progress.lv, 1), SOLO_LEVEL_COUNT);
+  const start = Math.max(1, reached - 6);
+  const finished = progress.lv > SOLO_LEVEL_COUNT;
+  const path = (
+    <View style={styles.lmap}>
+      {Array.from({ length: reached - start + 1 }, (_, index) => {
+        const level = start + index;
+        const state = finished || level < progress.lv ? 'done' : 'cur';
+        return (
+          <View key={level} style={{ alignItems: 'center', gap: 14 }}>
+            <LevelNode
+              level={level}
+              state={state}
+              palette={palette}
+              delay={index * 35}
+              onPress={() => onPlay(level)}
+            />
+            {level === TWO_PLAYER_LEVEL ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Two players"
+                onPress={onDuel}
+                style={[styles.node, { backgroundColor: twoPlayer ? palette.acc : palette.soft, borderRadius: 18, width: 88 }]}
+              >
+                <Text style={{ color: twoPlayer ? '#fff' : palette.mute, fontWeight: '800', fontSize: 18 }}>
+                  {twoPlayer ? '🤝' : '🔒'}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        );
+      })}
+      {finished ? (
+        <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 16, textAlign: 'center', marginTop: 8 }}>Upcoming levels are soon</Text>
+      ) : null}
+    </View>
+  );
+  if (wide) {
+    return (
+      <View style={desk.levelPath}>
+        <View style={[styles.chip, desk.starCorner, { backgroundColor: palette.card }]}>
+          <Text style={[styles.chipText, { color: palette.ink }]}>★ {starTotal}</Text>
+        </View>
+        <Text style={[styles.h, { color: palette.ink, marginTop: 0 }]}>Levels</Text>
+        {path}
+      </View>
+    );
+  }
+  return (
+    <View style={styles.pad}>
+      <View style={styles.bar}>
+        <View />
+        <View style={[styles.chip, { backgroundColor: palette.soft }]}>
+          <Text style={[styles.chipText, { color: palette.ink }]}>★ {starTotal}</Text>
+        </View>
+      </View>
+      <Text style={[styles.h, { color: palette.ink }]}>★</Text>
+      {path}
+    </View>
+  );
+}
+
+function LevelNode({
+  level,
+  state,
+  palette,
+  delay,
+  onPress,
+}: {
+  level: number;
+  state: 'done' | 'cur' | 'lock';
+  palette: (typeof PALETTE)['paper'];
+  delay: number;
+  onPress: () => void;
+}) {
+  const shake = useRef(new Animated.Value(0)).current;
+  const y = useRef(new Animated.Value(16)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, delay, duration: 380, useNativeDriver: true }),
+      Animated.timing(y, { toValue: 0, delay, duration: 380, useNativeDriver: true }),
+    ]).start();
+  }, [delay, opacity, y]);
+  return (
+    <Animated.View style={{ transform: [{ translateX: Math.round(Math.sin(level * 0.9) * 78) }, { translateX: shake }, { translateY: y }], opacity }}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          if (state === 'lock') {
+            Animated.sequence([
+              Animated.timing(shake, { toValue: -8, duration: 50, useNativeDriver: true }),
+              Animated.timing(shake, { toValue: 8, duration: 50, useNativeDriver: true }),
+              Animated.timing(shake, { toValue: 0, duration: 50, useNativeDriver: true }),
+            ]).start();
+          }
+          onPress();
+        }}
+        style={[
+          styles.node,
+          {
+            backgroundColor: state === 'done' ? palette.ink : state === 'cur' ? palette.acc : palette.soft,
+            borderRadius: level % 10 === 0 ? 18 : 28,
+          },
+        ]}
+      >
+        <Text style={{ color: state === 'lock' ? palette.mute : '#fff', fontWeight: '800', fontSize: 18 }}>
+          {level % 10 === 0 ? '🎁' : state === 'lock' ? '🔒' : level}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+function Daily({
+  palette,
+  progress,
+  onPlay,
+  wide = false,
+}: {
+  palette: (typeof PALETTE)['paper'];
+  progress: ReturnType<typeof useProgress>;
+  onPlay: () => void;
+  wide?: boolean;
+}) {
+  const done = progress.daily === todayKey();
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const days = new Date(year, month + 1, 0).getDate();
+  const first = (new Date(year, month, 1).getDay() + 6) % 7;
+  const today = now.getDate();
+  const joined = new Date(progress.joinedOn || todayKey());
+  const joinedTime = new Date(joined.getFullYear(), joined.getMonth(), joined.getDate()).getTime();
+  const todayTime = new Date(year, month, today).getTime();
+  const week = Math.min(7, progress.streak % 7 || (progress.streak ? 7 : 0));
+  const calendar = (
+      <View style={styles.cal}>
+        {'MTWTFSS'.split('').map((day, i) => (
+          <Text key={`${day}-${i}`} style={[styles.calHead, { color: palette.mute }]}>{day}</Text>
+        ))}
+        {Array.from({ length: first }, (_, i) => (
+          <View key={`e${i}`} />
+        ))}
+        {Array.from({ length: days }, (_, i) => {
+          const day = i + 1;
+          const cellTime = new Date(year, month, day).getTime();
+          const beforeJoin = cellTime < joinedTime;
+          const completed = !beforeJoin && progress.dailyDone.includes(new Date(year, month, day).toDateString());
+          const isToday = cellTime === todayTime;
+          return (
+            <View
+              key={day}
+              accessibilityState={{ disabled: beforeJoin }}
+              style={[
+                styles.calCell,
+                {
+                  backgroundColor: completed ? palette.ink : palette.soft,
+                  opacity: beforeJoin ? 0.35 : 1,
+                },
+                isToday && !completed && { backgroundColor: 'transparent', borderWidth: 2, borderColor: palette.acc },
+              ]}
+            >
+              <Text style={{ color: completed ? palette.paper : beforeJoin ? palette.mute : palette.ink, fontWeight: '700', fontSize: 12 }}>
+                {completed ? '✓' : day}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+  );
+  if (wide) {
+    return (
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={desk.pagePad}>
+        <Text style={[desk.pageTitle, { color: palette.ink }]}>
+          {now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+        </Text>
+        <View style={desk.split}>
+          <View style={[desk.panel, { flex: 1.3, backgroundColor: palette.card, borderColor: palette.soft }]}>
+            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18, marginBottom: 12 }}>This month</Text>
+            {calendar}
+            <Text style={{ color: palette.mute, fontWeight: '700' }}>Days before you joined stay faded. A tick means that puzzle is done.</Text>
+          </View>
+          <View style={[desk.panel, { flex: 0.8, backgroundColor: palette.ink, borderColor: palette.ink, justifyContent: 'space-between' }]}>
+            <View>
+              <Text style={{ color: palette.paper, opacity: 0.7, fontWeight: '800' }}>Streak</Text>
+              <Text style={{ color: palette.paper, fontSize: 72, lineHeight: 76, fontWeight: '800' }}>{progress.streak}</Text>
+            </View>
+            <View style={styles.pipRow}>
+              {Array.from({ length: 7 }, (_, i) => (
+                <View key={i} style={[styles.pip, { backgroundColor: i < week ? palette.paper : 'rgba(255,255,255,0.2)' }]} />
+              ))}
+            </View>
+            <Pressable accessibilityRole="button" disabled={done} onPress={onPlay} style={[styles.cta, { backgroundColor: done ? 'rgba(255,255,255,0.2)' : '#2F6BFF' }]}>
+              <Text style={[styles.ctaText, { color: '#fff' }]}>{done ? 'Done for today' : 'Play today’s puzzle'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+  return (
+    <ScrollView contentContainerStyle={styles.pad}>
+      <Text style={[styles.h, { color: palette.ink }]}>
+        {now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+      </Text>
+      <Rise index={0}>
+        <Text style={[styles.hero, { fontSize: 56, lineHeight: 60, color: palette.ink }]}>🔥 {progress.streak}</Text>
+      </Rise>
+      <View style={styles.cal}>
+        {'MTWTFSS'.split('').map((day, i) => (
+          <Text key={`${day}-${i}`} style={[styles.calHead, { color: palette.mute }]}>{day}</Text>
+        ))}
+        {Array.from({ length: first }, (_, i) => (
+          <View key={`e${i}`} />
+        ))}
+        {Array.from({ length: days }, (_, i) => {
+          const day = i + 1;
+          const cellTime = new Date(year, month, day).getTime();
+          const beforeJoin = cellTime < joinedTime;
+          const completed = !beforeJoin && progress.dailyDone.includes(new Date(year, month, day).toDateString());
+          const isToday = cellTime === todayTime;
+          return (
+            <View
+              key={day}
+              accessibilityState={{ disabled: beforeJoin }}
+              style={[
+                styles.calCell,
+                {
+                  backgroundColor: completed ? palette.ink : palette.soft,
+                  opacity: beforeJoin ? 0.35 : 1,
+                },
+                isToday && !completed && { backgroundColor: 'transparent', borderWidth: 2, borderColor: palette.acc },
+              ]}
+            >
+              <Text style={{ color: completed ? palette.paper : beforeJoin ? palette.mute : palette.ink, fontWeight: '700', fontSize: 12 }}>
+                {completed ? '✓' : day}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+      <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.soft, justifyContent: 'space-between' }]}>
+        <View style={styles.pipRow}>
+          {Array.from({ length: 7 }, (_, i) => (
+            <View key={i} style={[styles.pip, { backgroundColor: i < week ? palette.ink : palette.soft }]} />
+          ))}
+        </View>
+        <Text style={{ fontSize: 28 }}>🎁</Text>
+      </View>
+      <Pressable accessibilityRole="button" disabled={done} onPress={onPlay} style={[styles.cta, { backgroundColor: palette.ink, opacity: done ? 0.4 : 1 }]}>
+        <Text style={[styles.ctaText, { color: palette.paper }]}>{done ? '✓' : 'Play'}</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+function Shop({
+  palette,
+  progress,
+  onToast,
+  wide = false,
+}: {
+  palette: (typeof PALETTE)['paper'];
+  progress: ReturnType<typeof useProgress>;
+  onToast: (message: string) => void;
+  wide?: boolean;
+}) {
+  const packs = [
+    [1, 30],
+    [3, 80],
+    [10, 220],
+  ] as const;
+  function buy(count: number, price: number) {
+    if (progress.coins < price) {
+      onToast('Not enough coins');
+      return;
+    }
+    patchProgress({ coins: progress.coins - price, hints: progress.hints + count });
+    onToast(`+${count} hints`);
+  }
+  if (wide) {
+    return (
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={desk.pagePad}>
+        <View style={desk.pageHead}>
+          <View>
+            <Text style={[desk.pageTitle, { color: palette.ink }]}>Shop</Text>
+            <Text style={{ color: palette.mute, fontWeight: '700', marginTop: 4 }}>Hints mark one arrow you can clear.</Text>
+          </View>
+          <View style={[styles.chip, { backgroundColor: palette.card }]}>
+            <Text style={[styles.chipText, { color: palette.ink }]}>{progress.coins} coins</Text>
+          </View>
+        </View>
+        <View style={desk.packRow}>
+          {packs.map(([count, price]) => (
+            <Pressable
+              key={count}
+              accessibilityRole="button"
+              onPress={() => buy(count, price)}
+              style={[desk.packCard, { backgroundColor: palette.card, borderColor: palette.soft }]}
+            >
+              <Text style={{ color: palette.mute, fontWeight: '800' }}>{count === 1 ? '1 hint' : `${count} hints`}</Text>
+              <Text style={[desk.statNum, { color: palette.ink }]}>{count}</Text>
+              <Text style={{ color: palette.ink, fontWeight: '800' }}>{price} coins</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={[styles.section, { color: palette.mute, marginTop: 8 }]}>Themes</Text>
+        <View style={desk.packRow}>
+          {THEMES.map((theme) => {
+            const locked = progress.lv < theme.unlock;
+            const equipped = progress.theme === theme.name;
+            return (
+              <Pressable
+                key={theme.name}
+                accessibilityRole="button"
+                accessibilityLabel={theme.name}
+                onPress={() => {
+                  if (locked) {
+                    onToast(`Reach level ${theme.unlock} to unlock`);
+                    return;
+                  }
+                  patchProgress({ theme: theme.name });
+                }}
+                style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
+              >
+                <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 18, textTransform: 'capitalize' }}>{theme.name}</Text>
+                <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
+                  {locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use this'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </ScrollView>
+    );
+  }
+  return (
+    <ScrollView contentContainerStyle={styles.pad}>
+      <View style={styles.bar}>
+        <View />
+        <View style={[styles.chip, { backgroundColor: palette.soft }]}>
+          <Text style={[styles.chipText, { color: palette.ink }]}>🪙 {progress.coins}</Text>
+        </View>
+      </View>
+      <Text style={[styles.h, { color: palette.ink }]}>💡</Text>
+      <View style={styles.grid3}>
+        {packs.map(([count, price]) => (
+          <Pressable
+            key={count}
+            accessibilityRole="button"
+            onPress={() => {
+              if (progress.coins < price) {
+                onToast('🪙');
+                return;
+              }
+              patchProgress({ coins: progress.coins - price, hints: progress.hints + count });
+              onToast(`+${count} 💡`);
+            }}
+            style={[styles.pack, { backgroundColor: palette.card, borderColor: palette.soft }]}
+          >
+            <Text style={styles.tileMark}>💡</Text>
+            <Text style={[styles.packN, { color: palette.ink }]}>{count}</Text>
+            <Text style={[styles.price, { backgroundColor: palette.soft, color: palette.ink }]}>{price}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={styles.tileRow}>
+        {THEMES.map((theme) => {
+          const locked = progress.lv < theme.unlock;
+          const equipped = progress.theme === theme.name;
+          return (
+            <Pressable
+              key={theme.name}
+              accessibilityRole="button"
+              accessibilityLabel={theme.name}
+              onPress={() => {
+                if (locked) {
+                  onToast(`Reach level ${theme.unlock} to unlock`);
+                  return;
+                }
+                patchProgress({ theme: theme.name });
+              }}
+              style={[styles.tile, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.45 : 1 }]}
+            >
+              <Text style={{ fontSize: 18 }}>{locked ? '🔒' : equipped ? '✓' : ''}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </ScrollView>
+  );
+}
+
+function Settings({
+  palette,
+  progress,
+  onToast,
+  wide = false,
+}: {
+  palette: (typeof PALETTE)['paper'];
+  progress: ReturnType<typeof useProgress>;
+  onToast: (message: string) => void;
+  wide?: boolean;
+}) {
+  const { user, signOut, rename } = useSession();
+  const [confirm, setConfirm] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const shown = user ? user.nameChange || user.name : '';
+  const rows: { key: 'snd' | 'hap' | 'col' | 'rem'; mark: string; label: string }[] = [
+    { key: 'snd', mark: '🔊', label: 'Sound' },
+    { key: 'hap', mark: '📳', label: 'Haptics' },
+    { key: 'col', mark: '🎨', label: 'Coloured arrows' },
+    { key: 'rem', mark: '🔔', label: 'Reminder' },
+  ];
+  if (wide) {
+    return (
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={desk.pagePad}>
+        <Text style={[desk.pageTitle, { color: palette.ink }]}>Settings</Text>
+        <View style={desk.split}>
+          <View style={{ flex: 1.1, gap: 14 }}>
+            {user ? (
+              <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+                <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 8 }}>Name</Text>
+                {editing ? (
+                  <View style={{ gap: 10 }}>
+                    <TextInput
+                      value={draft}
+                      onChangeText={setDraft}
+                      accessibilityLabel="Name"
+                      placeholder="Your name"
+                      placeholderTextColor={palette.mute}
+                      maxLength={40}
+                      style={[styles.nameInput, { color: palette.ink, borderColor: palette.soft }]}
+                    />
+                    <View style={styles.editRow}>
+                      <Pressable accessibilityRole="button" disabled={saving} onPress={() => setEditing(false)} style={[styles.editBtn, { backgroundColor: palette.soft }]}>
+                        <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Cancel</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={saving}
+                        onPress={() => {
+                          setSaving(true);
+                          void rename(draft).then((error) => {
+                            setSaving(false);
+                            if (error) {
+                              onToast(error === 'name' ? 'Use 2 to 40 characters' : 'Could not save');
+                              return;
+                            }
+                            setEditing(false);
+                            onToast('Name saved');
+                          });
+                        }}
+                        style={[styles.editBtn, { backgroundColor: palette.ink }]}
+                      >
+                        <Text style={[styles.ctaText, { color: palette.paper, fontSize: 15 }]}>{saving ? 'Saving' : 'Save'}</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={[styles.cardTitle, { color: palette.ink, fontSize: 22 }]} numberOfLines={1}>{shown}</Text>
+                      {user.guest && user.nameChange ? null : (
+                        <Text style={{ color: palette.mute, fontWeight: '700' }} numberOfLines={1}>
+                          {user.guest ? `Guest ID ${user.id}` : user.email}
+                        </Text>
+                      )}
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit name"
+                      onPress={() => {
+                        setDraft(shown);
+                        setEditing(true);
+                      }}
+                      style={[styles.editBtn, { backgroundColor: palette.soft }]}
+                    >
+                      <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Edit</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            ) : null}
+            <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+              <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 12 }}>Theme</Text>
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                {THEMES.map((theme) => (
+                  <Pressable
+                    key={theme.name}
+                    accessibilityRole="button"
+                    accessibilityLabel={theme.name}
+                    onPress={() => {
+                      if (progress.lv < theme.unlock) onToast(`Reach level ${theme.unlock} to unlock`);
+                      else patchProgress({ theme: theme.name });
+                    }}
+                    style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: progress.theme === theme.name ? palette.ink : palette.soft, borderWidth: progress.theme === theme.name ? 3 : 1 }]}
+                  >
+                    <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', textTransform: 'capitalize' }}>{theme.name}</Text>
+                    <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
+                      {progress.lv < theme.unlock ? `Level ${theme.unlock}` : progress.theme === theme.name ? 'In use' : 'Use'}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          </View>
+          <View style={[desk.panel, { flex: 0.9, backgroundColor: palette.card, borderColor: palette.soft, justifyContent: 'space-between' }]}>
+            <View>
+              {rows.map((row) => (
+                <View key={row.key} style={[styles.setRow, { borderBottomColor: palette.soft, borderBottomWidth: 1 }]}>
+                  <Text style={styles.tileMark}>{row.mark}</Text>
+                  <Text style={[styles.cardTitle, { color: palette.ink, flex: 1 }]}>{row.label}</Text>
+                  <Toggle
+                    on={progress[row.key]}
+                    ink={palette.ink}
+                    soft={palette.soft}
+                    paper={palette.paper}
+                    onPress={() => {
+                      patchProgress({ [row.key]: !progress[row.key] });
+                      if (row.key === 'rem' && !progress.rem) onToast('🔔');
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+            <View style={{ gap: 12, marginTop: 24 }}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  if (!confirm) {
+                    setConfirm(true);
+                    setTimeout(() => setConfirm(false), 2500);
+                    return;
+                  }
+                  resetProgress();
+                  setConfirm(false);
+                  onToast('↺');
+                }}
+                style={[styles.cta, { backgroundColor: palette.soft }]}
+              >
+                <Text style={[styles.ctaText, { color: palette.ink }]}>{confirm ? 'Tap again to confirm' : 'Reset progress'}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={signOut} style={[styles.cta, { backgroundColor: palette.ink }]}>
+                <Text style={[styles.ctaText, { color: palette.paper }]}>Sign out</Text>
+              </Pressable>
+              <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, marginTop: 4 }}>
+                <LegalLinks ink={palette.ink} mute={palette.mute} />
+              </View>
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+  return (
+    <ScrollView contentContainerStyle={styles.pad}>
+      <Text style={[styles.h, { color: palette.ink }]}>Settings</Text>
+      {user ? (
+        <View style={[styles.card, styles.profileCard, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+          {editing ? (
+            <View style={{ flex: 1, gap: 10 }}>
+              <TextInput
+                value={draft}
+                onChangeText={setDraft}
+                accessibilityLabel="Name"
+                placeholder="Your name"
+                placeholderTextColor={palette.mute}
+                maxLength={40}
+                style={[styles.nameInput, { color: palette.ink, borderColor: palette.soft }]}
+              />
+              <View style={styles.editRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={saving}
+                  onPress={() => {
+                    setEditing(false);
+                  }}
+                  style={[styles.editBtn, { backgroundColor: palette.soft }]}
+                >
+                  <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={saving}
+                  onPress={() => {
+                    setSaving(true);
+                    void rename(draft).then((error) => {
+                      setSaving(false);
+                      if (error) {
+                        onToast(error === 'name' ? 'Use 2 to 40 characters' : 'Could not save');
+                        return;
+                      }
+                      setEditing(false);
+                      onToast('Name saved');
+                    });
+                  }}
+                  style={[styles.editBtn, { backgroundColor: palette.ink }]}
+                >
+                  <Text style={[styles.ctaText, { color: palette.paper, fontSize: 15 }]}>{saving ? 'Saving' : 'Save'}</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : (
+            <>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[styles.cardTitle, { color: palette.ink }]} numberOfLines={1}>
+                  {shown}
+                </Text>
+                {user.guest && user.nameChange ? null : (
+                  <Text style={{ color: palette.mute, fontWeight: '700' }} numberOfLines={1}>
+                    {user.guest ? `Guest ID ${user.id}` : user.email}
+                  </Text>
+                )}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Edit name"
+                onPress={() => {
+                  setDraft(shown);
+                  setEditing(true);
+                }}
+                style={[styles.editBtn, { backgroundColor: palette.soft }]}
+              >
+                <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Edit</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      ) : null}
+      <Text style={[styles.section, { color: palette.mute }]}>Theme</Text>
+      <View style={styles.tileRow}>
+        {THEMES.map((theme) => (
+          <Pressable
+            key={theme.name}
+            accessibilityRole="button"
+            accessibilityLabel={theme.name}
+            onPress={() => {
+              if (progress.lv < theme.unlock) onToast(`Reach level ${theme.unlock} to unlock`);
+              else patchProgress({ theme: theme.name });
+            }}
+            style={[styles.tile, { backgroundColor: theme.swatch, borderColor: progress.theme === theme.name ? palette.ink : palette.soft, borderWidth: progress.theme === theme.name ? 3 : 1 }]}
+          >
+            <Text style={{ fontSize: 16, color: theme.name === 'ink' ? '#F1EFE8' : '#16161A' }}>
+              {progress.lv < theme.unlock ? '🔒' : progress.theme === theme.name ? '✓' : ''}
+            </Text>
+            <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
+              {theme.name}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      {rows.map((row) => (
+        <View key={row.key} style={[styles.setRow, { borderBottomColor: palette.soft, borderBottomWidth: 1 }]}>
+          <Text style={styles.tileMark}>{row.mark}</Text>
+          <Text style={[styles.cardTitle, { color: palette.ink, flex: 1 }]}>{row.label}</Text>
+          <Toggle
+            on={progress[row.key]}
+            ink={palette.ink}
+            soft={palette.soft}
+            paper={palette.paper}
+            onPress={() => {
+              patchProgress({ [row.key]: !progress[row.key] });
+              if (row.key === 'rem' && !progress.rem) onToast('🔔');
+            }}
+          />
+        </View>
+      ))}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          if (!confirm) {
+            setConfirm(true);
+            setTimeout(() => setConfirm(false), 2500);
+            return;
+          }
+          resetProgress();
+          setConfirm(false);
+          onToast('↺');
+        }}
+        style={[styles.cta, { backgroundColor: palette.soft, marginTop: 20 }]}
+      >
+        <Text style={[styles.ctaText, { color: palette.ink }]}>{confirm ? 'Tap again to confirm' : 'Reset progress'}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        onPress={signOut}
+        style={[styles.cta, { backgroundColor: palette.ink, marginTop: 12 }]}
+      >
+        <Text style={[styles.ctaText, { color: palette.paper }]}>Sign out</Text>
+      </Pressable>
+      <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, marginTop: 16 }}>
+        <LegalLinks ink={palette.ink} mute={palette.mute} />
+      </View>
+    </ScrollView>
+  );
+}
+
+function Toggle({ on, ink, soft, paper, onPress }: { on: boolean; ink: string; soft: string; paper: string; onPress: () => void }) {
+  const x = useRef(new Animated.Value(on ? 22 : 0)).current;
+  useEffect(() => {
+    Animated.spring(x, { toValue: on ? 22 : 0, useNativeDriver: true, speed: 18, bounciness: 8 }).start();
+  }, [on, x]);
+  return (
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: on }} onPress={onPress} style={[styles.tg, { backgroundColor: on ? ink : soft }]}>
+      <Animated.View style={[styles.knob, { backgroundColor: paper, transform: [{ translateX: x }] }]} />
+    </Pressable>
+  );
+}
+
+function builtDuel(seed: number): Level | null {
+  try {
+    return makeDuelLevel(seed >>> 0);
+  } catch {
+    return null;
+  }
+}
+
+type NetPlayer = { id: string; name: string; emoji: string; seat: Seat };
+
+type NetRoom = {
+  code: string;
+  seed: number;
+  started: boolean;
+  winnerId: string | null;
+  winReason: WinReason | null;
+  hostId: string;
+  turn: Seat;
+  turnDeadline: number | null;
+  hearts: Record<Seat, number>;
+  blasts: Record<Seat, number>;
+  removed: string[];
+  reaction: { seat: Seat; emoji: string; nonce: number } | null;
+  players: NetPlayer[];
+};
+
+function serverUrl() {
+  const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
+  return `http://${host}:3011`;
+}
+
+function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack: () => void }) {
+  const progress = useProgress();
+  const socketRef = useRef<Socket | null>(null);
+  const [room, setRoom] = useState<NetRoom | null>(null);
+  const [myId, setMyId] = useState('');
+  const [code, setCode] = useState('');
+  const [note, setNote] = useState('');
+  const shortOfCoins = !canAffordMatch(progress.coins);
+
+  useOnlineMatchPurse(
+    room,
+    myId,
+    () => {
+      setNote('You need 50 coins to play online.');
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+      setRoom(null);
+    },
+    (result) => setNote(matchResultLabel(result)),
+  );
+
+  useEffect(() => {
+    return () => {
+      socketRef.current?.disconnect();
+    };
+  }, []);
+
+  function connect() {
+    const existing = socketRef.current;
+    if (existing?.connected) return existing;
+    existing?.disconnect();
+    const socket = io(serverUrl(), { transports: ['websocket', 'polling'] });
+    socketRef.current = socket;
+    socket.on('connect', () => setMyId(socket.id ?? ''));
+    socket.on('connect_error', () => setNote('Server'));
+    socket.on('room', (next: NetRoom) => {
+      setRoom(next);
+      setNote('');
+    });
+    socket.on('error_msg', (message: string) => setNote(message));
+    return socket;
+  }
+
+  function createRoom() {
+    if (!canAffordMatch()) {
+      setNote('You need 50 coins to play online.');
+      return;
+    }
+    const socket = connect();
+    const send = () => socket.emit('create', { name: '1', emoji: '🚀', mode: 'duel', moveSeconds: 0, coins: coinBalance() });
+    if (socket.connected) send();
+    else socket.once('connect', send);
+  }
+
+  function joinRoom() {
+    const next = code.trim().toUpperCase();
+    if (next.length < 4) {
+      setNote('Code');
+      return;
+    }
+    if (!canAffordMatch()) {
+      setNote('You need 50 coins to play online.');
+      return;
+    }
+    const socket = connect();
+    const send = () => socket.emit('join', { code: next, name: '2', emoji: '🐯', coins: coinBalance() });
+    if (socket.connected) send();
+    else socket.once('connect', send);
+  }
+
+  const level = useMemo(() => (room?.started ? builtDuel(room.seed) : null), [room?.seed, room?.started]);
+  const me = room?.players.find((player) => player.id === myId);
+  const you: Seat = me?.seat === 2 ? 2 : 1;
+  const host = myId !== '' && room?.hostId === myId;
+  const winner = room?.players.find((player) => player.id === room.winnerId);
+
+  return (
+    <View style={[styles.pad, { flex: 1, paddingBottom: 16 }]}>
+      <View style={styles.bar}>
+        <Pressable accessibilityRole="button" onPress={onBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
+          <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
+        </Pressable>
+        <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>
+          {winner?.seat === 2 ? '🔴' : winner?.seat === 1 ? '⚫' : '👥'}
+        </Text>
+        <View style={{ width: 44 }} />
+      </View>
+      {note ? <Text style={{ color: palette.acc, fontWeight: '800', textAlign: 'center' }}>{note}</Text> : null}
+      {!room ? (
+        <View style={{ gap: 12 }}>
+          <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
+            🪙 {progress.coins} · {MATCH_ENTRY_COINS} to play
+          </Text>
+          <TextInput
+            value={code}
+            onChangeText={(value) => setCode(value.toUpperCase())}
+            placeholder="CODE"
+            placeholderTextColor={palette.mute}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={4}
+            style={[styles.codeBox, { color: palette.ink, backgroundColor: palette.card, borderColor: palette.soft }]}
+          />
+          <Pressable accessibilityRole="button" disabled={shortOfCoins} onPress={createRoom} style={[styles.cta, { backgroundColor: '#2F6BFF', opacity: shortOfCoins ? 0.4 : 1 }]}>
+            <Text style={[styles.ctaText, { color: '#fff' }]}>New</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={shortOfCoins} onPress={joinRoom} style={[styles.cta, { backgroundColor: palette.ink, opacity: shortOfCoins ? 0.4 : 1 }]}>
+            <Text style={[styles.ctaText, { color: palette.paper }]}>Join</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {room && !room.started ? (
+        <View style={{ alignItems: 'center', gap: 16, paddingTop: 28 }}>
+          <Text style={[styles.hero, { fontSize: 64, lineHeight: 68, color: palette.ink }]}>{room.code}</Text>
+          <Text style={{ fontSize: 42 }}>{room.players.length > 1 ? '👥' : '👤'}</Text>
+        </View>
+      ) : null}
+      {room?.started && level ? (
+        <SharedDuel
+          key={room.seed}
+          level={level}
+          rocketIds={[]}
+          goal={1}
+          names={{ 1: '1', 2: '2' }}
+          emoji={{ 1: '⚫', 2: '🔴' }}
+          you={you}
+          moveSeconds={0}
+          disabled={room.winnerId != null || room.turn !== you}
+          sync={{
+            turn: room.turn,
+            hearts: room.hearts,
+            blasts: room.blasts,
+            removed: room.removed,
+            deadline: room.turnDeadline,
+          }}
+          reaction={room.reaction}
+          onLaunch={(id, info) => socketRef.current?.emit('launch', { id, ownedLeft: info.ownedLeft })}
+          onMiss={() => socketRef.current?.emit('miss')}
+          onStuck={() => socketRef.current?.emit('stuck')}
+          onWin={() => {
+            const bonus = recordGameClear();
+            if (bonus > 0) setNote(`+${bonus} coins`);
+          }}
+          onNewPuzzle={
+            host && room.winnerId
+              ? () => {
+                  if (!canAffordMatch()) {
+                    setNote('You need 50 coins to play online.');
+                    return;
+                  }
+                  socketRef.current?.emit('rematch', { coins: coinBalance() });
+                }
+              : undefined
+          }
+          newPuzzleLabel="↺"
+        />
+      ) : null}
+      {room?.started && !level && host ? (
+        <Pressable accessibilityRole="button" onPress={() => {
+          if (!canAffordMatch()) {
+            setNote('You need 50 coins to play online.');
+            return;
+          }
+          socketRef.current?.emit('rematch', { coins: coinBalance() });
+        }} style={[styles.cta, { backgroundColor: palette.ink }]}>
+          <Text style={[styles.ctaText, { color: palette.paper }]}>↺</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function TapFinger({ x, y, cell }: { x: number; y: number; cell: number }) {
+  const press = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(280),
+        Animated.timing(press, { toValue: 1, duration: 380, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(press, { toValue: 0, duration: 260, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [press]);
+  const size = Math.max(42, cell * 1.15);
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: x, top: y, width: cell, height: cell, zIndex: 30 }}>
+      <Animated.View
+        style={{
+          position: 'absolute',
+          left: cell / 2 - 16,
+          top: cell / 2 - 16,
+          width: 32,
+          height: 32,
+          borderRadius: 16,
+          borderWidth: 3,
+          borderColor: '#16161A',
+          opacity: press.interpolate({ inputRange: [0, 0.65, 1], outputRange: [0, 0.15, 0.7] }),
+          transform: [{ scale: press.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1.35] }) }],
+        }}
+      />
+      <Animated.Text
+        style={{
+          position: 'absolute',
+          left: cell * 0.15,
+          top: cell * 0.2,
+          fontSize: size,
+          transform: [
+            { translateY: press.interpolate({ inputRange: [0, 1], outputRange: [-6, 8] }) },
+            { scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.88] }) },
+          ],
+        }}
+      >
+        👆
+      </Animated.Text>
+    </View>
+  );
+}
+
+function Game({
+  palette,
+  wide,
+  levelNumber,
+  daily,
+  hints,
+  onBack,
+  onHint,
+  onWin,
+  onLose,
+}: {
+  palette: (typeof PALETTE)['paper'];
+  wide: boolean;
+  levelNumber: number;
+  daily: boolean;
+  hints: number;
+  onBack: () => void;
+  onHint: () => void;
+  onWin: (heartsLeft: number) => void;
+  onLose: () => void;
+}) {
+  const level = useMemo(() => makeLevel(daily ? 9 : levelNumber), [daily, levelNumber]);
+  const [arrows, setArrows] = useState<Arrow[]>(level.arrows);
+  const [hearts, setHearts] = useState(3);
+  const [hintId, setHintId] = useState<string | null>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const ended = useRef(false);
+  const arrowsRef = useRef(arrows);
+  arrowsRef.current = arrows;
+
+  useEffect(() => {
+    setArrows(level.arrows);
+    setHearts(3);
+    setHintId(null);
+    ended.current = false;
+  }, [level]);
+
+  const total = level.arrows.length;
+  const cleared = total - arrows.length;
+  const cellFloor = level.rows > 9 ? 6 : 8;
+  const fitted = Math.max(cellFloor, Math.floor(Math.min((box.w || (wide ? 640 : 320)) / level.cols, (box.h || 420) / level.rows)));
+  const cell = wide ? Math.min(92, fitted) : fitted;
+  const teach = levelNumber === 1 && !daily && arrows.length > 0;
+  const guide = teach ? freeArrows({ rows: level.rows, cols: level.cols, arrows })[0] : undefined;
+  const head = guide?.cells[guide.cells.length - 1];
+
+  function finish(kind: 'win' | 'lose') {
+    if (ended.current) return;
+    ended.current = true;
+    if (kind === 'win') onWin(hearts);
+    else onLose();
+  }
+
+  function pressHint() {
+    if (hints < 1) {
+      onHint();
+      return;
+    }
+    onHint();
+    const free = freeArrows({ rows: level.rows, cols: level.cols, arrows });
+    setHintId(free[0]?.id ?? null);
+  }
+
+  const board = (
+    <View style={{ width: level.cols * cell, height: level.rows * cell }}>
+      <Board
+        level={level}
+        arrows={arrows}
+        cellSize={cell}
+        hintId={hintId}
+        disabled={ended.current}
+        onClear={(id) => {
+          const next = withoutArrow(arrowsRef.current, id);
+          arrowsRef.current = next;
+          setArrows(next);
+          setHintId(null);
+          if (next.length === 0) finish('win');
+        }}
+        onMiss={() => {
+          setHearts((current) => {
+            const left = Math.max(0, current - 1);
+            if (left === 0) setTimeout(() => finish('lose'), 0);
+            return left;
+          });
+        }}
+      />
+      {head ? <TapFinger x={head.c * cell} y={head.r * cell} cell={cell} /> : null}
+    </View>
+  );
+
+  if (wide) {
+    return (
+      <View style={desk.game}>
+        <View style={[desk.gameSide, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+          <Pressable accessibilityRole="button" onPress={onBack} style={[styles.chip, { backgroundColor: palette.soft, alignSelf: 'flex-start' }]}>
+            <Text style={[styles.chipText, { color: palette.ink }]}>Back</Text>
+          </Pressable>
+          <View style={{ gap: 8 }}>
+            <Text style={{ color: palette.mute, fontWeight: '800' }}>{daily ? 'Daily puzzle' : 'Solo'}</Text>
+            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 40 }}>{daily ? 'Today' : levelNumber}</Text>
+            <Text style={{ color: palette.acc, fontSize: 22, fontWeight: '800', letterSpacing: 2 }}>
+              {'♥'.repeat(hearts)}
+              <Text style={{ color: palette.mute }}>{'♡'.repeat(Math.max(0, 3 - hearts))}</Text>
+            </Text>
+            <Text style={{ color: palette.mute, fontWeight: '700', lineHeight: 20 }}>
+              Tap an arrow when its path is clear. A blocked tap costs a heart.
+            </Text>
+          </View>
+          <View style={{ gap: 16 }}>
+            <View style={[styles.meter, { backgroundColor: palette.soft }]}>
+              <View style={[styles.meterFill, { backgroundColor: palette.ink, width: `${total === 0 ? 0 : (cleared / total) * 100}%` }]} />
+            </View>
+            <Pressable accessibilityRole="button" onPress={pressHint} style={[styles.cta, { backgroundColor: palette.ink, flexDirection: 'row', gap: 8 }]}>
+              <Text style={[styles.ctaText, { color: palette.paper }]}>Hint · {hints}</Text>
+            </Pressable>
+          </View>
+        </View>
+        <View style={[desk.gameStage, { backgroundColor: palette.paper, borderColor: palette.soft }]} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
+          {board}
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.pad, { flex: 1, paddingBottom: 16 }]}>
+      <View style={styles.bar}>
+        <Pressable accessibilityRole="button" onPress={onBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
+          <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
+        </Pressable>
+        <View style={{ alignItems: 'center' }}>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>{daily ? '📅' : levelNumber}</Text>
+        </View>
+        <Text style={{ color: palette.acc, fontSize: 20, fontWeight: '800', letterSpacing: 2 }}>
+          {'♥'.repeat(hearts)}
+          <Text style={{ color: palette.mute }}>{'♡'.repeat(Math.max(0, 3 - hearts))}</Text>
+        </Text>
+      </View>
+      <View
+        style={styles.stage}
+        onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
+      >
+        {board}
+      </View>
+      <View style={styles.foot}>
+        <View style={[styles.meter, { flex: 1, backgroundColor: palette.soft }]}>
+          <View style={[styles.meterFill, { backgroundColor: palette.ink, width: `${total === 0 ? 0 : (cleared / total) * 100}%` }]} />
+        </View>
+        <Pressable accessibilityRole="button" onPress={pressHint} style={[styles.hintb, { backgroundColor: palette.soft }]}>
+          <Text style={{ fontSize: 22 }}>💡</Text>
+          <View style={[styles.hintCount, { backgroundColor: palette.acc }]}>
+            <Text style={styles.badgeText}>{hints}</Text>
+          </View>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function Rise({ index, children }: { index: number; children: ReactNode }) {
+  const y = useRef(new Animated.Value(16)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, delay: index * 60, duration: 420, useNativeDriver: true }),
+      Animated.timing(y, { toValue: 0, delay: index * 60, duration: 420, useNativeDriver: true }),
+    ]).start();
+  }, [index, opacity, y]);
+  return <Animated.View style={{ opacity, transform: [{ translateY: y }] }}>{children}</Animated.View>;
+}
+
+function NavIcon({ name, color }: { name: ScreenName; color: string }) {
+  const common = { width: 24, height: 24, fill: 'none' as const, stroke: color, strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  if (name === 'home') return <Svg {...common} viewBox="0 0 24 24"><Path d="M4 11l8-7 8 7v9H4z" /></Svg>;
+  if (name === 'levels') return <Svg {...common} viewBox="0 0 24 24"><Circle cx="6" cy="18" r="2" /><Circle cx="18" cy="6" r="2" /><Path d="M8 17c6 0 2-9 8-10" /></Svg>;
+  if (name === 'daily') return <Svg {...common} viewBox="0 0 24 24"><Path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" /></Svg>;
+  if (name === 'shop') return <Svg {...common} viewBox="0 0 24 24"><Path d="M5 8h14l-1 12H6zM9 8a3 3 0 016 0" /></Svg>;
+  return <Svg {...common} viewBox="0 0 24 24"><Path d="M4 8h16M4 16h16M9 5v6M15 13v6" /></Svg>;
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, alignItems: 'center' },
+  device: { flex: 1, overflow: 'hidden' },
+  screen: { flex: 1 },
+  pad: { paddingHorizontal: 22, paddingTop: 8, paddingBottom: 110, gap: 10 },
+  homeWide: { flexDirection: 'row', alignItems: 'center', gap: 36, paddingTop: 28 },
+  homeMain: { flex: 1.1 },
+  homeSide: { flex: 0.9, gap: 10 },
+  homeActions: { marginTop: 36 },
+  bar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 40 },
+  chip: { borderRadius: 99, paddingVertical: 8, paddingHorizontal: 13 },
+  chipText: { fontWeight: '700', fontSize: 14 },
+  mini: { height: 168, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 240, height: 156, alignItems: 'center', justifyContent: 'center' },
+  kicker: { fontWeight: '700', letterSpacing: 1.6, fontSize: 12 },
+  greeting: { fontWeight: '700', letterSpacing: 0.2, fontSize: 16 },
+  hero: { fontSize: 96, lineHeight: 92, fontWeight: '800', letterSpacing: -3 },
+  levelNum: { fontSize: 40, lineHeight: 44, fontWeight: '800', letterSpacing: -1 },
+  h: { fontSize: 32, fontWeight: '800', letterSpacing: -0.6, marginTop: 8 },
+  card: { borderRadius: 28, borderWidth: 1, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 10 },
+  profileCard: { alignItems: 'stretch' },
+  nameInput: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, fontWeight: '700' },
+  editRow: { flexDirection: 'row', gap: 8 },
+  editBtn: { borderRadius: 16, paddingVertical: 10, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  tileRow: { flexDirection: 'row', gap: 12, marginBottom: 10 },
+  tile: { flex: 1, minHeight: 92, borderRadius: 28, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
+  tileMark: { fontSize: 28 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  pipRow: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center' },
+  pip: { width: 14, height: 14, borderRadius: 7 },
+  cardTitle: { fontWeight: '800', fontSize: 15 },
+  icon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  badge: { borderRadius: 99, paddingHorizontal: 9, paddingVertical: 4 },
+  badgeText: { color: '#fff', fontSize: 11, fontWeight: '800' },
+  cta: { borderRadius: 28, paddingVertical: 18, alignItems: 'center' },
+  ctaText: { fontSize: 18, fontWeight: '800' },
+  codeBox: { borderWidth: 1, borderRadius: 28, minHeight: 64, textAlign: 'center', fontSize: 28, fontWeight: '800', letterSpacing: 6 },
+  nav: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    bottom: 14,
+    height: 64,
+    borderRadius: 26,
+    borderWidth: 1,
+    flexDirection: 'row',
+    zIndex: 6,
+  },
+  pill: { position: 'absolute', top: 7, bottom: 7, left: 0, borderRadius: 20 },
+  navBtn: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  lmap: { alignItems: 'center', gap: 14, paddingVertical: 12, paddingBottom: 40 },
+  node: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
+  cal: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 },
+  calHead: { width: '12%', textAlign: 'center', fontSize: 11, fontWeight: '700' },
+  calCell: { width: '12%', aspectRatio: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  meter: { height: 6, borderRadius: 9, overflow: 'hidden', marginTop: 7 },
+  meterFill: { height: '100%', borderRadius: 9 },
+  grid3: { flexDirection: 'row', gap: 10, marginBottom: 16 },
+  pack: { flex: 1, borderWidth: 1, borderRadius: 20, paddingVertical: 14, alignItems: 'center', gap: 4 },
+  packN: { fontSize: 26, fontWeight: '800' },
+  price: { fontWeight: '800', fontSize: 12, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5, overflow: 'hidden' },
+  section: { fontSize: 13, letterSpacing: 1.2, fontWeight: '800', marginBottom: 8 },
+  swatch: { width: 44, height: 44, borderRadius: 14, borderWidth: 1 },
+  setRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
+  seg: { flexDirection: 'row', borderRadius: 14, padding: 4, gap: 4 },
+  segBtn: { borderRadius: 11, paddingVertical: 8, paddingHorizontal: 12 },
+  tg: { width: 52, height: 30, borderRadius: 99, justifyContent: 'center' },
+  knob: { width: 24, height: 24, borderRadius: 12, marginLeft: 3 },
+  stage: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 0 },
+  foot: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 10 },
+  hintb: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  hintCount: { position: 'absolute', top: -2, right: -2, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  veil: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end', zIndex: 9 },
+  sheet: { borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 26, alignItems: 'center' },
+  sheetTitle: { fontSize: 30, fontWeight: '800' },
+  hoorayWrap: { height: 72, alignItems: 'center', justifyContent: 'center' },
+  blast: { position: 'absolute', width: 8, height: 8, left: '50%', top: '50%', marginLeft: -4, marginTop: -4 },
+  nextPlain: { backgroundColor: 'transparent', paddingHorizontal: 28 },
+  stars: { fontSize: 36, marginVertical: 8, color: colors.accent, letterSpacing: 8 },
+  gift: { margin: 28, borderRadius: 28, padding: 26, alignItems: 'center', alignSelf: 'center', width: '84%' },
+  toast: { position: 'absolute', top: 22, alignSelf: 'center', maxWidth: '88%', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 99, zIndex: 20 },
+  toastText: { fontWeight: '700', fontSize: 13, textAlign: 'center' },
+});
+
+const desk = StyleSheet.create({
+  page: { flex: 1, flexDirection: 'row' },
+  side: { width: 248, paddingHorizontal: 18, paddingVertical: 28, justifyContent: 'space-between', borderRightWidth: 1 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8 },
+  navItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16 },
+  main: { flex: 1, minWidth: 0 },
+  home: { flex: 1, flexDirection: 'row', gap: 22, padding: 28 },
+  hero: { flex: 1.15, borderRadius: 32, padding: 36, justifyContent: 'space-between' },
+  heroLevel: { fontSize: 64, lineHeight: 68, fontWeight: '800', letterSpacing: -2 },
+  heroBody: { fontSize: 18, lineHeight: 26, fontWeight: '600', opacity: 0.78, maxWidth: 420 },
+  play: { alignSelf: 'flex-start', borderRadius: 28, paddingVertical: 16, paddingHorizontal: 28 },
+  homeGrid: { flex: 0.9, gap: 14 },
+  stat: { flex: 1, borderRadius: 24, borderWidth: 1, padding: 18, justifyContent: 'space-between' },
+  statNum: { fontSize: 36, lineHeight: 40, fontWeight: '800' },
+  wideCard: { borderRadius: 24, borderWidth: 1, padding: 18, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  pagePad: { padding: 32, paddingBottom: 48, gap: 18 },
+  pageHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  pageTitle: { fontSize: 40, lineHeight: 44, fontWeight: '800', letterSpacing: -1 },
+  banner: { borderRadius: 20, borderWidth: 1, paddingVertical: 16, paddingHorizontal: 18 },
+  levelPath: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28, paddingVertical: 24 },
+  starCorner: { position: 'absolute', top: 24, right: 28 },
+  levelCell: { width: 76, height: 76, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  split: { flexDirection: 'row', gap: 22, alignItems: 'stretch' },
+  panel: { borderRadius: 28, borderWidth: 1, padding: 22, gap: 12 },
+  packRow: { flexDirection: 'row', gap: 16 },
+  packCard: { flex: 1, borderRadius: 24, borderWidth: 1, padding: 22, gap: 8, minHeight: 150, justifyContent: 'space-between' },
+  game: { flex: 1, flexDirection: 'row', gap: 22, padding: 28 },
+  gameSide: { width: 280, borderRadius: 28, borderWidth: 1, padding: 22, justifyContent: 'space-between' },
+  gameStage: { flex: 1, borderRadius: 28, borderWidth: 1, alignItems: 'center', justifyContent: 'center', minWidth: 0 },
+  veilCenter: { justifyContent: 'center', alignItems: 'center' },
+  sheetCard: { width: 420, borderRadius: 28, margin: 0 },
+});

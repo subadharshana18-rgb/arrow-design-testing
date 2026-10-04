@@ -1,0 +1,108 @@
+import { useMemo, useState } from 'react';
+import { useRouter } from 'expo-router';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { SharedDuel } from '../../components/SharedDuel';
+import { TopBar } from '../../components/ui';
+import { makeDuelLevel } from '../../game/generate';
+import { withRockets } from '../../game/rocket';
+import { colors, type WinReason } from '../../theme';
+
+const NAMES = { 1: 'Black', 2: 'Red' } as const;
+const EMOJI = { 1: '🚀', 2: '🐯' } as const;
+
+export default function RaceScreen() {
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const [round, setRound] = useState(0);
+  const [winner, setWinner] = useState<1 | 2 | null>(null);
+  const [reason, setReason] = useState<WinReason | null>(null);
+  const [startedAt, setStartedAt] = useState(() => Date.now());
+  const [finishSeconds, setFinishSeconds] = useState<number | null>(null);
+
+  const seed = useMemo(() => Math.floor(Math.random() * 1_000_000_000), [round]);
+  const packed = useMemo(() => withRockets(makeDuelLevel(seed), 1), [seed]);
+
+  function newRound() {
+    setWinner(null);
+    setReason(null);
+    setFinishSeconds(null);
+    setStartedAt(Date.now());
+    setRound((value) => value + 1);
+  }
+
+  function win(player: 1 | 2, why: WinReason) {
+    setWinner((current) => current ?? player);
+    setReason((current) => current ?? why);
+    setFinishSeconds((current) => current ?? Math.max(1, Math.round((Date.now() - startedAt) / 1000)));
+  }
+
+  const winnerLine =
+    winner == null
+      ? ''
+      : reason === 'rocket'
+        ? `${EMOJI[winner]} rocket blast · ${finishSeconds}s`
+        : `${EMOJI[winner]} ${NAMES[winner]} wins · ${finishSeconds}s`;
+
+  return (
+    <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
+      <View style={[styles.column, { maxWidth: width >= 900 ? 1080 : 460 }]}>
+        <TopBar title="Same phone" onBack={() => router.back()} />
+
+        {winner ? (
+          <View style={styles.banner}>
+            <Text style={styles.bannerTitle}>{winnerLine}</Text>
+          </View>
+        ) : null}
+
+        <SharedDuel
+          key={seed}
+          level={packed.level}
+          rocketIds={packed.rocketIds}
+          goal={1}
+          names={NAMES}
+          emoji={EMOJI}
+          disabled={winner !== null}
+          onWin={win}
+          onNewPuzzle={newRound}
+          onReset={() => {
+            setWinner(null);
+            setReason(null);
+            setFinishSeconds(null);
+            setStartedAt(Date.now());
+          }}
+        />
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: {
+    flex: 1,
+    backgroundColor: colors.bg,
+  },
+  column: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+    gap: 6,
+  },
+  banner: {
+    backgroundColor: colors.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.rocket,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  bannerTitle: {
+    color: colors.text,
+    fontSize: 18,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+});

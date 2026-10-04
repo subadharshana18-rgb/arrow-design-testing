@@ -1,0 +1,88 @@
+PRAGMA foreign_keys = ON;
+
+-- Registered accounts and play-as-guest players.
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 40),
+  name_change TEXT CHECK (name_change IS NULL OR length(name_change) BETWEEN 2 AND 40),
+  email TEXT UNIQUE CHECK (email IS NULL OR length(email) BETWEEN 3 AND 80),
+  password_salt TEXT,
+  password_hash TEXT,
+  is_guest INTEGER NOT NULL DEFAULT 0 CHECK (is_guest IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CHECK (
+    (
+      is_guest = 1
+      AND email IS NULL
+      AND password_salt IS NULL
+      AND password_hash IS NULL
+      AND id GLOB 'G-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789][ABCDEFGHJKLMNPQRSTUVWXYZ23456789][ABCDEFGHJKLMNPQRSTUVWXYZ23456789][ABCDEFGHJKLMNPQRSTUVWXYZ23456789][ABCDEFGHJKLMNPQRSTUVWXYZ23456789][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]'
+    )
+    OR (
+      is_guest = 0
+      AND email IS NOT NULL
+      AND password_salt IS NOT NULL
+      AND password_hash IS NOT NULL
+    )
+  )
+);
+
+-- Signed-in session for an account or a guest.
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+-- Solo progress: level, hints, coins, streak, theme, and settings.
+CREATE TABLE IF NOT EXISTS progress (
+  user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  level INTEGER NOT NULL DEFAULT 1 CHECK (level >= 1),
+  hints INTEGER NOT NULL DEFAULT 3 CHECK (hints >= 0),
+  coins INTEGER NOT NULL DEFAULT 0 CHECK (coins >= 0),
+  streak INTEGER NOT NULL DEFAULT 1 CHECK (streak >= 1),
+  theme TEXT NOT NULL DEFAULT 'paper' CHECK (theme IN ('paper', 'ink', 'sage')),
+  sound_enabled INTEGER NOT NULL DEFAULT 1 CHECK (sound_enabled IN (0, 1)),
+  haptics_enabled INTEGER NOT NULL DEFAULT 1 CHECK (haptics_enabled IN (0, 1)),
+  colorblind_enabled INTEGER NOT NULL DEFAULT 0 CHECK (colorblind_enabled IN (0, 1)),
+  reminders_enabled INTEGER NOT NULL DEFAULT 0 CHECK (reminders_enabled IN (0, 1)),
+  daily_completed_on TEXT NOT NULL DEFAULT '',
+  gift_claimed_on TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+-- Stars earned on each of the 40 solo levels.
+CREATE TABLE IF NOT EXISTS level_stars (
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  level INTEGER NOT NULL CHECK (level BETWEEN 1 AND 40),
+  stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 3),
+  PRIMARY KEY (user_id, level)
+);
+
+-- Online room: rocket, three-rocket, or duel.
+CREATE TABLE IF NOT EXISTS matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL,
+  seed INTEGER NOT NULL,
+  mode TEXT NOT NULL CHECK (mode IN ('rocket', 'rocket3', 'duel')),
+  move_seconds INTEGER NOT NULL CHECK (move_seconds IN (0, 8, 12)),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'playing', 'finished')),
+  winner_seat INTEGER CHECK (winner_seat IS NULL OR winner_seat IN (1, 2)),
+  win_reason TEXT CHECK (win_reason IS NULL OR win_reason IN ('rocket', 'clear', 'hearts', 'stuck', 'leave', 'draw')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  finished_at TEXT
+);
+
+-- The two seats in an online match.
+CREATE TABLE IF NOT EXISTS match_players (
+  match_id INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+  seat INTEGER NOT NULL CHECK (seat IN (1, 2)),
+  user_id TEXT REFERENCES users (id) ON DELETE SET NULL,
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 16),
+  emoji TEXT NOT NULL,
+  PRIMARY KEY (match_id, seat)
+);
+
+CREATE INDEX IF NOT EXISTS sessions_user_id ON sessions (user_id);
+CREATE INDEX IF NOT EXISTS matches_code ON matches (code);
+CREATE INDEX IF NOT EXISTS match_players_user_id ON match_players (user_id);

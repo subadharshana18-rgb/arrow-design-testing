@@ -1,0 +1,137 @@
+export type LegalSection = {
+  heading: string;
+  paragraphs: string[];
+};
+
+export const LEGAL_UPDATED = '4 October 2026';
+
+export const termsOfService: LegalSection[] = [
+  {
+    heading: 'Agreement',
+    paragraphs: [
+      'Arrow Rush is a puzzle game. These terms cover the Arrow Rush app and website.',
+      'Creating an account, playing as a guest, or continuing to play means you accept these terms and the Privacy Policy.',
+    ],
+  },
+  {
+    heading: 'The game',
+    paragraphs: [
+      'You can play solo levels, a daily puzzle, and online matches with another player.',
+      'Boards, levels, coins, hints, and other features can change when the game is updated.',
+    ],
+  },
+  {
+    heading: 'Accounts and guests',
+    paragraphs: [
+      'An account is a name, email, and password stored on the device where you create it. A forgotten password cannot be emailed. Create a new account on that device if you cannot sign in.',
+      'A guest receives a guest ID on that device. You can change the name shown in the game. The first name stays on record, and a later name is stored as the name you chose to show.',
+      'You are responsible for the phone or browser you play on.',
+    ],
+  },
+  {
+    heading: 'Coins and hints',
+    paragraphs: [
+      'Coins and hints are part of the game. They have no cash value, cannot be sold, and cannot be redeemed outside Arrow Rush.',
+      'A new account and a first-time guest each receive a starting coin balance once. Daily play, streaks, and matches can add or remove coins. Online play spends coins before the match begins. Without enough coins, that match cannot start.',
+      'Reset progress sets the coin balance on that device back to zero. Signing out does not.',
+    ],
+  },
+  {
+    heading: 'Online play',
+    paragraphs: [
+      'An online match connects you with another player. Each player spends the entry amount. The winner receives the match payout. A draw returns the entry to each player. Leaving a match can count as a loss.',
+      'Play fairly. Do not cheat, disrupt a match, or harass another player.',
+    ],
+  },
+  {
+    heading: 'Acceptable use',
+    paragraphs: [
+      'Do not misuse the game, try to break it, or interfere with another player’s game.',
+      'Do not use a name that is abusive or that pretends to be someone else.',
+    ],
+  },
+  {
+    heading: 'Your progress',
+    paragraphs: [
+      'Level progress, stars, streaks, and coins are kept on your device. Signing out leaves them in place. Reset progress clears them. Uninstalling the app, or clearing site data in a browser, can remove them.',
+      'Arrow Rush does not promise that progress on a device can be restored.',
+    ],
+  },
+  {
+    heading: 'The service',
+    paragraphs: [
+      'Arrow Rush is provided as it is. Online play needs a connection to the game server and may be unavailable. The game can be updated, paused, or stopped.',
+    ],
+  },
+  {
+    heading: 'Changes',
+    paragraphs: [
+      'These terms can be updated. The date at the top of this page is the latest version. Continuing to play after an update means you accept the new terms.',
+    ],
+  },
+  {
+    heading: 'Contact',
+    paragraphs: [
+      'Questions about these terms can be sent to the developer through the contact shown on the Arrow Rush store listing.',
+    ],
+  },
+];
+
+export const privacyPolicy: LegalSection[] = [
+  {
+    heading: 'Overview',
+    paragraphs: [
+      'This policy explains what Arrow Rush stores when you play.',
+      'The game does not show ads and does not include a third-party analytics service. Play information is not sold.',
+    ],
+  },
+  {
+    heading: 'Information on your device',
+    paragraphs: [
+      'When you create an account, the device stores your name, email, and a salted hash of your password. The password itself is not stored.',
+      'A guest stores a guest ID. After you change a guest name, the game shows the new name.',
+      'The game also stores play data on the device: level, stars, coins, hints, streak, daily puzzle days, theme, and the sound, haptics, colour, and reminder settings.',
+      'On a phone this stays in the device secure store. On the website it stays in the browser’s local storage.',
+    ],
+  },
+  {
+    heading: 'Information sent for online play',
+    paragraphs: [
+      'While you play online, the game sends what the match needs to the game server: your display name, the room, and the moves in that match. A live room is kept while the match runs.',
+      'If you edit your name, the new name can be sent to the game server. The first name you chose stays on record, and the edited name is stored separately.',
+    ],
+  },
+  {
+    heading: 'How the information is used',
+    paragraphs: [
+      'The information is used to sign you in, show your name, save your progress, run coins and streaks, and play online matches.',
+    ],
+  },
+  {
+    heading: 'How long it stays',
+    paragraphs: [
+      'On-device information stays until you reset progress, clear the browser storage, or uninstall the app.',
+      'Reset progress clears play data on the device and leaves your account in place. Sign out ends the session and leaves the account on the device.',
+      'A name already sent to the game server can remain on that server.',
+    ],
+  },
+  {
+    heading: 'Children',
+    paragraphs: [
+      'Arrow Rush is a puzzle game for a general audience. If you are under the age required where you live to agree to these terms, review them with a parent or guardian before creating an account.',
+    ],
+  },
+  {
+    heading: 'Changes',
+    paragraphs: [
+      'This policy can be updated. The date at the top of this page is the latest version.',
+    ],
+  },
+  {
+    heading: 'Contact',
+    paragraphs: [
+      'Privacy questions can be sent to the developer through the contact shown on the Arrow Rush store listing.',
+      'To remove play data from a device, use Reset progress in Settings. Uninstalling the app, or clearing site data in a browser, removes what is stored on that device.',
+    ],
+  },
+];
