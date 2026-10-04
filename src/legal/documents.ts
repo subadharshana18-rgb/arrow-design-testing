@@ -116,7 +116,7 @@ export const privacyPolicy: LegalSection[] = [
     paragraphs: [
       'On-device information stays until you delete the account, clear the browser storage, or uninstall the app.',
       'Delete account in Settings removes the account and the play data stored on this device. Sign out ends the session and leaves the account on the device.',
-      'A name already sent to the game server can remain on that server.',
+      'What Delete account removes, on the device and on the game server, is explained at https://arrow.sharedboxchess.com/delete-account.',
     ],
   },
   {
@@ -134,8 +134,42 @@ export const privacyPolicy: LegalSection[] = [
   {
     heading: 'Contact',
     paragraphs: [
-      'Privacy questions, and requests to remove a name already sent to the game server, can be sent to contact@sharedboxchess.com.',
-      'To remove an account from a device, use Delete account in Settings.',
+      'Privacy questions can be sent to contact@sharedboxchess.com.',
+      'To remove an account from a device, use Delete account in Settings. The steps and the result are on https://arrow.sharedboxchess.com/delete-account.',
+    ],
+  },
+];
+
+export const deleteAccountPage: LegalSection[] = [
+  {
+    heading: 'Where to delete',
+    paragraphs: [
+      'Open Dual Dart: Multiplayer Arrow on the phone or at the website, then sign in.',
+      'Go to Settings and tap Delete account. Tap it again to confirm. One tap does not delete anything.',
+    ],
+  },
+  {
+    heading: 'Removed on this device',
+    paragraphs: [
+      'The account is removed from this phone or this browser. That includes the username, email, and the stored password hash. The password itself was never saved.',
+      'A guest ID is removed in the same way.',
+      'You are signed out. The deletion cannot be undone on this device. To play again, create a new account or play as a new guest.',
+    ],
+  },
+  {
+    heading: 'Play data that is cleared',
+    paragraphs: [
+      'Delete account also clears the play data stored with that account on this device: level, stars, coins, hints, streak, daily puzzle record, theme, and the sound, haptics, colour, and reminder settings.',
+      'Sign out is different. Sign out ends the session and leaves the account and the play data on the device.',
+    ],
+  },
+  {
+    heading: 'What changes on the game server',
+    paragraphs: [
+      'The username is released, so another player can choose it. The name stored for that account on the game server is cleared.',
+      'The email and password hash already sent for sign-in can remain on the game server. Past matches can still show the name that was used in that match.',
+      'To ask for that remaining server record to be removed, email contact@sharedboxchess.com from the address on the account.',
+      'If the game server cannot be reached, the account is still deleted on this device.',
     ],
   },
 ];

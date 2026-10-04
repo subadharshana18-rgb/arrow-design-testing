@@ -6,18 +6,19 @@ import { LEGAL_UPDATED, type LegalSection } from '../legal/documents';
 import { colors } from '../theme';
 
 const CONTACT_EMAIL = 'contact@sharedboxchess.com';
+const DELETE_ACCOUNT_URL = 'https://arrow.sharedboxchess.com/delete-account';
 
 function LegalParagraph({ text }: { text: string }) {
-  const parts = text.split(CONTACT_EMAIL);
-  if (parts.length === 1) return <Text style={styles.body}>{text}</Text>;
+  const router = useRouter();
+  const parts = text.split(new RegExp(`(${CONTACT_EMAIL}|${DELETE_ACCOUNT_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`));
 
   return (
     <Text style={styles.body}>
-      {parts.map((part, index) => (
-        <Text key={`${part}-${index}`}>
-          {part}
-          {index < parts.length - 1 ? (
+      {parts.map((part, index) => {
+        if (part === CONTACT_EMAIL) {
+          return (
             <Text
+              key={`${part}-${index}`}
               accessibilityRole="link"
               style={styles.mail}
               onPress={() => {
@@ -26,9 +27,22 @@ function LegalParagraph({ text }: { text: string }) {
             >
               {CONTACT_EMAIL}
             </Text>
-          ) : null}
-        </Text>
-      ))}
+          );
+        }
+        if (part === DELETE_ACCOUNT_URL) {
+          return (
+            <Text
+              key={`${part}-${index}`}
+              accessibilityRole="link"
+              style={styles.mail}
+              onPress={() => router.push('/delete-account')}
+            >
+              {DELETE_ACCOUNT_URL}
+            </Text>
+          );
+        }
+        return <Text key={`${part}-${index}`}>{part}</Text>;
+      })}
     </Text>
   );
 }
@@ -64,6 +78,7 @@ export function LegalLinks({ ink, mute }: { ink: string; mute: string }) {
   const links = [
     { href: '/terms' as const, label: 'Terms of Service' },
     { href: '/privacy' as const, label: 'Privacy Policy' },
+    { href: '/delete-account' as const, label: 'Delete account' },
   ];
 
   return (
