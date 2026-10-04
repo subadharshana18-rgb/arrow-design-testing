@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { createAccount, matchAccount, playAsGuest, renameUser, signInWithGoogle, type Kv } from './accounts';
+import { createAccount, deleteAccount, matchAccount, playAsGuest, renameUser, signInWithGoogle, type Kv } from './accounts';
 import { sha256 } from './hash';
 
 function memoryStore(): Kv {
@@ -23,23 +23,29 @@ assert.equal(sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb41
 
 async function main() {
   const store = memoryStore();
-  const created = await createAccount(store, { name: '  Ada  Lovelace ', email: 'Ada@Example.com', password: 'arrows12' });
+  const created = await createAccount(store, { name: 'Ada_Lovelace', email: 'Ada@Example.com', password: 'arrows12' });
   assert.ok('user' in created);
   if ('user' in created) {
-    assert.equal(created.user.name, 'Ada Lovelace');
+    assert.equal(created.user.name, 'Ada_Lovelace');
     assert.equal(created.user.email, 'ada@example.com');
   }
 
-  assert.deepEqual(await createAccount(store, { name: 'Ada', email: 'ada@example.com', password: 'arrows12' }), {
+  assert.deepEqual(await createAccount(store, { name: 'Ada_Lovelace', email: 'ada@example.com', password: 'arrows12' }), {
     error: 'exists',
+  });
+  assert.deepEqual(await createAccount(store, { name: 'ada_lovelace', email: 'other@example.com', password: 'arrows12' }), {
+    error: 'taken',
   });
   assert.deepEqual(await createAccount(store, { name: 'A', email: 'new@example.com', password: 'arrows12' }), {
     error: 'name',
   });
-  assert.deepEqual(await createAccount(store, { name: 'Bea', email: 'not-an-email', password: 'arrows12' }), {
+  assert.deepEqual(await createAccount(store, { name: 'player!', email: 'new@example.com', password: 'arrows12' }), {
+    error: 'name',
+  });
+  assert.deepEqual(await createAccount(store, { name: 'Bea_Player', email: 'not-an-email', password: 'arrows12' }), {
     error: 'email',
   });
-  assert.deepEqual(await createAccount(store, { name: 'Bea', email: 'bea@example.com', password: 'longpassword' }), {
+  assert.deepEqual(await createAccount(store, { name: 'Bea_Player', email: 'bea@example.com', password: 'longpassword' }), {
     error: 'password',
   });
 
@@ -62,27 +68,35 @@ async function main() {
     const again = await playAsGuest(guestStore);
     assert.ok('user' in again);
     if ('user' in again) assert.equal(again.user.id, guest.user.id);
-    const renamedGuest = await renameUser(guestStore, guest.user, 'River');
+    const renamedGuest = await renameUser(guestStore, guest.user, 'River_1');
     assert.ok('user' in renamedGuest);
     if ('user' in renamedGuest) {
       assert.equal(renamedGuest.user.name, 'Guest');
-      assert.equal(renamedGuest.user.nameChange, 'River');
+      assert.equal(renamedGuest.user.nameChange, 'River_1');
     }
+    assert.deepEqual(await deleteAccount(guestStore, guest.user), { ok: true });
+    const freshGuest = await playAsGuest(guestStore);
+    assert.ok('user' in freshGuest);
+    if ('user' in freshGuest) assert.notEqual(freshGuest.user.id, guest.user.id);
   }
 
   if ('user' in created) {
-    const renamed = await renameUser(store, created.user, 'Ada Rush');
+    const renamed = await renameUser(store, created.user, 'Ada_Rush');
     assert.ok('user' in renamed);
     if ('user' in renamed) {
-      assert.equal(renamed.user.name, 'Ada Lovelace');
-      assert.equal(renamed.user.nameChange, 'Ada Rush');
+      assert.equal(renamed.user.name, 'Ada_Lovelace');
+      assert.equal(renamed.user.nameChange, 'Ada_Rush');
     }
     const again = await matchAccount(store, { email: 'ada@example.com', password: 'arrows12' });
     assert.ok('user' in again);
     if ('user' in again) {
-      assert.equal(again.user.name, 'Ada Lovelace');
-      assert.equal(again.user.nameChange, 'Ada Rush');
+      assert.equal(again.user.name, 'Ada_Lovelace');
+      assert.equal(again.user.nameChange, 'Ada_Rush');
     }
+    assert.deepEqual(await deleteAccount(store, created.user), { ok: true });
+    assert.deepEqual(await matchAccount(store, { email: 'ada@example.com', password: 'arrows12' }), {
+      error: 'credentials',
+    });
   }
   const googleStore = memoryStore();
   const google = await signInWithGoogle(googleStore, {
@@ -93,7 +107,7 @@ async function main() {
   assert.ok('user' in google);
   if ('user' in google) {
     assert.equal(google.user.email, 'ada@example.com');
-    assert.equal(google.user.name, 'Ada Google');
+    assert.equal(google.user.name, 'AdaGoogle');
     assert.equal(google.user.guest, false);
     const again = await signInWithGoogle(googleStore, { sub: 'google-user-1', email: 'ada@example.com', name: 'Other' });
     assert.ok('user' in again);

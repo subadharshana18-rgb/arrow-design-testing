@@ -1,9 +1,37 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LEGAL_UPDATED, type LegalSection } from '../legal/documents';
 import { colors } from '../theme';
+
+const CONTACT_EMAIL = 'contact@sharedboxchess.com';
+
+function LegalParagraph({ text }: { text: string }) {
+  const parts = text.split(CONTACT_EMAIL);
+  if (parts.length === 1) return <Text style={styles.body}>{text}</Text>;
+
+  return (
+    <Text style={styles.body}>
+      {parts.map((part, index) => (
+        <Text key={`${part}-${index}`}>
+          {part}
+          {index < parts.length - 1 ? (
+            <Text
+              accessibilityRole="link"
+              style={styles.mail}
+              onPress={() => {
+                void Linking.openURL(`mailto:${CONTACT_EMAIL}`);
+              }}
+            >
+              {CONTACT_EMAIL}
+            </Text>
+          ) : null}
+        </Text>
+      ))}
+    </Text>
+  );
+}
 
 export function LegalDocument({ title, sections }: { title: string; sections: LegalSection[] }) {
   const router = useRouter();
@@ -22,9 +50,7 @@ export function LegalDocument({ title, sections }: { title: string; sections: Le
           <View key={section.heading} style={styles.section}>
             <Text style={styles.heading}>{section.heading}</Text>
             {section.paragraphs.map((paragraph) => (
-              <Text key={paragraph} style={styles.body}>
-                {paragraph}
-              </Text>
+              <LegalParagraph key={paragraph} text={paragraph} />
             ))}
           </View>
         ))}
@@ -156,6 +182,10 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   agreeLink: {
+    color: colors.accent,
+    fontWeight: '800',
+  },
+  mail: {
     color: colors.accent,
     fontWeight: '800',
   },

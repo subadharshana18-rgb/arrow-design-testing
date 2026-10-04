@@ -23,9 +23,11 @@ export const termsOfService: LegalSection[] = [
   {
     heading: 'Accounts and guests',
     paragraphs: [
-      'An account is a name, email, and password stored on the device where you create it. A forgotten password cannot be emailed. Create a new account on that device if you cannot sign in.',
-      'A guest receives a guest ID on that device. You can change the name shown in the game. The first name stays on record, and a later name is stored as the name you chose to show.',
+      'An account is a username, email, and password stored on the device where you create it. A forgotten password cannot be emailed. Create a new account on that device if you cannot sign in.',
+      'A username is 6 to 20 characters. Letters, numbers, and underscores are allowed. If another account already has that username, choose a different one.',
+      'A guest receives a guest ID on that device. You can change the username shown in the game. The first username stays on record, and a later one is stored as the username you chose to show.',
       'You are responsible for the phone or browser you play on.',
+      'Delete account in Settings removes that account from this device, ends the session, and clears the play data stored with it. This cannot be undone on the device.',
     ],
   },
   {
@@ -33,7 +35,7 @@ export const termsOfService: LegalSection[] = [
     paragraphs: [
       'Coins and hints are part of the game. They have no cash value, cannot be sold, and cannot be redeemed outside Arrow Rush.',
       'A new account and a first-time guest each receive a starting coin balance once. Daily play, streaks, and matches can add or remove coins. Online play spends coins before the match begins. Without enough coins, that match cannot start.',
-      'Reset progress sets the coin balance on that device back to zero. Signing out does not.',
+      'Signing out leaves the coin balance in place. Delete account clears the play data stored with that account.',
     ],
   },
   {
@@ -53,7 +55,7 @@ export const termsOfService: LegalSection[] = [
   {
     heading: 'Your progress',
     paragraphs: [
-      'Level progress, stars, streaks, and coins are kept on your device. Signing out leaves them in place. Reset progress clears them. Uninstalling the app, or clearing site data in a browser, can remove them.',
+      'Level progress, stars, streaks, and coins are kept on your device. Signing out leaves them in place. Delete account clears them. Uninstalling the app, or clearing site data in a browser, can remove them.',
       'Arrow Rush does not promise that progress on a device can be restored.',
     ],
   },
@@ -72,7 +74,7 @@ export const termsOfService: LegalSection[] = [
   {
     heading: 'Contact',
     paragraphs: [
-      'Questions about these terms can be sent to the developer through the contact shown on the Arrow Rush store listing.',
+      'Questions about these terms can be sent to contact@sharedboxchess.com.',
     ],
   },
 ];
@@ -88,7 +90,7 @@ export const privacyPolicy: LegalSection[] = [
   {
     heading: 'Information on your device',
     paragraphs: [
-      'When you create an account, the device stores your name, email, and a salted hash of your password. The password itself is not stored.',
+      'When you create an account, the device stores your username, email, and a salted hash of your password. The password itself is not stored. A username is 6 to 20 characters and can use letters, numbers, and underscores.',
       'If you continue with Google, Google shares your name and email with Arrow Rush. Those are used to open the account on this device. Arrow Rush does not receive your Google password.',
       'A guest stores a guest ID. After you change a guest name, the game shows the new name.',
       'The game also stores play data on the device: level, stars, coins, hints, streak, daily puzzle days, theme, and the sound, haptics, colour, and reminder settings.',
@@ -111,8 +113,8 @@ export const privacyPolicy: LegalSection[] = [
   {
     heading: 'How long it stays',
     paragraphs: [
-      'On-device information stays until you reset progress, clear the browser storage, or uninstall the app.',
-      'Reset progress clears play data on the device and leaves your account in place. Sign out ends the session and leaves the account on the device.',
+      'On-device information stays until you delete the account, clear the browser storage, or uninstall the app.',
+      'Delete account in Settings removes the account and the play data stored on this device. Sign out ends the session and leaves the account on the device.',
       'A name already sent to the game server can remain on that server.',
     ],
   },
@@ -131,8 +133,8 @@ export const privacyPolicy: LegalSection[] = [
   {
     heading: 'Contact',
     paragraphs: [
-      'Privacy questions can be sent to the developer through the contact shown on the Arrow Rush store listing.',
-      'To remove play data from a device, use Reset progress in Settings. Uninstalling the app, or clearing site data in a browser, removes what is stored on that device.',
+      'Privacy questions, and requests to remove a name already sent to the game server, can be sent to contact@sharedboxchess.com.',
+      'To remove an account from a device, use Delete account in Settings.',
     ],
   },
 ];

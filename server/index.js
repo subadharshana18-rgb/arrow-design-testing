@@ -13,6 +13,29 @@ app.get('/health', (_req, res) => {
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_WEB_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
+const USERNAME = /^[A-Za-z0-9_]{6,20}$/;
+
+function usernameOwner(db, name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!USERNAME.test(key)) return null;
+  const reserved = db.prepare('SELECT user_id FROM usernames WHERE name_key = ?');
+  reserved.bind([key]);
+  if (reserved.step()) {
+    const owner = String(reserved.getAsObject().user_id || '');
+    reserved.free();
+    return owner || null;
+  }
+  reserved.free();
+  const stored = db.prepare('SELECT id FROM users WHERE lower(name) = ? OR lower(name_change) = ?');
+  stored.bind([key, key]);
+  if (stored.step()) {
+    const owner = String(stored.getAsObject().id || '');
+    stored.free();
+    return owner || null;
+  }
+  stored.free();
+  return null;
+}
 
 function publicOrigin() {
   const raw = process.env.PUBLIC_URL || process.env.PUBLIC_APP_URL || 'https://arrow.sharedboxchess.com';
@@ -104,6 +127,52 @@ app.post('/auth/google', async (req, res) => {
 
 let database = null;
 
+app.post('/auth/username', (req, res) => {
+  if (!database) {
+    res.status(503).json({ error: 'storage' });
+    return;
+  }
+  const id = String(req.body?.id || '').trim();
+  const name = String(req.body?.name || '').trim();
+  const release = String(req.body?.release || '').trim();
+  if (!id || !USERNAME.test(name)) {
+    res.status(400).json({ error: 'name' });
+    return;
+  }
+  const key = name.toLowerCase();
+  const owner = usernameOwner(database, key);
+  if (owner && owner !== id) {
+    res.status(409).json({ error: 'taken' });
+    return;
+  }
+  if (release && USERNAME.test(release)) {
+    const previous = release.toLowerCase();
+    if (previous !== key && usernameOwner(database, previous) === id) {
+      database.run('DELETE FROM usernames WHERE name_key = ? AND user_id = ?', [previous, id]);
+      database.run('UPDATE users SET name_change = NULL WHERE id = ? AND lower(name_change) = ?', [id, previous]);
+    }
+  }
+  if (!owner) database.run('INSERT INTO usernames (name_key, user_id) VALUES (?, ?)', [key, id]);
+  saveDatabase(database);
+  res.json({ ok: true });
+});
+
+app.post('/auth/username/release', (req, res) => {
+  if (!database) {
+    res.status(503).json({ error: 'storage' });
+    return;
+  }
+  const id = String(req.body?.id || '').trim();
+  if (!id) {
+    res.status(400).json({ error: 'name' });
+    return;
+  }
+  database.run('DELETE FROM usernames WHERE user_id = ?', [id]);
+  database.run('UPDATE users SET name = ?, name_change = NULL WHERE id = ?', [id.slice(0, 40), id]);
+  saveDatabase(database);
+  res.json({ ok: true });
+});
+
 app.post('/profile/name', (req, res) => {
   if (!database) {
     res.status(503).json({ error: 'storage' });
@@ -116,8 +185,13 @@ app.post('/profile/name', (req, res) => {
   const email = req.body?.email ? String(req.body.email).trim().toLowerCase() : '';
   const salt = req.body?.salt ? String(req.body.salt) : '';
   const hash = req.body?.hash ? String(req.body.hash) : '';
-  if (!id || name.length < 1 || name.length > 40 || nameChange.length < 2 || nameChange.length > 40) {
+  if (!id || name.length < 1 || name.length > 40 || !USERNAME.test(nameChange)) {
     res.status(400).json({ error: 'name' });
+    return;
+  }
+  const nameOwner = usernameOwner(database, nameChange);
+  if (nameOwner && nameOwner !== id) {
+    res.status(409).json({ error: 'taken' });
     return;
   }
   const lookup = database.prepare('SELECT name FROM users WHERE id = ?');
@@ -171,7 +245,7 @@ function otherSeat(seat) {
 }
 
 function sanitizeName(name, fallback) {
-  const clean = String(name || '').trim().slice(0, 16);
+  const clean = String(name || '').trim().slice(0, 20);
   return clean || fallback;
 }
 

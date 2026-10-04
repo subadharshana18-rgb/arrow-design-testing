@@ -65,20 +65,21 @@ export default function SignupScreen() {
   const fields: AuthField[] = [
     {
       key: 'name',
-      label: 'Name',
+      label: 'Username',
       value: name,
       onChangeText: (value) => {
         setName(value);
         clear('name');
       },
       error: errors.name,
-      placeholder: 'Your name',
-      autoCapitalize: 'words',
-      autoComplete: 'name',
-      textContentType: 'name',
+      hint: errors.name ? undefined : '6 to 20 characters. Letters, numbers, and _ only.',
+      placeholder: 'Username',
+      autoCapitalize: 'none',
+      autoComplete: 'username',
+      textContentType: 'username',
       returnKeyType: 'next',
       onSubmitEditing: () => emailRef.current?.focus(),
-      maxLength: 40,
+      maxLength: 20,
     },
     {
       key: 'email',
@@ -160,7 +161,7 @@ export default function SignupScreen() {
 }
 
 function fieldErrors(error: AuthFailure) {
-  if (error === 'name') return { name: AUTH_MESSAGES.name };
+  if (error === 'name' || error === 'taken') return { name: AUTH_MESSAGES[error] };
   if (error === 'email' || error === 'exists') return { email: AUTH_MESSAGES[error] };
   if (error === 'password') return { password: AUTH_MESSAGES.password };
   return { form: AUTH_MESSAGES[error] };

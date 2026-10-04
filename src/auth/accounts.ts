@@ -11,7 +11,7 @@ export type User = {
   guest: boolean;
 };
 
-export type AuthFailure = 'name' | 'email' | 'password' | 'exists' | 'credentials' | 'storage' | 'google';
+export type AuthFailure = 'name' | 'taken' | 'email' | 'password' | 'exists' | 'credentials' | 'storage' | 'google';
 
 type Account = User & {
   salt: string;
@@ -24,7 +24,8 @@ const GUEST_KEY = 'arrow_guest';
 const GUEST_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export const AUTH_MESSAGES: Record<AuthFailure, string> = {
-  name: 'Enter a name between 2 and 40 characters.',
+  name: 'Use 6 to 20 characters. Letters, numbers, and _ only.',
+  taken: 'Username already exists.',
   email: 'Enter a valid email address.',
   password: 'Use at least 8 characters, including a letter and a number.',
   exists: 'An account with this email already exists.',
@@ -34,9 +35,10 @@ export const AUTH_MESSAGES: Record<AuthFailure, string> = {
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const USERNAME = /^[A-Za-z0-9_]{6,20}$/;
 
 export function normalizeName(name: string) {
-  return name.trim().replace(/\s+/g, ' ');
+  return name.trim();
 }
 
 export function normalizeEmail(email: string) {
@@ -44,8 +46,41 @@ export function normalizeEmail(email: string) {
 }
 
 export function validateName(name: string): AuthFailure | null {
-  const value = normalizeName(name);
-  if (value.length < 2 || value.length > 40) return 'name';
+  if (!USERNAME.test(normalizeName(name))) return 'name';
+  return null;
+}
+
+function usernameKey(name: string) {
+  return normalizeName(name).toLowerCase();
+}
+
+function claimedUsernames(accounts: Account[], guest: User | null, exceptId?: string) {
+  const claimed = new Set<string>();
+  for (const account of accounts) {
+    if (account.id === exceptId) continue;
+    claimed.add(usernameKey(account.name));
+    if (account.nameChange) claimed.add(usernameKey(account.nameChange));
+  }
+  if (guest && guest.id !== exceptId && guest.nameChange) claimed.add(usernameKey(guest.nameChange));
+  return claimed;
+}
+
+function usernameBase(name: string, email: string) {
+  const fromName = name.replace(/[^A-Za-z0-9_]/g, '');
+  const fromEmail = email.split('@')[0]?.replace(/[^A-Za-z0-9_]/g, '') ?? '';
+  let stem = fromName.slice(0, 20);
+  if (stem.length < 6) stem = `${stem}${fromEmail}`.slice(0, 20);
+  if (stem.length < 6) stem = `${stem}player`.slice(0, 20);
+  if (stem.length < 6) stem = 'player';
+  return stem;
+}
+
+function availableUsername(base: string, claimed: Set<string>) {
+  for (let attempt = 0; attempt < 10000; attempt += 1) {
+    const suffix = attempt === 0 ? '' : `_${attempt}`;
+    const candidate = `${base.slice(0, 20 - suffix.length)}${suffix}`;
+    if (USERNAME.test(candidate) && !claimed.has(candidate.toLowerCase())) return candidate;
+  }
   return null;
 }
 
@@ -175,15 +210,19 @@ export async function createAccount(
   if (passwordError) return { error: passwordError };
 
   const email = normalizeEmail(input.email);
+  const username = normalizeName(input.name);
   const loaded = await readAccounts(store);
   if ('error' in loaded) return loaded;
   const accounts = loaded.accounts;
   if (accounts.some((account) => account.email === email)) return { error: 'exists' };
+  const guest = await readGuest(store);
+  if (guest === 'storage') return { error: 'storage' };
+  if (claimedUsernames(accounts, guest).has(usernameKey(username))) return { error: 'taken' };
 
   const salt = randomHex(16);
   const account: Account = {
     id: sha256(`${email}:${salt}`).slice(0, 24),
-    name: normalizeName(input.name),
+    name: username,
     nameChange: null,
     email,
     guest: false,
@@ -213,19 +252,19 @@ export async function matchAccount(
   return { user: publicUser(account) };
 }
 
-function displayName(name: string, email: string) {
-  const cleaned = normalizeName(name);
-  if (cleaned.length >= 2 && cleaned.length <= 40) return cleaned;
-  const local = normalizeName(email.split('@')[0]?.replace(/[._-]+/g, ' ') ?? '');
-  if (local.length >= 2 && local.length <= 40) return local;
-  return 'Player';
+async function readGuest(store: Kv): Promise<User | null | 'storage'> {
+  try {
+    return parseGuest(await store.getItem(GUEST_KEY));
+  } catch {
+    return 'storage';
+  }
 }
 
 /** Opens the account for this Google user, or creates it on the device. */
 export async function signInWithGoogle(
   store: Kv,
   input: { sub: string; email: string; name: string },
-): Promise<{ user: User } | { error: AuthFailure }> {
+): Promise<{ user: User; created: boolean } | { error: AuthFailure }> {
   const emailError = validateEmail(input.email);
   if (emailError) return { error: emailError };
   const sub = input.sub.trim();
@@ -235,17 +274,22 @@ export async function signInWithGoogle(
   const loaded = await readAccounts(store);
   if ('error' in loaded) return loaded;
   const accounts = loaded.accounts;
+  const guest = await readGuest(store);
+  if (guest === 'storage') return { error: 'storage' };
   const existing = accounts.find((account) => account.googleSub === sub || account.email === email);
   if (existing) {
     existing.googleSub = sub;
     if (!(await writeAccounts(store, accounts))) return { error: 'storage' };
-    return { user: publicUser(existing) };
+    return { user: publicUser(existing), created: false };
   }
+
+  const username = availableUsername(usernameBase(input.name, email), claimedUsernames(accounts, guest));
+  if (!username) return { error: 'taken' };
 
   const salt = randomHex(16);
   const account: Account = {
     id: sha256(`google:${sub}`).slice(0, 24),
-    name: displayName(input.name, email),
+    name: username,
     nameChange: null,
     email,
     guest: false,
@@ -255,6 +299,28 @@ export async function signInWithGoogle(
   };
   accounts.push(account);
   if (!(await writeAccounts(store, accounts))) return { error: 'storage' };
+  return { user: publicUser(account), created: true };
+}
+
+/** Replaces the username chosen when the account was created. */
+export async function setUsername(
+  store: Kv,
+  user: User,
+  nextName: string,
+): Promise<{ user: User } | { error: AuthFailure }> {
+  const nameError = validateName(nextName);
+  if (nameError) return { error: nameError };
+  const username = normalizeName(nextName);
+  const loaded = await readAccounts(store);
+  if ('error' in loaded) return loaded;
+  const guest = await readGuest(store);
+  if (guest === 'storage') return { error: 'storage' };
+  if (claimedUsernames(loaded.accounts, guest, user.id).has(usernameKey(username))) return { error: 'taken' };
+  const account = loaded.accounts.find((item) => item.id === user.id);
+  if (!account) return { error: 'storage' };
+  account.name = username;
+  account.nameChange = null;
+  if (!(await writeAccounts(store, loaded.accounts))) return { error: 'storage' };
   return { user: publicUser(account) };
 }
 
@@ -268,6 +334,13 @@ export async function renameUser(
   if (nameError) return { error: nameError };
   const nameChange = normalizeName(nextName);
 
+  const loaded = await readAccounts(store);
+  if ('error' in loaded) return loaded;
+  const guest = await readGuest(store);
+  if (guest === 'storage') return { error: 'storage' };
+  const claimed = claimedUsernames(loaded.accounts, guest, user.id);
+  if (claimed.has(usernameKey(nameChange))) return { error: 'taken' };
+
   if (user.guest) {
     const saved: User = { ...user, name: 'Guest', nameChange };
     try {
@@ -278,13 +351,29 @@ export async function renameUser(
     }
   }
 
-  const loaded = await readAccounts(store);
-  if ('error' in loaded) return loaded;
   const account = loaded.accounts.find((item) => item.id === user.id);
   if (!account) return { error: 'storage' };
   account.nameChange = nameChange;
   if (!(await writeAccounts(store, loaded.accounts))) return { error: 'storage' };
   return { user: publicUser(account) };
+}
+
+/** Removes this account or guest from the device. Play data is cleared separately. */
+export async function deleteAccount(store: Kv, user: User): Promise<{ ok: true } | { error: 'storage' }> {
+  if (user.guest) {
+    try {
+      await store.deleteItem(GUEST_KEY);
+      return { ok: true };
+    } catch {
+      return { error: 'storage' };
+    }
+  }
+
+  const loaded = await readAccounts(store);
+  if ('error' in loaded) return loaded;
+  const remaining = loaded.accounts.filter((account) => account.id !== user.id);
+  if (!(await writeAccounts(store, remaining))) return { error: 'storage' };
+  return { ok: true };
 }
 
 export async function nameChangeRecord(store: Kv, user: User) {

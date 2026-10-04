@@ -16,8 +16,8 @@
 #   Authorized JavaScript origin: https://arrow.sharedboxchess.com
 #   Authorized redirect URI:      https://arrow.sharedboxchess.com/api/google/callback
 #
-# Leave /api/google/callback on the static site. Google returns the browser
-# there, and the site finishes sign-in. Do not proxy that path to port 3011.
+# /api/* is proxied to the game server. /api/google/callback stays on the
+# static site so the browser can finish Google sign-in.
 
 arrow.sharedboxchess.com {
 	encode gzip
@@ -32,6 +32,14 @@ arrow.sharedboxchess.com {
 		reverse_proxy 127.0.0.1:3011
 	}
 	handle /health {
+		reverse_proxy 127.0.0.1:3011
+	}
+	handle /api/google/callback* {
+		root * /var/www/arrow-rush
+		try_files {path} /index.html
+		file_server
+	}
+	handle /api/* {
 		reverse_proxy 127.0.0.1:3011
 	}
 

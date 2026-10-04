@@ -3,11 +3,12 @@ import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, u
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 
+import { AUTH_MESSAGES } from '../auth/accounts';
 import { useSession } from '../auth/session';
 import { freeArrows, withoutArrow } from '../game/engine';
 import { makeDuelLevel, makeLevel, SOLO_LEVEL_COUNT } from '../game/generate';
 import type { Arrow, Level } from '../game/types';
-import { canAffordMatch, claimDailyGift, coinBalance, DAILY_GIFT_COINS, MATCH_ENTRY_COINS, patchProgress, recordDailyLogin, recordGameClear, resetProgress, todayKey, useProgress, type ThemeName } from '../progress';
+import { canAffordMatch, claimDailyGift, coinBalance, DAILY_GIFT_COINS, MATCH_ENTRY_COINS, patchProgress, recordDailyLogin, recordGameClear, todayKey, useProgress, type ThemeName } from '../progress';
 import { matchResultLabel, useOnlineMatchPurse } from '../game/matchPurse';
 import { colors, type Seat, type WinReason } from '../theme';
 import { ArrowMark } from './ArrowMark';
@@ -610,6 +611,7 @@ function Levels({
   twoPlayer,
   onPlay,
   onDuel,
+  onLocked,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
@@ -622,13 +624,15 @@ function Levels({
 }) {
   const starTotal = Object.values(progress.stars).reduce((sum, value) => sum + value, 0);
   const reached = Math.min(Math.max(progress.lv, 1), SOLO_LEVEL_COUNT);
-  const start = Math.max(1, reached - 6);
+  const visible = 10;
+  const end = Math.min(SOLO_LEVEL_COUNT, Math.max(visible, reached));
+  const start = Math.max(1, end - visible + 1);
   const finished = progress.lv > SOLO_LEVEL_COUNT;
   const path = (
-    <View style={styles.lmap}>
-      {Array.from({ length: reached - start + 1 }, (_, index) => {
+    <ScrollView style={{ alignSelf: 'stretch', flex: 1 }} contentContainerStyle={styles.lmap} showsVerticalScrollIndicator={false}>
+      {Array.from({ length: end - start + 1 }, (_, index) => {
         const level = start + index;
-        const state = finished || level < progress.lv ? 'done' : 'cur';
+        const state = finished || level < progress.lv ? 'done' : level === reached ? 'cur' : 'lock';
         return (
           <View key={level} style={{ alignItems: 'center', gap: 14 }}>
             <LevelNode
@@ -636,7 +640,10 @@ function Levels({
               state={state}
               palette={palette}
               delay={index * 35}
-              onPress={() => onPlay(level)}
+              onPress={() => {
+                if (state === 'lock') onLocked();
+                else onPlay(level);
+              }}
             />
             {level === TWO_PLAYER_LEVEL ? (
               <Pressable
@@ -656,7 +663,7 @@ function Levels({
       {finished ? (
         <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 16, textAlign: 'center', marginTop: 8 }}>Upcoming levels are soon</Text>
       ) : null}
-    </View>
+    </ScrollView>
   );
   if (wide) {
     return (
@@ -670,7 +677,7 @@ function Levels({
     );
   }
   return (
-    <View style={styles.pad}>
+    <View style={[styles.pad, { flex: 1 }]}>
       <View style={styles.bar}>
         <View />
         <View style={[styles.chip, { backgroundColor: palette.soft }]}>
@@ -1026,8 +1033,8 @@ function Settings({
   onToast: (message: string) => void;
   wide?: boolean;
 }) {
-  const { user, signOut, rename } = useSession();
-  const [confirm, setConfirm] = useState(false);
+  const { user, signOut, rename, deleteAccount } = useSession();
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -1046,16 +1053,17 @@ function Settings({
           <View style={{ flex: 1.1, gap: 14 }}>
             {user ? (
               <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-                <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 8 }}>Name</Text>
+                <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 8 }}>Username</Text>
                 {editing ? (
                   <View style={{ gap: 10 }}>
                     <TextInput
                       value={draft}
                       onChangeText={setDraft}
-                      accessibilityLabel="Name"
-                      placeholder="Your name"
+                      accessibilityLabel="Username"
+                      placeholder="Username"
                       placeholderTextColor={palette.mute}
-                      maxLength={40}
+                      maxLength={20}
+                      autoCapitalize="none"
                       style={[styles.nameInput, { color: palette.ink, borderColor: palette.soft }]}
                     />
                     <View style={styles.editRow}>
@@ -1070,7 +1078,7 @@ function Settings({
                           void rename(draft).then((error) => {
                             setSaving(false);
                             if (error) {
-                              onToast(error === 'name' ? 'Use 2 to 40 characters' : 'Could not save');
+                              onToast(error === 'name' || error === 'taken' ? AUTH_MESSAGES[error] : 'Could not save');
                               return;
                             }
                             setEditing(false);
@@ -1151,25 +1159,30 @@ function Settings({
               ))}
             </View>
             <View style={{ gap: 12, marginTop: 24 }}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  if (!confirm) {
-                    setConfirm(true);
-                    setTimeout(() => setConfirm(false), 2500);
-                    return;
-                  }
-                  resetProgress();
-                  setConfirm(false);
-                  onToast('↺');
-                }}
-                style={[styles.cta, { backgroundColor: palette.soft }]}
-              >
-                <Text style={[styles.ctaText, { color: palette.ink }]}>{confirm ? 'Tap again to confirm' : 'Reset progress'}</Text>
-              </Pressable>
               <Pressable accessibilityRole="button" onPress={signOut} style={[styles.cta, { backgroundColor: palette.ink }]}>
                 <Text style={[styles.ctaText, { color: palette.paper }]}>Sign out</Text>
               </Pressable>
+              {user ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    if (!deleteConfirm) {
+                      setDeleteConfirm(true);
+                      setTimeout(() => setDeleteConfirm(false), 2500);
+                      return;
+                    }
+                    setDeleteConfirm(false);
+                    void deleteAccount().then((error) => {
+                      if (error) onToast('Could not delete this account');
+                    });
+                  }}
+                  style={[styles.cta, { backgroundColor: colors.red }]}
+                >
+                  <Text style={[styles.ctaText, { color: colors.accentInk }]}>
+                    {deleteConfirm ? 'Tap again to delete' : 'Delete account'}
+                  </Text>
+                </Pressable>
+              ) : null}
               <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, marginTop: 4 }}>
                 <LegalLinks ink={palette.ink} mute={palette.mute} />
               </View>
@@ -1189,10 +1202,11 @@ function Settings({
               <TextInput
                 value={draft}
                 onChangeText={setDraft}
-                accessibilityLabel="Name"
-                placeholder="Your name"
+                accessibilityLabel="Username"
+                placeholder="Username"
                 placeholderTextColor={palette.mute}
-                maxLength={40}
+                maxLength={20}
+                autoCapitalize="none"
                 style={[styles.nameInput, { color: palette.ink, borderColor: palette.soft }]}
               />
               <View style={styles.editRow}>
@@ -1214,7 +1228,7 @@ function Settings({
                     void rename(draft).then((error) => {
                       setSaving(false);
                       if (error) {
-                        onToast(error === 'name' ? 'Use 2 to 40 characters' : 'Could not save');
+                        onToast(error === 'name' || error === 'taken' ? AUTH_MESSAGES[error] : 'Could not save');
                         return;
                       }
                       setEditing(false);
@@ -1294,27 +1308,32 @@ function Settings({
       ))}
       <Pressable
         accessibilityRole="button"
-        onPress={() => {
-          if (!confirm) {
-            setConfirm(true);
-            setTimeout(() => setConfirm(false), 2500);
-            return;
-          }
-          resetProgress();
-          setConfirm(false);
-          onToast('↺');
-        }}
-        style={[styles.cta, { backgroundColor: palette.soft, marginTop: 20 }]}
-      >
-        <Text style={[styles.ctaText, { color: palette.ink }]}>{confirm ? 'Tap again to confirm' : 'Reset progress'}</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
         onPress={signOut}
-        style={[styles.cta, { backgroundColor: palette.ink, marginTop: 12 }]}
+        style={[styles.cta, { backgroundColor: palette.ink, marginTop: 20 }]}
       >
         <Text style={[styles.ctaText, { color: palette.paper }]}>Sign out</Text>
       </Pressable>
+      {user ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            if (!deleteConfirm) {
+              setDeleteConfirm(true);
+              setTimeout(() => setDeleteConfirm(false), 2500);
+              return;
+            }
+            setDeleteConfirm(false);
+            void deleteAccount().then((error) => {
+              if (error) onToast('Could not delete this account');
+            });
+          }}
+          style={[styles.cta, { backgroundColor: colors.red, marginTop: 12 }]}
+        >
+          <Text style={[styles.ctaText, { color: colors.accentInk }]}>
+            {deleteConfirm ? 'Tap again to delete' : 'Delete account'}
+          </Text>
+        </Pressable>
+      ) : null}
       <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, marginTop: 16 }}>
         <LegalLinks ink={palette.ink} mute={palette.mute} />
       </View>
@@ -1867,7 +1886,7 @@ const desk = StyleSheet.create({
   pageHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   pageTitle: { fontSize: 40, lineHeight: 44, fontWeight: '800', letterSpacing: -1 },
   banner: { borderRadius: 20, borderWidth: 1, paddingVertical: 16, paddingHorizontal: 18 },
-  levelPath: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28, paddingVertical: 24 },
+  levelPath: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingHorizontal: 28, paddingVertical: 24 },
   starCorner: { position: 'absolute', top: 24, right: 28 },
   levelCell: { width: 76, height: 76, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   split: { flexDirection: 'row', gap: 22, alignItems: 'stretch' },

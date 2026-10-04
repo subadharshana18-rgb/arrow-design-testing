@@ -83,6 +83,12 @@ CREATE TABLE IF NOT EXISTS match_players (
   PRIMARY KEY (match_id, seat)
 );
 
+-- Usernames claimed across devices. The key is stored in lowercase.
+CREATE TABLE IF NOT EXISTS usernames (
+  name_key TEXT PRIMARY KEY CHECK (length(name_key) BETWEEN 6 AND 20),
+  user_id TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS sessions_user_id ON sessions (user_id);
 CREATE INDEX IF NOT EXISTS matches_code ON matches (code);
 CREATE INDEX IF NOT EXISTS match_players_user_id ON match_players (user_id);
