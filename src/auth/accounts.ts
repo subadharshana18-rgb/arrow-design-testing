@@ -11,11 +11,12 @@ export type User = {
   guest: boolean;
 };
 
-export type AuthFailure = 'name' | 'email' | 'password' | 'exists' | 'credentials' | 'storage';
+export type AuthFailure = 'name' | 'email' | 'password' | 'exists' | 'credentials' | 'storage' | 'google';
 
 type Account = User & {
   salt: string;
   hash: string;
+  googleSub?: string;
 };
 
 const ACCOUNTS_KEY = 'arrow_accounts';
@@ -29,6 +30,7 @@ export const AUTH_MESSAGES: Record<AuthFailure, string> = {
   exists: 'An account with this email already exists.',
   credentials: 'Email or password is incorrect.',
   storage: 'Could not save your account on this device.',
+  google: 'Google sign-in did not finish. Try again.',
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -208,6 +210,51 @@ export async function matchAccount(
   if (!account || !sameHash(account.hash, sha256(`${account.salt}:${input.password}`))) {
     return { error: 'credentials' };
   }
+  return { user: publicUser(account) };
+}
+
+function displayName(name: string, email: string) {
+  const cleaned = normalizeName(name);
+  if (cleaned.length >= 2 && cleaned.length <= 40) return cleaned;
+  const local = normalizeName(email.split('@')[0]?.replace(/[._-]+/g, ' ') ?? '');
+  if (local.length >= 2 && local.length <= 40) return local;
+  return 'Player';
+}
+
+/** Opens the account for this Google user, or creates it on the device. */
+export async function signInWithGoogle(
+  store: Kv,
+  input: { sub: string; email: string; name: string },
+): Promise<{ user: User } | { error: AuthFailure }> {
+  const emailError = validateEmail(input.email);
+  if (emailError) return { error: emailError };
+  const sub = input.sub.trim();
+  if (sub.length < 4 || sub.length > 255) return { error: 'google' };
+
+  const email = normalizeEmail(input.email);
+  const loaded = await readAccounts(store);
+  if ('error' in loaded) return loaded;
+  const accounts = loaded.accounts;
+  const existing = accounts.find((account) => account.googleSub === sub || account.email === email);
+  if (existing) {
+    existing.googleSub = sub;
+    if (!(await writeAccounts(store, accounts))) return { error: 'storage' };
+    return { user: publicUser(existing) };
+  }
+
+  const salt = randomHex(16);
+  const account: Account = {
+    id: sha256(`google:${sub}`).slice(0, 24),
+    name: displayName(input.name, email),
+    nameChange: null,
+    email,
+    guest: false,
+    salt,
+    hash: sha256(`${salt}:${randomHex(32)}`),
+    googleSub: sub,
+  };
+  accounts.push(account);
+  if (!(await writeAccounts(store, accounts))) return { error: 'storage' };
   return { user: publicUser(account) };
 }
 

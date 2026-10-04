@@ -1,0 +1,43 @@
+# Add this site to the Caddyfile already on the Lightsail instance.
+# Leave the existing sharedboxchess.com site block as it is.
+#
+# On the server, from this project:
+#   export EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID="your-web-client-id"
+#   npx expo export --platform web
+#   sudo mkdir -p /var/www/arrow-rush
+#   sudo cp -a dist/. /var/www/arrow-rush/
+#
+# Keep the game server running on port 3011:
+#   GOOGLE_CLIENT_ID="your-web-client-id" \
+#   GOOGLE_CLIENT_SECRET="your-client-secret" \
+#   npm run server
+#
+# In Google Cloud, on the Web client:
+#   Authorized JavaScript origin: https://arrow.sharedboxchess.com
+#   Authorized redirect URI:      https://arrow.sharedboxchess.com/api/google/callback
+#
+# Leave /api/google/callback on the static site. Google returns the browser
+# there, and the site finishes sign-in. Do not proxy that path to port 3011.
+
+arrow.sharedboxchess.com {
+	encode gzip
+
+	handle /socket.io/* {
+		reverse_proxy 127.0.0.1:3011
+	}
+	handle /profile/* {
+		reverse_proxy 127.0.0.1:3011
+	}
+	handle /auth/* {
+		reverse_proxy 127.0.0.1:3011
+	}
+	handle /health {
+		reverse_proxy 127.0.0.1:3011
+	}
+
+	handle {
+		root * /var/www/arrow-rush
+		try_files {path} /index.html
+		file_server
+	}
+}

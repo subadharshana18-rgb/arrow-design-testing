@@ -17,6 +17,7 @@ import { Button, Chip, TopBar } from '../../components/ui';
 import { makeDuelLevel } from '../../game/generate';
 import { matchResultLabel, useOnlineMatchPurse } from '../../game/matchPurse';
 import { withRockets } from '../../game/rocket';
+import { apiBase } from '../../net/server';
 import { canAffordMatch, coinBalance, MATCH_ENTRY_COINS, useProgress } from '../../progress';
 import {
   colors,
@@ -84,7 +85,7 @@ export default function OnlineScreen() {
   const packedRef = useRef<{ rocketIds: string[] } | null>(null);
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState<string>('🚀');
-  const [serverUrl, setServerUrl] = useState('http://localhost:3011');
+  const [serverUrl, setServerUrl] = useState(apiBase());
   const [joinCode, setJoinCode] = useState('');
   const [draft, setDraft] = useState('');
   const [mode, setMode] = useState<MatchMode>('rocket');

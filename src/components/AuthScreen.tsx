@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -12,12 +12,15 @@ import {
   View,
   type TextInputProps,
 } from 'react-native';
+import { Prompt, ResponseType, useAuthRequest } from 'expo-auth-session';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowMark } from './ArrowMark';
 
 import { AUTH_MESSAGES } from '../auth/accounts';
+import { GOOGLE_WEB_CLIENT_ID, googleDiscovery, googleRedirectUri } from '../auth/google';
 import { useSession } from '../auth/session';
+import { apiBase } from '../net/server';
 import { colors } from '../theme';
 import { Button } from './ui';
 
@@ -216,6 +219,82 @@ export function AuthSwitch({ prompt, action, onPress }: { prompt: string; action
       <Pressable accessibilityRole="button" hitSlop={8} onPress={onPress}>
         <Text style={styles.switchAction}>{action}</Text>
       </Pressable>
+    </View>
+  );
+}
+
+export function ContinueWithGoogle({ disabled }: { disabled?: boolean }) {
+  const router = useRouter();
+  const { continueWithGoogle } = useSession();
+  const redirectUri = googleRedirectUri();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const handled = useRef('');
+  const [request, response, promptAsync] = useAuthRequest(
+    {
+      clientId: GOOGLE_WEB_CLIENT_ID || 'unset',
+      redirectUri,
+      scopes: ['openid', 'profile', 'email'],
+      responseType: ResponseType.Code,
+      prompt: Prompt.SelectAccount,
+    },
+    googleDiscovery,
+  );
+
+  useEffect(() => {
+    if (response?.type !== 'success') {
+      if (response?.type === 'error') setError(AUTH_MESSAGES.google);
+      return;
+    }
+    const code = response.params.code;
+    const codeVerifier = request?.codeVerifier;
+    if (!code || !codeVerifier || handled.current === code) return;
+    handled.current = code;
+    setPending(true);
+    setError('');
+    void (async () => {
+      try {
+        const result = await fetch(`${apiBase()}/auth/google`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code, codeVerifier, redirectUri }),
+        });
+        const body = (await result.json()) as { sub?: string; email?: string; name?: string };
+        if (!result.ok || !body.sub || !body.email) {
+          setError(AUTH_MESSAGES.google);
+          setPending(false);
+          return;
+        }
+        const failure = await continueWithGoogle({ sub: body.sub, email: body.email, name: body.name ?? '' });
+        if (failure) {
+          setError(AUTH_MESSAGES[failure]);
+          setPending(false);
+          return;
+        }
+        router.replace('/');
+      } catch {
+        setError(AUTH_MESSAGES.google);
+        setPending(false);
+      }
+    })();
+  }, [response, request, redirectUri, continueWithGoogle, router]);
+
+  return (
+    <View style={styles.guest}>
+      <Button
+        label={pending ? 'Opening Google…' : 'Continue with Google'}
+        tone="ghost"
+        disabled={disabled || pending || !request}
+        onPress={() => {
+          if (!GOOGLE_WEB_CLIENT_ID) {
+            setError('Google sign-in needs a client ID on this site.');
+            return;
+          }
+          setError('');
+          void promptAsync();
+        }}
+      />
+      {error ? <Text style={styles.guestError}>{error}</Text> : null}
     </View>
   );
 }

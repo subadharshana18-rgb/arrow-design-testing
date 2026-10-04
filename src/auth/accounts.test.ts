@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { createAccount, matchAccount, playAsGuest, renameUser, type Kv } from './accounts';
+import { createAccount, matchAccount, playAsGuest, renameUser, signInWithGoogle, type Kv } from './accounts';
 import { sha256 } from './hash';
 
 function memoryStore(): Kv {
@@ -84,6 +84,25 @@ async function main() {
       assert.equal(again.user.nameChange, 'Ada Rush');
     }
   }
+  const googleStore = memoryStore();
+  const google = await signInWithGoogle(googleStore, {
+    sub: 'google-user-1',
+    email: 'Ada@Example.com',
+    name: 'Ada Google',
+  });
+  assert.ok('user' in google);
+  if ('user' in google) {
+    assert.equal(google.user.email, 'ada@example.com');
+    assert.equal(google.user.name, 'Ada Google');
+    assert.equal(google.user.guest, false);
+    const again = await signInWithGoogle(googleStore, { sub: 'google-user-1', email: 'ada@example.com', name: 'Other' });
+    assert.ok('user' in again);
+    if ('user' in again) assert.equal(again.user.id, google.user.id);
+  }
+  assert.deepEqual(await matchAccount(googleStore, { email: 'ada@example.com', password: 'arrows12' }), {
+    error: 'credentials',
+  });
+
   console.log('auth ok');
 }
 

@@ -1,6 +1,9 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as WebBrowser from 'expo-web-browser';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+WebBrowser.maybeCompleteAuthSession();
 
 import { SessionProvider, useSession } from '../auth/session';
 import { colors } from '../theme';
@@ -36,6 +39,7 @@ function RootNavigator() {
       </Stack.Protected>
       <Stack.Screen name="terms" />
       <Stack.Screen name="privacy" />
+      <Stack.Screen name="api" />
     </Stack>
   );
 }

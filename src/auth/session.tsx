@@ -1,7 +1,8 @@
 import { createContext, use, useEffect, useMemo, type PropsWithChildren } from 'react';
 
-import { createAccount, matchAccount, nameChangeRecord, playAsGuest, renameUser, type AuthFailure, type User } from './accounts';
+import { createAccount, matchAccount, nameChangeRecord, playAsGuest, renameUser, signInWithGoogle, type AuthFailure, type User } from './accounts';
 import { grantSignupCoins, markJoined } from '../progress';
+import { apiBase } from '../net/server';
 import { deviceStore, SESSION_KEY, useStorageState } from './storage';
 
 type SessionValue = {
@@ -10,6 +11,7 @@ type SessionValue = {
   signIn: (email: string, password: string) => Promise<AuthFailure | null>;
   signUp: (name: string, email: string, password: string) => Promise<AuthFailure | null>;
   continueAsGuest: () => Promise<AuthFailure | null>;
+  continueWithGoogle: (profile: { sub: string; email: string; name: string }) => Promise<AuthFailure | null>;
   rename: (name: string) => Promise<AuthFailure | null>;
   signOut: () => void;
 };
@@ -19,9 +21,8 @@ const SessionContext = createContext<SessionValue | null>(null);
 async function saveNameChange(user: User) {
   const record = await nameChangeRecord(deviceStore, user);
   if (!record) return false;
-  const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
   try {
-    const response = await fetch(`http://${host}:3011/profile/name`, {
+    const response = await fetch(`${apiBase()}/profile/name`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(record),
@@ -81,6 +82,14 @@ export function SessionProvider({ children }: PropsWithChildren) {
       },
       continueAsGuest: async () => {
         const result = await playAsGuest(deviceStore);
+        if ('error' in result) return result.error;
+        grantSignupCoins(result.user.id);
+        markJoined();
+        setSession(JSON.stringify(result.user));
+        return null;
+      },
+      continueWithGoogle: async (profile) => {
+        const result = await signInWithGoogle(deviceStore, profile);
         if ('error' in result) return result.error;
         grantSignupCoins(result.user.id);
         markJoined();

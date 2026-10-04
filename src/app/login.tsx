@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 
 import { AUTH_MESSAGES, validateEmail, type AuthFailure } from '../auth/accounts';
 import { useSession } from '../auth/session';
-import { AuthScreen, AuthSwitch, PlayAsGuest, type AuthField } from '../components/AuthScreen';
+import { AuthScreen, AuthSwitch, ContinueWithGoogle, PlayAsGuest, type AuthField } from '../components/AuthScreen';
 import { LegalAgreement } from '../components/LegalDocument';
 import { colors } from '../theme';
 
@@ -101,7 +101,8 @@ export default function LoginScreen() {
         void submit();
       }}
       below={
-        <View style={{ gap: 16 }}>
+        <View style={{ gap: 12 }}>
+          <ContinueWithGoogle disabled={submitting || guesting} />
           <PlayAsGuest disabled={submitting} onPending={setGuesting} />
           <LegalAgreement lead="Read the" />
         </View>

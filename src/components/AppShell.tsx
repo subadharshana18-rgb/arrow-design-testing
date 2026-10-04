@@ -15,6 +15,7 @@ import { LegalLinks } from './LegalDocument';
 import { Board } from './Board';
 import { SharedDuel } from './SharedDuel';
 import { io, type Socket } from 'socket.io-client';
+import { apiBase } from '../net/server';
 
 type ScreenName = 'home' | 'levels' | 'daily' | 'shop' | 'settings' | 'game' | 'duel';
 
@@ -1360,8 +1361,7 @@ type NetRoom = {
 };
 
 function serverUrl() {
-  const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
-  return `http://${host}:3011`;
+  return apiBase();
 }
 
 function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack: () => void }) {

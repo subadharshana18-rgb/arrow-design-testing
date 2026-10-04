@@ -89,6 +89,7 @@ export const privacyPolicy: LegalSection[] = [
     heading: 'Information on your device',
     paragraphs: [
       'When you create an account, the device stores your name, email, and a salted hash of your password. The password itself is not stored.',
+      'If you continue with Google, Google shares your name and email with Arrow Rush. Those are used to open the account on this device. Arrow Rush does not receive your Google password.',
       'A guest stores a guest ID. After you change a guest name, the game shows the new name.',
       'The game also stores play data on the device: level, stars, coins, hints, streak, daily puzzle days, theme, and the sound, haptics, colour, and reminder settings.',
       'On a phone this stays in the device secure store. On the website it stays in the browser’s local storage.',

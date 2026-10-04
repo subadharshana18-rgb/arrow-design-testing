@@ -11,6 +11,79 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true });
 });
 
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_WEB_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
+
+function allowedGoogleRedirect(uri) {
+  try {
+    const url = new URL(uri);
+    if (url.pathname !== '/login' && url.pathname !== '/api/google/callback') return false;
+    if (url.origin === 'https://arrow.sharedboxchess.com') return true;
+    return url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
+function readGoogleIdToken(idToken, clientId) {
+  const part = String(idToken || '').split('.')[1];
+  if (!part) return null;
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  const audience = payload.aud;
+  const audienceOk = audience === clientId || (Array.isArray(audience) && audience.includes(clientId));
+  const issuerOk = payload.iss === 'https://accounts.google.com' || payload.iss === 'accounts.google.com';
+  const verified = payload.email_verified === true || payload.email_verified === 'true';
+  if (!audienceOk || !issuerOk || !verified || !payload.sub || !payload.email) return null;
+  if (Number(payload.exp) * 1000 < Date.now()) return null;
+  return {
+    sub: String(payload.sub),
+    email: String(payload.email).trim().toLowerCase(),
+    name: String(payload.name || payload.given_name || ''),
+  };
+}
+
+app.post('/auth/google', async (req, res) => {
+  const code = String(req.body?.code || '');
+  const codeVerifier = String(req.body?.codeVerifier || '');
+  const redirectUri = String(req.body?.redirectUri || '');
+  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+    res.status(503).json({ error: 'google' });
+    return;
+  }
+  if (!code || !codeVerifier || !allowedGoogleRedirect(redirectUri)) {
+    res.status(400).json({ error: 'google' });
+    return;
+  }
+  try {
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: GOOGLE_CLIENT_ID,
+        client_secret: GOOGLE_CLIENT_SECRET,
+        code,
+        code_verifier: codeVerifier,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+      }),
+    });
+    const token = await tokenResponse.json();
+    const profile = tokenResponse.ok ? readGoogleIdToken(token.id_token, GOOGLE_CLIENT_ID) : null;
+    if (!profile) {
+      res.status(401).json({ error: 'google' });
+      return;
+    }
+    res.json(profile);
+  } catch {
+    res.status(502).json({ error: 'google' });
+  }
+});
+
 let database = null;
 
 app.post('/profile/name', (req, res) => {
