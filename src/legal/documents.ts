@@ -55,7 +55,7 @@ export const termsOfService: LegalSection[] = [
   {
     heading: 'Your progress',
     paragraphs: [
-      'Level progress, stars, streaks, and coins are kept on your device. Signing out leaves them in place. Delete account clears them. Uninstalling the app, or clearing site data in a browser, can remove them.',
+      'Level progress, stars, streaks, coins, and daily puzzles are kept on this device for each account separately. A new account starts with a new game. Signing out does not give that game to the next account. Delete account clears that account’s game. Uninstalling the app, or clearing site data in a browser, can remove them.',
       'Dual Dart: Multiplayer Arrow does not promise that progress on a device can be restored.',
     ],
   },

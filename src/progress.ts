@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 export type ThemeName = 'paper' | 'ink' | 'sage';
 
@@ -33,7 +33,8 @@ export type Progress = {
   matchPayouts: string[];
 };
 
-const KEY = 'arrows_app';
+const LEGACY_KEY = 'arrows_app';
+const USER_PREFIX = 'arrows_user:';
 
 const initial: Progress = {
   lv: 1,
@@ -58,38 +59,133 @@ const initial: Progress = {
   matchPayouts: [],
 };
 
-function load(): Progress {
-  if (typeof localStorage === 'undefined') return initial;
+function blank(): Progress {
+  return {
+    ...initial,
+    stars: {},
+    signupBonusIds: [],
+    matchStakes: [],
+    matchPayouts: [],
+    dailyDone: [],
+  };
+}
+
+function hydrate(saved: Partial<Progress> | null): Progress {
+  if (!saved) return blank();
+  const next = { ...initial, ...saved, stars: saved.stars ?? {} };
+  next.signupBonusIds = Array.isArray(saved.signupBonusIds) ? saved.signupBonusIds.filter((id) => typeof id === 'string' && id) : [];
+  next.matchStakes = Array.isArray(saved.matchStakes) ? saved.matchStakes : [];
+  next.matchPayouts = Array.isArray(saved.matchPayouts) ? saved.matchPayouts : [];
+  next.dailyDone = Array.isArray(saved.dailyDone) ? saved.dailyDone.filter((day) => typeof day === 'string') : [];
+  if (typeof saved.daily === 'string' && saved.daily && !next.dailyDone.includes(saved.daily)) {
+    next.dailyDone = [...next.dailyDone, saved.daily];
+  }
+  if (typeof saved.joinedOn !== 'string') next.joinedOn = '';
+  if (!next.streakOn) next.streak = 1;
+  if (next.streak < 1) next.streak = 1;
+  return next;
+}
+
+function userKey(userId: string) {
+  return `${USER_PREFIX}${userId}`;
+}
+
+function readStorage(key: string): Partial<Progress> | null {
+  if (typeof localStorage === 'undefined') return null;
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<Progress>;
-    const next = { ...initial, ...saved, stars: saved.stars ?? {} };
-    next.signupBonusIds = Array.isArray(saved.signupBonusIds) ? saved.signupBonusIds : [];
-    next.matchStakes = Array.isArray(saved.matchStakes) ? saved.matchStakes : [];
-    next.matchPayouts = Array.isArray(saved.matchPayouts) ? saved.matchPayouts : [];
-    next.dailyDone = Array.isArray(saved.dailyDone) ? saved.dailyDone.filter((day) => typeof day === 'string') : [];
-    if (typeof saved.daily === 'string' && saved.daily && !next.dailyDone.includes(saved.daily)) {
-      next.dailyDone = [...next.dailyDone, saved.daily];
-    }
-    if (typeof saved.joinedOn !== 'string') next.joinedOn = '';
-    if (!next.streakOn) next.streak = 1;
-    if (next.streak < 1) next.streak = 1;
-    return next;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<Progress>;
+    return parsed && typeof parsed === 'object' ? parsed : null;
   } catch {
-    return initial;
+    return null;
   }
 }
 
-let state: Progress = load();
+function writeStorage(key: string, value: string) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* ignore private mode */
+  }
+}
+
+function removeStorage(key: string) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* ignore private mode */
+  }
+}
+
+/** Moves the old shared save onto the last account that used it, so a new signup cannot inherit it. */
+function migrateLegacy() {
+  const saved = readStorage(LEGACY_KEY);
+  if (!saved) return;
+  const ids = Array.isArray(saved.signupBonusIds) ? saved.signupBonusIds.filter((id) => typeof id === 'string' && id) : [];
+  const owner = ids[ids.length - 1];
+  if (!owner) return;
+  if (!readStorage(userKey(owner))) writeStorage(userKey(owner), JSON.stringify(hydrate(saved)));
+  if (readStorage(userKey(owner))) removeStorage(LEGACY_KEY);
+}
+
+const memory = new Map<string, Progress>();
+let activeUserId: string | null = null;
+let state: Progress = blank();
 const listeners = new Set<() => void>();
 
+function remember() {
+  if (!activeUserId) return;
+  memory.set(activeUserId, state);
+  writeStorage(userKey(activeUserId), JSON.stringify(state));
+}
+
 function emit() {
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(state));
-    } catch {
-      /* ignore private mode */
-    }
+  remember();
+  listeners.forEach((listener) => listener());
+}
+
+function storedProgress(userId: string) {
+  return readStorage(userKey(userId)) ?? memory.get(userId) ?? null;
+}
+
+/**
+ * Loads this account's own level, coins, and puzzle calendar.
+ * A brand-new account gets a clean save. The previous shared save is kept only for the account that already owned it.
+ */
+export function activateProgress(userId: string | null, options?: { adoptLegacy?: boolean }) {
+  migrateLegacy();
+  if (userId === activeUserId) return;
+  remember();
+  activeUserId = userId;
+  if (!userId) {
+    state = blank();
+    listeners.forEach((listener) => listener());
+    return;
   }
+  const saved = storedProgress(userId);
+  if (saved) state = hydrate(saved);
+  else if (options?.adoptLegacy) {
+    const legacy = readStorage(LEGACY_KEY);
+    state = hydrate(legacy);
+    remember();
+    if (legacy && readStorage(userKey(userId))) removeStorage(LEGACY_KEY);
+  } else {
+    state = blank();
+    remember();
+  }
+  listeners.forEach((listener) => listener());
+}
+
+/** Deletes one account's save. Other accounts on this device stay intact. */
+export function clearUserProgress(userId: string) {
+  memory.delete(userId);
+  removeStorage(userKey(userId));
+  if (activeUserId !== userId) return;
+  activeUserId = null;
+  state = blank();
   listeners.forEach((listener) => listener());
 }
 
@@ -99,15 +195,7 @@ export function patchProgress(partial: Partial<Progress>) {
 }
 
 export function resetProgress() {
-  state = {
-    ...initial,
-    stars: {},
-    signupBonusIds: [],
-    matchStakes: [],
-    matchPayouts: [],
-    dailyDone: [],
-    joinedOn: '',
-  };
+  state = blank();
   emit();
 }
 
@@ -227,14 +315,17 @@ export function settleMatchPayout(matchKey: string, result: MatchResult) {
   return true;
 }
 
-export function useProgress() {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const listener = () => setTick((value) => value + 1);
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  }, []);
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function snapshot() {
   return state;
+}
+
+export function useProgress() {
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }

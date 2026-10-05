@@ -1,9 +1,9 @@
-import { createContext, use, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
+import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
 import { io } from 'socket.io-client';
 
 import { createAccount, credentialRecord, deleteAccount as removeStoredAccount, matchAccount, nameChangeRecord, playAsGuest, renameUser, setUsername, signInWithGoogle, type AuthFailure, type Role, type User } from './accounts';
-import { grantSignupCoins, markJoined, resetProgress } from '../progress';
+import { activateProgress, clearUserProgress, grantSignupCoins, markJoined } from '../progress';
 import { apiBase } from '../net/server';
 import { deviceStore, SESSION_KEY, useStorageState } from './storage';
 
@@ -169,12 +169,19 @@ export function SessionProvider({ children }: PropsWithChildren) {
   const [[isLoading, session], setSession] = useStorageState(SESSION_KEY);
   const user = useMemo(() => parseUser(session), [session]);
   const [invite, setInvite] = useState<{ code: string; from: string } | null>(null);
+  const bootUserId = useRef<string | null | undefined>(undefined);
 
-  useEffect(() => {
-    if (!user) return;
+  useLayoutEffect(() => {
+    if (isLoading) return;
+    if (bootUserId.current === undefined) bootUserId.current = user?.id ?? null;
+    if (!user) {
+      activateProgress(null);
+      return;
+    }
+    activateProgress(user.id, { adoptLegacy: bootUserId.current === user.id });
     grantSignupCoins(user.id);
     markJoined();
-  }, [user]);
+  }, [isLoading, user]);
 
   useEffect(() => {
     if (!user) return;
@@ -224,8 +231,6 @@ export function SessionProvider({ children }: PropsWithChildren) {
           await removeStoredAccount(deviceStore, result.user);
           return 'blocked';
         }
-        grantSignupCoins(result.user.id);
-        markJoined();
         setSession(JSON.stringify(result.user));
         return null;
       },
@@ -234,8 +239,6 @@ export function SessionProvider({ children }: PropsWithChildren) {
         if ('error' in result) return result.error;
         const access = await syncPlayer(result.user, 'guest');
         if (access === 'blocked') return 'blocked';
-        grantSignupCoins(result.user.id);
-        markJoined();
         setSession(JSON.stringify(result.user));
         return null;
       },
@@ -253,8 +256,6 @@ export function SessionProvider({ children }: PropsWithChildren) {
         }
         const access = await syncPlayer(nextUser, 'google');
         if (access === 'blocked') return 'blocked';
-        grantSignupCoins(nextUser.id);
-        markJoined();
         setSession(JSON.stringify(nextUser));
         return null;
       },
@@ -274,7 +275,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
         const result = await removeStoredAccount(deviceStore, user);
         if ('error' in result) return result.error;
         await releaseUsername(user.id);
-        resetProgress();
+        clearUserProgress(user.id);
         setSession(null);
         return null;
       },
