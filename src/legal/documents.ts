@@ -145,7 +145,7 @@ export const deleteAccountPage: LegalSection[] = [
     heading: 'Where to delete',
     paragraphs: [
       'Open Dual Dart: Multiplayer Arrow on the phone or at the website, then sign in.',
-      'Go to Settings and tap Delete account. Tap it again to confirm. One tap does not delete anything.',
+      'Go to Settings and tap Delete account. A prompt asks if you are sure. Delete removes the account. Cancel leaves it in place.',
     ],
   },
   {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -1098,7 +1098,8 @@ function Settings({
 }) {
   const router = useRouter();
   const { user, signOut, rename, deleteAccount } = useSession();
-  const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [deleteAsk, setDeleteAsk] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -1110,8 +1111,36 @@ function Settings({
     { key: 'col', mark: '🎨', label: 'Coloured arrows' },
     { key: 'rem', mark: '🔔', label: 'Reminder' },
   ];
+
+  function runDelete() {
+    if (deleting) return;
+    setDeleting(true);
+    void deleteAccount().then((error) => {
+      setDeleting(false);
+      setDeleteAsk(false);
+      if (error) onToast('Could not delete this account');
+    });
+  }
+
+  const deletePrompt = (
+    <Modal visible={deleteAsk} transparent animationType="fade" onRequestClose={() => { if (!deleting) setDeleteAsk(false); }}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+        <View style={[styles.leaveCard, { backgroundColor: palette.card }]}>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 20, textAlign: 'center' }}>Are you sure you want to delete your account?</Text>
+          <Pressable accessibilityRole="button" disabled={deleting} onPress={runDelete} style={[styles.cta, { backgroundColor: colors.red }]}>
+            <Text style={[styles.ctaText, { color: colors.accentInk }]}>{deleting ? 'Deleting…' : 'Delete'}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={deleting} onPress={() => setDeleteAsk(false)} style={[styles.cta, { backgroundColor: palette.soft }]}>
+            <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+
   if (wide) {
     return (
+      <View style={{ flex: 1 }}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={desk.pagePad}>
         <Text style={[desk.pageTitle, { color: palette.ink }]}>Settings</Text>
         <View style={desk.split}>
@@ -1230,22 +1259,10 @@ function Settings({
               {user ? (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => {
-                    if (!deleteConfirm) {
-                      setDeleteConfirm(true);
-                      setTimeout(() => setDeleteConfirm(false), 2500);
-                      return;
-                    }
-                    setDeleteConfirm(false);
-                    void deleteAccount().then((error) => {
-                      if (error) onToast('Could not delete this account');
-                    });
-                  }}
+                  onPress={() => setDeleteAsk(true)}
                   style={[styles.cta, { backgroundColor: colors.red }]}
                 >
-                  <Text style={[styles.ctaText, { color: colors.accentInk }]}>
-                    {deleteConfirm ? 'Tap again to delete' : 'Delete account'}
-                  </Text>
+                  <Text style={[styles.ctaText, { color: colors.accentInk }]}>Delete account</Text>
                 </Pressable>
               ) : null}
               {freePlay ? (
@@ -1264,9 +1281,12 @@ function Settings({
           </View>
         </View>
       </ScrollView>
+      {deletePrompt}
+      </View>
     );
   }
   return (
+    <View style={{ flex: 1 }}>
     <ScrollView contentContainerStyle={styles.pad}>
       <Text style={[styles.h, { color: palette.ink }]}>Settings</Text>
       {user ? (
@@ -1390,22 +1410,10 @@ function Settings({
       {user ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => {
-            if (!deleteConfirm) {
-              setDeleteConfirm(true);
-              setTimeout(() => setDeleteConfirm(false), 2500);
-              return;
-            }
-            setDeleteConfirm(false);
-            void deleteAccount().then((error) => {
-              if (error) onToast('Could not delete this account');
-            });
-          }}
+          onPress={() => setDeleteAsk(true)}
           style={[styles.cta, { backgroundColor: colors.red, marginTop: 12 }]}
         >
-          <Text style={[styles.ctaText, { color: colors.accentInk }]}>
-            {deleteConfirm ? 'Tap again to delete' : 'Delete account'}
-          </Text>
+          <Text style={[styles.ctaText, { color: colors.accentInk }]}>Delete account</Text>
         </Pressable>
       ) : null}
       {freePlay ? (
@@ -1421,6 +1429,8 @@ function Settings({
         <LegalLinks ink={palette.ink} mute={palette.mute} />
       </View>
     </ScrollView>
+    {deletePrompt}
+    </View>
   );
 }
 
