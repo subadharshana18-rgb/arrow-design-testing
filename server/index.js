@@ -169,7 +169,7 @@ app.post('/auth/username/release', (req, res) => {
     return;
   }
   database.run('DELETE FROM usernames WHERE user_id = ?', [id]);
-  database.run('UPDATE users SET name = ?, name_change = NULL WHERE id = ?', [id.slice(0, 40), id]);
+  database.run('DELETE FROM users WHERE id = ? AND is_admin = 0', [id]);
   saveDatabase(database);
   res.json({ ok: true });
 });

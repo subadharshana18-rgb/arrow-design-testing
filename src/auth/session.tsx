@@ -110,7 +110,7 @@ function parseUser(session: string | null): User | null {
   return null;
 }
 
-async function serverLogin(email: string, password: string): Promise<{ role: Role; user: User } | 'blocked' | null> {
+async function serverLogin(email: string, password: string): Promise<{ role: Role; user: User } | 'blocked' | 'unknown' | 'wrong' | null> {
   if (!canReachAccountServer() && Platform.OS === 'web') return null;
   try {
     const response = await fetch(`${apiBase()}/auth/login`, {
@@ -119,6 +119,8 @@ async function serverLogin(email: string, password: string): Promise<{ role: Rol
       body: JSON.stringify({ email, password }),
     });
     if (response.status === 403) return 'blocked';
+    if (response.status === 404) return 'unknown';
+    if (response.status === 401) return 'wrong';
     if (!response.ok) return null;
     const body = (await response.json()) as { token?: string; role?: Role; user?: { id?: string; username?: string; name?: string; email?: string } };
     const role = body.role === 'super' || body.role === 'admin' ? body.role : 'user';
@@ -205,18 +207,24 @@ export function SessionProvider({ children }: PropsWithChildren) {
       invite,
       clearInvite: () => setInvite(null),
       signIn: async (email, password) => {
+        const result = await matchAccount(deviceStore, { email, password });
+        if ('user' in result) {
+          const access = await syncPlayer(result.user, 'password');
+          if (access === 'blocked') return 'blocked';
+          setSession(JSON.stringify(result.user));
+          return null;
+        }
         const remote = await serverLogin(email, password);
         if (remote === 'blocked') return 'blocked';
-        if (remote && (remote.role === 'admin' || remote.role === 'super')) {
+        if (remote && typeof remote === 'object') {
           setSession(JSON.stringify(remote.user));
-          return remote.role;
+          return remote.role === 'user' ? null : remote.role;
         }
-        const result = await matchAccount(deviceStore, { email, password });
-        if ('error' in result) return result.error;
-        const access = await syncPlayer(result.user, 'password');
-        if (access === 'blocked') return 'blocked';
-        setSession(JSON.stringify(result.user));
-        return null;
+        if (result.error !== 'unknown' && result.error !== 'unknownName' && result.error !== 'wrong') return result.error;
+        if (result.error === 'wrong' || remote === 'wrong') return 'wrong';
+        if (result.error === 'unknownName') return 'unknownName';
+        if (result.error === 'unknown' || remote === 'unknown') return 'unknown';
+        return result.error;
       },
       signUp: async (name, email, password) => {
         const result = await createAccount(deviceStore, { name, email, password });

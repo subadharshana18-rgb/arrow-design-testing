@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
-import { AUTH_MESSAGES, validateEmail, type AuthFailure } from '../auth/accounts';
+import { AUTH_MESSAGES, validateEmail, validateName, type AuthFailure } from '../auth/accounts';
 import { useSession } from '../auth/session';
 import { AuthScreen, AuthSwitch, ContinueWithGoogle, PlayAsGuest, type AuthField } from '../components/AuthScreen';
 import { LegalAgreement } from '../components/LegalDocument';
@@ -27,8 +27,10 @@ export default function LoginScreen() {
 
   async function submit() {
     const next: { email?: string; password?: string; form?: string } = {};
-    const emailError = validateEmail(email);
-    if (emailError) next.email = AUTH_MESSAGES[emailError];
+    const loginError = email.includes('@') ? validateEmail(email) : email.trim() ? validateName(email) : 'email';
+    if (!email.trim()) next.email = 'Enter your username or email.';
+    else if (loginError === 'email') next.email = AUTH_MESSAGES.email;
+    else if (loginError === 'name') next.email = AUTH_MESSAGES.name;
     if (!password) next.password = 'Enter your password.';
     if (next.email || next.password) {
       setErrors(next);
@@ -62,17 +64,16 @@ export default function LoginScreen() {
   const fields: AuthField[] = [
     {
       key: 'email',
-      label: 'Email',
+      label: 'Username or email',
       value: email,
       onChangeText: (value) => {
         setEmail(value);
         clear('email');
       },
       error: errors.email,
-      placeholder: 'you@email.com',
-      keyboardType: 'email-address',
-      autoComplete: 'email',
-      textContentType: 'emailAddress',
+      placeholder: 'username or you@email.com',
+      autoComplete: 'username',
+      textContentType: 'username',
       returnKeyType: 'next',
       onSubmitEditing: () => passwordRef.current?.focus(),
       maxLength: 80,
@@ -134,7 +135,8 @@ export default function LoginScreen() {
 }
 
 function fieldErrors(error: AuthFailure) {
-  if (error === 'email') return { email: AUTH_MESSAGES.email };
+  if (error === 'email' || error === 'unknown' || error === 'name' || error === 'unknownName') return { email: AUTH_MESSAGES[error] };
+  if (error === 'wrong') return { password: AUTH_MESSAGES.wrong };
   if (error === 'credentials') return { form: AUTH_MESSAGES.credentials };
   return { form: AUTH_MESSAGES[error] };
 }

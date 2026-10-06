@@ -15,7 +15,7 @@ export type User = {
   token?: string;
 };
 
-export type AuthFailure = 'name' | 'taken' | 'email' | 'password' | 'exists' | 'credentials' | 'storage' | 'google' | 'blocked';
+export type AuthFailure = 'name' | 'taken' | 'email' | 'password' | 'exists' | 'credentials' | 'unknown' | 'unknownName' | 'wrong' | 'storage' | 'google' | 'blocked';
 
 type Account = User & {
   salt: string;
@@ -34,6 +34,9 @@ export const AUTH_MESSAGES: Record<AuthFailure, string> = {
   password: 'Use at least 8 characters, including a letter and a number.',
   exists: 'An account with this email already exists.',
   credentials: 'Email or password is incorrect.',
+  unknown: 'This email is not registered.',
+  unknownName: 'This username is not registered.',
+  wrong: 'Password is wrong.',
   storage: 'Could not save your account on this device.',
   google: 'Google sign-in did not finish. Try again.',
   blocked: 'This account is blocked.',
@@ -239,22 +242,37 @@ export async function createAccount(
   return { user: publicUser(account) };
 }
 
+function accountForLogin(accounts: Account[], login: string) {
+  const value = login.trim();
+  if (value.includes('@')) {
+    const emailError = validateEmail(value);
+    if (emailError) return { error: emailError };
+    const email = normalizeEmail(value);
+    return { missing: 'unknown' as const, account: accounts.find((item) => item.email === email) };
+  }
+  const nameError = validateName(value);
+  if (nameError) return { error: nameError };
+  const key = usernameKey(value);
+  return {
+    missing: 'unknownName' as const,
+    account: accounts.find((item) => usernameKey(item.name) === key || (item.nameChange ? usernameKey(item.nameChange) === key : false)),
+  };
+}
+
 export async function matchAccount(
   store: Kv,
   input: { email: string; password: string },
 ): Promise<{ user: User } | { error: AuthFailure }> {
-  const emailError = validateEmail(input.email);
-  if (emailError) return { error: emailError };
+  if (!input.email.trim()) return { error: 'credentials' };
   if (!input.password) return { error: 'credentials' };
 
-  const email = normalizeEmail(input.email);
   const loaded = await readAccounts(store);
   if ('error' in loaded) return loaded;
-  const account = loaded.accounts.find((item) => item.email === email);
-  if (!account || !sameHash(account.hash, sha256(`${account.salt}:${input.password}`))) {
-    return { error: 'credentials' };
-  }
-  return { user: publicUser(account) };
+  const found = accountForLogin(loaded.accounts, input.email);
+  if ('error' in found) return found;
+  if (!found.account) return { error: found.missing };
+  if (!sameHash(found.account.hash, sha256(`${found.account.salt}:${input.password}`))) return { error: 'wrong' };
+  return { user: publicUser(found.account) };
 }
 
 async function readGuest(store: Kv): Promise<User | null | 'storage'> {

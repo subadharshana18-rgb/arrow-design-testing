@@ -254,11 +254,17 @@ function registerAdmin(app, { getDb, save, io, rooms, live }) {
       res.status(503).json({ error: 'storage' });
       return;
     }
-    const email = String(req.body?.email || '').trim().toLowerCase();
+    const login = String(req.body?.login || req.body?.email || '').trim();
     const password = String(req.body?.password || '');
-    const user = first(database, 'SELECT * FROM users WHERE lower(email) = ? AND is_guest = 0', [email]);
-    if (!user || !same(user.password_hash, hashPassword(user.password_salt, password))) {
-      res.status(401).json({ error: 'credentials' });
+    const user = login.includes('@')
+      ? first(database, 'SELECT * FROM users WHERE lower(email) = ? AND is_guest = 0', [login.toLowerCase()])
+      : first(database, 'SELECT * FROM users WHERE is_guest = 0 AND (lower(name) = ? OR lower(name_change) = ?)', [login.toLowerCase(), login.toLowerCase()]);
+    if (!user) {
+      res.status(404).json({ error: 'unknown' });
+      return;
+    }
+    if (!same(user.password_hash, hashPassword(user.password_salt, password))) {
+      res.status(401).json({ error: 'wrong' });
       return;
     }
     if (Number(user.is_blocked) === 1 && !isSuper(user)) {

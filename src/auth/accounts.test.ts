@@ -51,11 +51,19 @@ async function main() {
 
   const signedIn = await matchAccount(store, { email: 'ADA@example.com', password: 'arrows12' });
   assert.ok('user' in signedIn);
+  const byName = await matchAccount(store, { email: 'ada_lovelace', password: 'arrows12' });
+  assert.ok('user' in byName);
+  assert.deepEqual(await matchAccount(store, { email: 'Ada_Lovelace', password: 'arrows13' }), {
+    error: 'wrong',
+  });
+  assert.deepEqual(await matchAccount(store, { email: 'missing_user', password: 'arrows12' }), {
+    error: 'unknownName',
+  });
   assert.deepEqual(await matchAccount(store, { email: 'ada@example.com', password: 'arrows13' }), {
-    error: 'credentials',
+    error: 'wrong',
   });
   assert.deepEqual(await matchAccount(store, { email: 'missing@example.com', password: 'arrows12' }), {
-    error: 'credentials',
+    error: 'unknown',
   });
 
   const guestStore = memoryStore();
@@ -89,13 +97,17 @@ async function main() {
     }
     const again = await matchAccount(store, { email: 'ada@example.com', password: 'arrows12' });
     assert.ok('user' in again);
+    const renamedLogin = await matchAccount(store, { email: 'ada_rush', password: 'arrows12' });
+    assert.ok('user' in renamedLogin);
+    const originalLogin = await matchAccount(store, { email: 'Ada_Lovelace', password: 'arrows12' });
+    assert.ok('user' in originalLogin);
     if ('user' in again) {
       assert.equal(again.user.name, 'Ada_Lovelace');
       assert.equal(again.user.nameChange, 'Ada_Rush');
     }
     assert.deepEqual(await deleteAccount(store, created.user), { ok: true });
     assert.deepEqual(await matchAccount(store, { email: 'ada@example.com', password: 'arrows12' }), {
-      error: 'credentials',
+      error: 'unknown',
     });
   }
   const googleStore = memoryStore();
@@ -114,7 +126,7 @@ async function main() {
     if ('user' in again) assert.equal(again.user.id, google.user.id);
   }
   assert.deepEqual(await matchAccount(googleStore, { email: 'ada@example.com', password: 'arrows12' }), {
-    error: 'credentials',
+    error: 'wrong',
   });
 
   console.log('auth ok');
