@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Platform, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 
 import { canExit, occupancy } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
@@ -141,9 +141,39 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
   }
 
   const shakeX = shake.interpolate({ inputRange: [-1, 1], outputRange: [-8, 8] });
+  const touchStart = useRef({ x: 0, y: 0, moved: false, handled: false });
+
+  function arrowAt(x: number, y: number) {
+    const column = Math.floor(x / cellSize);
+    const row = Math.floor(y / cellSize);
+    const direct = resting.find((arrow) => arrow.cells.some((cell) => cell.r === row && cell.c === column));
+    if (direct) return direct;
+    let best: Arrow | null = null;
+    let bestDist = cellSize * 0.9;
+    for (const arrow of resting) {
+      for (const cell of arrow.cells) {
+        const dx = x - (cell.c * cellSize + cellSize / 2);
+        const dy = y - (cell.r * cellSize + cellSize / 2);
+        const dist = Math.hypot(dx, dy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = arrow;
+        }
+      }
+    }
+    return best;
+  }
+
+  function pressAt(x: number, y: number) {
+    if (touchStart.current.handled || touchStart.current.moved) return;
+    touchStart.current.handled = true;
+    const arrow = arrowAt(x, y);
+    if (arrow) tap(arrow.id);
+  }
 
   return (
     <View
+      collapsable={false}
       style={[
         styles.board,
         { width, height, backgroundColor: surface ?? '#FFFcf8', borderColor: surface ? line : '#E4DDD2' },
@@ -195,24 +225,24 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
         );
       })}
 
-      {resting.map((arrow) =>
-        arrow.cells.map((cell) => (
-          <Pressable
-            key={`${arrow.id}-${cell.r}-${cell.c}`}
-            accessibilityRole="button"
-            accessibilityLabel={`${arrow.owner === 2 ? 'Red' : arrow.owner === 1 ? 'Black' : 'Arrow'} pointing ${arrow.dir}`}
-            disabled={disabled || leaving !== null}
-            onPress={() => tap(arrow.id)}
-            style={{
-              position: 'absolute',
-              left: cell.c * cellSize,
-              top: cell.r * cellSize,
-              width: cellSize,
-              height: cellSize,
-            }}
-          />
-        )),
-      )}
+      <View
+        collapsable={false}
+        accessibilityLabel="Game board"
+        style={{ position: 'absolute', left: 0, top: 0, width, height, zIndex: 5 }}
+        onStartShouldSetResponder={() => !disabled && leaving === null}
+        onMoveShouldSetResponder={() => false}
+        onResponderTerminationRequest={() => true}
+        onResponderGrant={(event) => {
+          touchStart.current = { x: event.nativeEvent.locationX, y: event.nativeEvent.locationY, moved: false, handled: false };
+        }}
+        onResponderMove={(event: GestureResponderEvent) => {
+          const dx = event.nativeEvent.locationX - touchStart.current.x;
+          const dy = event.nativeEvent.locationY - touchStart.current.y;
+          if (event.nativeEvent.touches.length >= 2 || Math.hypot(dx, dy) > 14) touchStart.current.moved = true;
+        }}
+        onResponderRelease={(event) => pressAt(event.nativeEvent.locationX, event.nativeEvent.locationY)}
+        onResponderTerminate={() => pressAt(touchStart.current.x, touchStart.current.y)}
+      />
 
       {leaving ? (
         <View style={{ position: 'absolute', left: 0, top: 0, zIndex: 20, pointerEvents: 'none' }}>

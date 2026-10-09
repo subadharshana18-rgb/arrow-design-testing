@@ -6,6 +6,7 @@ import { canExit, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { colors, REACTIONS, type Seat, type WinReason } from '../theme';
 import { Board } from './Board';
+import { BoardZoom } from './BoardZoom';
 import { Button } from './ui';
 
 type Props = {
@@ -338,18 +339,20 @@ export function SharedDuel({
           setBox((current) => (current.w === next.w && current.h === next.h ? current : next));
         }}
       >
-        <Board
-          level={level}
-          arrows={arrows}
-          cellSize={cellSize}
-          disabled={disabled}
-          activeOwner={activeTurn}
-          colorFor={(arrow) => (isRocket(arrow, rocketSet) ? colors.rocket : arrow.owner === 2 ? colors.red : colors.ink)}
-          onClear={clearArrow}
-          onMiss={miss}
-          releaseId={releaseId}
-          onReleased={arrowReleased}
-        />
+        <BoardZoom>
+          <Board
+            level={level}
+            arrows={arrows}
+            cellSize={cellSize}
+            disabled={disabled}
+            activeOwner={activeTurn}
+            colorFor={(arrow) => (isRocket(arrow, rocketSet) ? colors.rocket : arrow.owner === 2 ? colors.red : colors.ink)}
+            onClear={clearArrow}
+            onMiss={miss}
+            releaseId={releaseId}
+            onReleased={arrowReleased}
+          />
+        </BoardZoom>
       </View>
       {onReact ? (
         <View style={styles.reactions}>
@@ -572,7 +575,7 @@ const styles = StyleSheet.create({
     minHeight: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'visible',
+    overflow: 'hidden',
   },
   reactions: {
     flexDirection: 'row',

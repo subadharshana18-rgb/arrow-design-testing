@@ -16,6 +16,7 @@ import { colors, type Seat, type WinReason } from '../theme';
 import { ArrowMark } from './ArrowMark';
 import { LegalLinks } from './LegalDocument';
 import { Board } from './Board';
+import { BoardZoom } from './BoardZoom';
 import { SharedDuel } from './SharedDuel';
 import { io, type Socket } from 'socket.io-client';
 import { apiBase } from '../net/server';
@@ -1937,8 +1938,8 @@ function Game({
             </Pressable>
           </View>
         </View>
-        <View style={[desk.gameStage, { backgroundColor: palette.paper, borderColor: palette.soft }]} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
-          {board}
+        <View style={[desk.gameStage, { backgroundColor: palette.paper, borderColor: palette.soft, overflow: 'hidden' }]} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
+          <BoardZoom>{board}</BoardZoom>
         </View>
       </View>
     );
@@ -1959,10 +1960,10 @@ function Game({
         </Text>
       </View>
       <View
-        style={styles.stage}
+        style={[styles.stage, { overflow: 'hidden' }]}
         onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
       >
-        {board}
+        <BoardZoom>{board}</BoardZoom>
       </View>
       <View style={styles.foot}>
         <View style={[styles.meter, { flex: 1, backgroundColor: palette.soft }]}>

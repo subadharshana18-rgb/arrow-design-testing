@@ -13,12 +13,13 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { Prompt, ResponseType, useAuthRequest } from 'expo-auth-session';
+import * as WebBrowser from 'expo-web-browser';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowMark } from './ArrowMark';
 
 import { AUTH_MESSAGES } from '../auth/accounts';
-import { GOOGLE_WEB_CLIENT_ID, googleDiscovery, googleRedirectUri } from '../auth/google';
+import { GOOGLE_APP_RETURN, GOOGLE_WEB_CLIENT_ID, googleDiscovery, googleRedirectUri } from '../auth/google';
 import { useSession } from '../auth/session';
 import { apiBase } from '../net/server';
 import { colors } from '../theme';
@@ -279,6 +280,51 @@ export function ContinueWithGoogle({ disabled }: { disabled?: boolean }) {
     })();
   }, [response, request, redirectUri, continueWithGoogle, router]);
 
+  async function signInWithBrowser() {
+    if (!request?.url || !request.codeVerifier) return;
+    setError('');
+    const result = await WebBrowser.openAuthSessionAsync(request.url, GOOGLE_APP_RETURN);
+    if (result.type !== 'success' || !('url' in result) || !result.url) return;
+    let code = '';
+    let state = '';
+    try {
+      const returned = new URL(result.url);
+      code = returned.searchParams.get('code') ?? '';
+      state = returned.searchParams.get('state') ?? '';
+    } catch {
+      setError(AUTH_MESSAGES.google);
+      return;
+    }
+    if (!code || state !== request.state) {
+      setError(AUTH_MESSAGES.google);
+      return;
+    }
+    setPending(true);
+    try {
+      const exchange = await fetch(`${apiBase()}/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, codeVerifier: request.codeVerifier, redirectUri }),
+      });
+      const body = (await exchange.json()) as { sub?: string; email?: string; name?: string };
+      if (!exchange.ok || !body.sub || !body.email) {
+        setError(AUTH_MESSAGES.google);
+        setPending(false);
+        return;
+      }
+      const failure = await continueWithGoogle({ sub: body.sub, email: body.email, name: body.name ?? '' });
+      if (failure) {
+        setError(AUTH_MESSAGES[failure]);
+        setPending(false);
+        return;
+      }
+      router.replace('/');
+    } catch {
+      setError(AUTH_MESSAGES.google);
+      setPending(false);
+    }
+  }
+
   return (
     <View style={styles.guest}>
       <Button
@@ -291,7 +337,8 @@ export function ContinueWithGoogle({ disabled }: { disabled?: boolean }) {
             return;
           }
           setError('');
-          void promptAsync();
+          if (Platform.OS === 'web') void promptAsync();
+          else void signInWithBrowser();
         }}
       />
       {error ? <Text style={styles.guestError}>{error}</Text> : null}

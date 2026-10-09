@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as AuthSession from 'expo-auth-session';
 
 /** Web client ID from Google Cloud. Set this before exporting the website. */
@@ -14,9 +15,14 @@ function siteOrigin() {
 
 export const GOOGLE_SITE = siteOrigin();
 
+/** Where the installed app receives the sign-in result after the website callback. */
+export const GOOGLE_APP_RETURN = 'arrowrush://login';
+
 /** Exact redirect URI to register on the Google web client. */
 export function googleRedirectUri() {
-  if (typeof window !== 'undefined' && window.location.hostname === new URL(GOOGLE_SITE).hostname) {
+  if (Platform.OS !== 'web') return `${GOOGLE_SITE}/api/google/callback`;
+  const host = typeof window !== 'undefined' ? window.location?.hostname : undefined;
+  if (host && host === new URL(GOOGLE_SITE).hostname) {
     return `${GOOGLE_SITE}/api/google/callback`;
   }
   return AuthSession.makeRedirectUri({ path: 'login' });

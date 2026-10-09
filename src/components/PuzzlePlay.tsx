@@ -5,6 +5,7 @@ import { freeArrows, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { colors } from '../theme';
 import { Board } from './Board';
+import { BoardZoom } from './BoardZoom';
 import { Button, ProgressBar } from './ui';
 
 type Props = {
@@ -119,15 +120,17 @@ export function PuzzlePlay({
         {cleared}/{total} cleared · {moves} {moves === 1 ? 'move' : 'moves'}
       </Text>
       <View style={styles.boardWrap}>
-        <Board
-          level={level}
-          arrows={arrows}
-          cellSize={cellSize}
-          hintId={hintId}
-          disabled={disabled || won}
-          onClear={clearArrow}
-          onBusyChange={setBusy}
-        />
+        <BoardZoom fill={false}>
+          <Board
+            level={level}
+            arrows={arrows}
+            cellSize={cellSize}
+            hintId={hintId}
+            disabled={disabled || won}
+            onClear={clearArrow}
+            onBusyChange={setBusy}
+          />
+        </BoardZoom>
       </View>
       <View style={styles.actions}>
         {allowHint ? (
