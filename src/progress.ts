@@ -90,11 +90,9 @@ function userKey(userId: string) {
   return `${USER_PREFIX}${userId}`;
 }
 
-function readStorage(key: string): Partial<Progress> | null {
-  if (typeof localStorage === 'undefined') return null;
+function parseStored(raw: string | null): Partial<Progress> | null {
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<Progress>;
     return parsed && typeof parsed === 'object' ? parsed : null;
   } catch {
@@ -102,22 +100,77 @@ function readStorage(key: string): Partial<Progress> | null {
   }
 }
 
-function writeStorage(key: string, value: string) {
-  if (typeof localStorage === 'undefined') return;
+function progressFileName(key: string) {
+  return `progress-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`;
+}
+
+function deviceFile(key: string) {
+  const { File, Paths } = require('expo-file-system') as typeof import('expo-file-system');
+  return new File(Paths.document, progressFileName(key));
+}
+
+function readDevice(key: string): string | null {
   try {
-    localStorage.setItem(key, value);
+    const file = deviceFile(key);
+    if (!file.exists) return null;
+    return file.textSync();
   } catch {
-    /* ignore private mode */
+    return null;
   }
 }
 
-function removeStorage(key: string) {
-  if (typeof localStorage === 'undefined') return;
+function writeDevice(key: string, value: string) {
   try {
-    localStorage.removeItem(key);
+    const file = deviceFile(key);
+    if (!file.exists) file.create();
+    file.write(value);
   } catch {
-    /* ignore private mode */
+    /* The in-memory save still applies for this session. */
   }
+}
+
+function removeDevice(key: string) {
+  try {
+    const file = deviceFile(key);
+    if (file.exists) file.delete();
+  } catch {
+    /* ignore a missing file */
+  }
+}
+
+function readStorage(key: string): Partial<Progress> | null {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      return parseStored(localStorage.getItem(key));
+    } catch {
+      return null;
+    }
+  }
+  return parseStored(readDevice(key));
+}
+
+function writeStorage(key: string, value: string) {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* ignore private mode */
+    }
+    return;
+  }
+  writeDevice(key, value);
+}
+
+function removeStorage(key: string) {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      /* ignore private mode */
+    }
+    return;
+  }
+  removeDevice(key);
 }
 
 /** Moves the old shared save onto the last account that used it, so a new signup cannot inherit it. */
