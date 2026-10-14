@@ -35,6 +35,19 @@ function superEmail() {
   return String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
 }
 
+function bootstrapAdminEmail() {
+  return String(process.env.ADMIN_BOOTSTRAP_EMAIL || '').trim().toLowerCase();
+}
+
+/** Super + bootstrap admin emails may sign in with Google (no password). */
+function adminEmails() {
+  return [superEmail(), bootstrapAdminEmail()].filter(Boolean);
+}
+
+function emailShouldBeAdmin(email) {
+  return adminEmails().includes(String(email || '').trim().toLowerCase());
+}
+
 function isSuper(user) {
   const email = superEmail();
   return Boolean(email && user?.email && String(user.email).toLowerCase() === email && Number(user.is_admin) === 1);
@@ -183,8 +196,9 @@ function ensureAccount(db, email, password, makeAdmin) {
 function bootstrapAdmins(db, save) {
   ensureAccount(db, process.env.ADMIN_BOOTSTRAP_EMAIL, process.env.ADMIN_BOOTSTRAP_PASSWORD, false);
   ensureAccount(db, process.env.SUPER_ADMIN_EMAIL, process.env.SUPER_ADMIN_BOOTSTRAP_PASSWORD, true);
-  const email = superEmail();
-  if (email) db.run('UPDATE users SET is_admin = 1 WHERE lower(email) = ?', [email]);
+  for (const email of adminEmails()) {
+    db.run('UPDATE users SET is_admin = 1 WHERE lower(email) = ?', [email]);
+  }
   save();
 }
 
@@ -298,31 +312,69 @@ function registerAdmin(app, { getDb, save, io, rooms, live }) {
       res.status(403).json({ error: 'blocked', reason: existing.block_reason || '' });
       return;
     }
+    const byEmail = email ? first(database, 'SELECT * FROM users WHERE lower(email) = ? AND is_guest = 0', [email]) : null;
+    if (byEmail && Number(byEmail.is_blocked) === 1 && !isSuper(byEmail)) {
+      res.status(403).json({ error: 'blocked', reason: byEmail.block_reason || '' });
+      return;
+    }
+    let saved = null;
     try {
-      if (!existing) {
+      // Google sign-in for a bootstrap admin email: attach to that admin row (password optional).
+      const linkAdmin = provider === 'google' && email && byEmail && (emailShouldBeAdmin(email) || Number(byEmail.is_admin) === 1);
+      if (linkAdmin) {
+        database.run('UPDATE users SET last_seen = ?, auth_provider = ? WHERE id = ?', [nowIso(), 'google', byEmail.id]);
+        if (emailShouldBeAdmin(email) && Number(byEmail.is_admin) !== 1) {
+          database.run('UPDATE users SET is_admin = 1 WHERE id = ?', [byEmail.id]);
+        }
+        saved = first(database, 'SELECT * FROM users WHERE id = ?', [byEmail.id]);
+      } else if (!existing) {
         if (guest) {
           database.run(
             'INSERT INTO users (id, name, name_change, is_guest, auth_provider, last_seen) VALUES (?, ?, ?, 1, ?, ?)',
             [id, name.slice(0, 40), nameChange, provider, nowIso()],
           );
         } else if (email && req.body?.salt && req.body?.hash) {
+          const asAdmin = emailShouldBeAdmin(email) ? 1 : 0;
           database.run(
-            'INSERT INTO users (id, name, name_change, email, password_salt, password_hash, is_guest, auth_provider, last_seen) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)',
-            [id, name.slice(0, 40), nameChange, email, String(req.body.salt), String(req.body.hash), provider, nowIso()],
+            'INSERT INTO users (id, name, name_change, email, password_salt, password_hash, is_guest, is_admin, auth_provider, last_seen) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)',
+            [id, name.slice(0, 40), nameChange, email, String(req.body.salt), String(req.body.hash), asAdmin, provider, nowIso()],
           );
         }
+        saved = first(database, 'SELECT * FROM users WHERE id = ?', [id]);
       } else {
         database.run('UPDATE users SET last_seen = ?, auth_provider = ? WHERE id = ?', [nowIso(), provider, id]);
         if (nameChange && USERNAME.test(nameChange)) {
           database.run('UPDATE users SET name_change = ? WHERE id = ?', [nameChange, id]);
         }
+        if (email && !existing.email) {
+          database.run('UPDATE users SET email = ? WHERE id = ?', [email, id]);
+        }
+        if (email && emailShouldBeAdmin(email)) {
+          database.run('UPDATE users SET is_admin = 1 WHERE id = ?', [id]);
+        }
+        saved = first(database, 'SELECT * FROM users WHERE id = ?', [id]);
       }
-      const saved = first(database, 'SELECT * FROM users WHERE id = ?', [id]);
-      if (saved) recordLogin(database, id);
+      if (saved && email && emailShouldBeAdmin(email) && Number(saved.is_admin) !== 1) {
+        database.run('UPDATE users SET is_admin = 1 WHERE id = ?', [saved.id]);
+        saved = first(database, 'SELECT * FROM users WHERE id = ?', [saved.id]);
+      }
+      if (saved) recordLogin(database, saved.id);
       save();
     } catch (error) {
       console.error(error);
       res.status(400).json({ error: 'storage' });
+      return;
+    }
+    if (!saved) {
+      res.json({ ok: true, blocked: false });
+      return;
+    }
+    const view = publicUser(saved);
+    // Admin / super via Google (or sync): issue a session so the app can open the admin desk.
+    if (view.role === 'admin' || view.role === 'super') {
+      const token = issueSession(database, saved);
+      save();
+      res.json({ ok: true, blocked: false, token, role: view.role, user: { ...view, token } });
       return;
     }
     res.json({ ok: true, blocked: false });

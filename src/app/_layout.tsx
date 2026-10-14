@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
@@ -5,10 +6,15 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 WebBrowser.maybeCompleteAuthSession();
 
+import { initSfx } from '../audio/sfx';
 import { SessionProvider, useSession } from '../auth/session';
 import { colors } from '../theme';
 
 export default function RootLayout() {
+  useEffect(() => {
+    void initSfx();
+  }, []);
+
   return (
     <SafeAreaProvider>
       <SessionProvider>
@@ -42,7 +48,7 @@ function RootNavigator() {
       <Stack.Screen name="delete-account" />
       <Stack.Screen name="admin" />
       <Stack.Screen name="super-admin" />
-      <Stack.Screen name="api" />
+      <Stack.Screen name="api/google/callback" />
     </Stack>
   );
 }

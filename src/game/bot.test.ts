@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { chooseBotMove } from './bot';
+import { chooseBotAction, chooseBotMove, makeBotPlan } from './bot';
 import { freeArrows } from './engine';
 import { makeDuelLevel } from './generate';
 import type { Seat } from '../theme';
@@ -27,4 +27,27 @@ for (let ply = 0; ply < level.arrows.length + 2; ply += 1) {
 }
 
 assert.ok(removed.length > 0);
+
+const plan = makeBotPlan();
+assert.equal(typeof plan.favorHuman, 'boolean');
+
+removed = [];
+seat = 1;
+const action = chooseBotAction(level, removed, seat, { favorHuman: false });
+assert.ok(action);
+if (action?.type === 'launch') {
+  assert.ok(typeof action.id === 'string');
+  assert.ok(action.delayMs > 0);
+}
+
+let softOk = false;
+for (let i = 0; i < 20; i += 1) {
+  const soft = chooseBotAction(level, [], 1, { favorHuman: true });
+  if (soft?.type === 'launch') {
+    softOk = true;
+    break;
+  }
+}
+assert.ok(softOk);
+
 console.log('bot ok');

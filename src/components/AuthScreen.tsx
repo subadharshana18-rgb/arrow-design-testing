@@ -3,7 +3,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -23,6 +22,7 @@ import { GOOGLE_APP_RETURN, GOOGLE_WEB_CLIENT_ID, googleDiscovery, googleRedirec
 import { useSession } from '../auth/session';
 import { apiBase } from '../net/server';
 import { colors } from '../theme';
+import { SfxPressable as Pressable } from './SfxPressable';
 import { Button } from './ui';
 
 export type AuthField = {
@@ -194,6 +194,7 @@ function Field({ field, onSubmit }: { field: AuthField; onSubmit: () => void }) 
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={visible ? 'Hide password' : 'Show password'}
+            sfx="option"
             hitSlop={8}
             onPress={() => setVisible((current) => !current)}
             style={styles.reveal}
@@ -217,7 +218,7 @@ export function AuthSwitch({ prompt, action, onPress }: { prompt: string; action
   return (
     <View style={styles.switchRow}>
       <Text style={styles.switchPrompt}>{prompt}</Text>
-      <Pressable accessibilityRole="button" hitSlop={8} onPress={onPress}>
+      <Pressable accessibilityRole="button" sfx="option" hitSlop={8} onPress={onPress}>
         <Text style={styles.switchAction}>{action}</Text>
       </Pressable>
     </View>
@@ -267,6 +268,14 @@ export function ContinueWithGoogle({ disabled }: { disabled?: boolean }) {
           return;
         }
         const failure = await continueWithGoogle({ sub: body.sub, email: body.email, name: body.name ?? '' });
+        if (failure === 'super') {
+          router.replace('/super-admin');
+          return;
+        }
+        if (failure === 'admin') {
+          router.replace('/admin');
+          return;
+        }
         if (failure) {
           setError(AUTH_MESSAGES[failure]);
           setPending(false);
@@ -313,6 +322,14 @@ export function ContinueWithGoogle({ disabled }: { disabled?: boolean }) {
         return;
       }
       const failure = await continueWithGoogle({ sub: body.sub, email: body.email, name: body.name ?? '' });
+      if (failure === 'super') {
+        router.replace('/super-admin');
+        return;
+      }
+      if (failure === 'admin') {
+        router.replace('/admin');
+        return;
+      }
       if (failure) {
         setError(AUTH_MESSAGES[failure]);
         setPending(false);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
+import { playableCellSize } from '../game/boardLayout';
 import { freeArrows, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { colors } from '../theme';
@@ -70,13 +71,12 @@ export function PuzzlePlay({
     }
   }, [cleared, total, won]);
 
-  const cellSize = useMemo(() => {
-    const maxW = maxBoardWidth ?? Math.min(width - 40, 520);
-    const maxH = maxBoardHeight ?? Math.min(Math.max(240, height * 0.62), 640);
-    const fit = Math.floor(Math.min(maxW / level.cols, maxH / level.rows));
-    const floor = level.rows > 9 ? 6 : 18;
-    return Math.max(floor, Math.min(fit, 64));
-  }, [maxBoardWidth, maxBoardHeight, width, height, level.cols, level.rows]);
+  const stageW = maxBoardWidth ?? Math.min(width - 40, 520);
+  const stageH = maxBoardHeight ?? Math.min(Math.max(280, height * 0.58), 640);
+  const cellSize = useMemo(
+    () => playableCellSize(stageW, stageH, level.cols, level.rows, 64),
+    [stageW, stageH, level.cols, level.rows],
+  );
 
   function clearArrow(id: string) {
     const current = arrowsRef.current;
@@ -119,8 +119,8 @@ export function PuzzlePlay({
       <Text style={styles.meta}>
         {cleared}/{total} cleared · {moves} {moves === 1 ? 'move' : 'moves'}
       </Text>
-      <View style={styles.boardWrap}>
-        <BoardZoom fill={false}>
+      <View style={[styles.boardWrap, { width: stageW, height: stageH }]}>
+        <BoardZoom cellSize={cellSize}>
           <Board
             level={level}
             arrows={arrows}
@@ -166,7 +166,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   boardWrap: {
-    alignItems: 'center',
+    alignSelf: 'center',
+    overflow: 'hidden',
   },
   actions: {
     flexDirection: 'row',

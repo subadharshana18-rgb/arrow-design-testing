@@ -382,3 +382,8 @@ function snapshot() {
 export function useProgress() {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
+
+/** Sync read for non-React helpers (audio, etc.). */
+export function readProgress() {
+  return state;
+}

@@ -1,6 +1,7 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '../theme';
+import { SfxPressable } from './SfxPressable';
 
 type ButtonProps = {
   label: string;
@@ -15,9 +16,10 @@ export function Button({ label, onPress, tone = 'primary', disabled }: ButtonPro
   const textColor = tone === 'ghost' ? colors.text : tone === 'blue' ? colors.ink : colors.accentInk;
 
   return (
-    <Pressable
+    <SfxPressable
       accessibilityRole="button"
       disabled={disabled}
+      sfx="click"
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
@@ -26,16 +28,16 @@ export function Button({ label, onPress, tone = 'primary', disabled }: ButtonPro
       ]}
     >
       <Text style={[styles.buttonText, { color: textColor }]}>{label}</Text>
-    </Pressable>
+    </SfxPressable>
   );
 }
 
 export function TopBar({ title, onBack }: { title: string; onBack: () => void }) {
   return (
     <View style={styles.top}>
-      <Pressable accessibilityRole="button" onPress={onBack} style={styles.back} hitSlop={8}>
+      <SfxPressable accessibilityRole="button" sfx="click" onPress={onBack} style={styles.back} hitSlop={8}>
         <Text style={styles.backText}>Back</Text>
-      </Pressable>
+      </SfxPressable>
       <Text style={styles.topTitle} numberOfLines={1}>
         {title}
       </Text>
@@ -63,13 +65,14 @@ export function Chip({
   onPress: () => void;
 }) {
   return (
-    <Pressable
+    <SfxPressable
       accessibilityRole="button"
+      sfx="option"
       onPress={onPress}
       style={[styles.chip, active ? styles.chipOn : null]}
     >
       <Text style={[styles.chipText, active ? styles.chipTextOn : null]}>{label}</Text>
-    </Pressable>
+    </SfxPressable>
   );
 }
 

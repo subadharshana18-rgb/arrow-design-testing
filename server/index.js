@@ -334,9 +334,18 @@ function sanitizeEmoji(emoji, fallback) {
   return EMOJIS.includes(emoji) ? emoji : fallback;
 }
 
+const REMATCH_WAIT_MS = 10000;
+
+function clearRematch(room) {
+  if (room.rematchTimer) clearTimeout(room.rematchTimer);
+  room.rematchTimer = null;
+  room.rematch = null;
+}
+
 function freshBoard(room) {
   if (room.timer) clearTimeout(room.timer);
   room.timer = null;
+  clearRematch(room);
   room.started = false;
   room.winnerId = null;
   room.winReason = null;
@@ -347,6 +356,17 @@ function freshBoard(room) {
   room.rocketIds = [];
   room.turnDeadline = null;
   room.reaction = null;
+}
+
+function startRematch(room) {
+  room.seed = Math.floor(Math.random() * 1_000_000_000);
+  freshBoard(room);
+  beginDuel(room);
+  broadcast(room);
+}
+
+function matchFinished(room) {
+  return Boolean(room && (room.winnerId != null || room.winReason === 'draw'));
 }
 
 function publicRoom(room) {
@@ -367,11 +387,15 @@ function publicRoom(room) {
     rocketIds: room.rocketIds,
     chat: room.chat,
     reaction: room.reaction,
+    rematch: room.rematch
+      ? { fromId: room.rematch.fromId, expiresAt: room.rematch.expiresAt }
+      : null,
     players: room.players.map((player) => ({
       id: player.id,
       name: player.name,
       emoji: player.emoji,
       seat: player.seat,
+      // Keep for the human client that drives bot turns; UI must not label it.
       bot: Boolean(player.bot),
     })),
   };
@@ -437,6 +461,7 @@ function armClock(room) {
   room.timer = setTimeout(() => {
     const live = rooms.get(room.code);
     if (!live || live !== room || !live.started || live.winnerId) return;
+    // Clock expire: heart loss + pass turn so the opponent can move.
     punish(live, live.turn, true);
   }, room.moveSeconds * 1000);
 }
@@ -445,11 +470,15 @@ function punish(room, seat, passTurn) {
   if (!room.started || room.winnerId) return;
   room.hearts[seat] = Math.max(0, (room.hearts[seat] ?? 0) - 1);
   if (room.hearts[seat] <= 0) {
+    // All 3 hearts gone → this seat fails; opponent wins.
     finish(room, otherSeat(seat), 'hearts');
     return;
   }
-  if (passTurn) room.turn = otherSeat(seat);
-  armClock(room);
+  if (passTurn) {
+    room.turn = otherSeat(seat);
+    armClock(room);
+  }
+  // Wrong tap: keep the same turnDeadline / timer (one 30s clock per move).
   broadcast(room);
 }
 
@@ -473,14 +502,17 @@ function blankRoom(code, host, extra) {
     chatSeq: 1,
     reaction: null,
     timer: null,
+    rematch: null,
+    rematchTimer: null,
     players: [host],
   };
   return room;
 }
 
 const matchQueue = new Map();
-const BOT_NAMES = ['Aria', 'Noah', 'Mina', 'Leo', 'Priya', 'Owen', 'Sasha', 'Kai'];
-const BOT_WAIT_MS = 5000;
+const BOT_NAMES = ['Aria', 'Noah', 'Mina', 'Leo', 'Priya', 'Owen', 'Sasha', 'Kai', 'Jules', 'Remy', 'Nina', 'Theo'];
+const BOT_EMOJIS = ['🚀', '🐯', '👑', '🐸', '🦊', '🐼', '🦄', '🐺'];
+const BOT_WAIT_MS = 10000;
 
 function leaveMatchQueue(socketId) {
   const waiting = matchQueue.get(socketId);
@@ -532,7 +564,7 @@ function pairQueued(socket, name, emoji) {
     openDuel(socket, name, emoji, {
       id: `bot:${socket.id}`,
       name: BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)],
-      emoji: '🦊',
+      emoji: BOT_EMOJIS[Math.floor(Math.random() * BOT_EMOJIS.length)],
       seat: 2,
       bot: true,
     });
@@ -739,11 +771,12 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('miss', ({ asBot } = {}) => {
+  socket.on('miss', ({ asBot, passTurn } = {}) => {
     const room = roomOf(socket.id);
     const seat = room ? actingSeat(room, socket.id, asBot) : null;
     if (!room || !seat) return;
-    punish(room, seat, false);
+    // Wrong tap: keep turn. Clock expire (passTurn): hand turn to opponent.
+    punish(room, seat, Boolean(passTurn));
   });
 
   socket.on('stuck', ({ asBot } = {}) => {
@@ -761,17 +794,62 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('rematch', ({ coins }) => {
+  function askRematch(socket, coins) {
     const room = roomOf(socket.id);
-    if (!room || room.hostId !== socket.id) return;
+    if (!room || !matchFinished(room)) return;
+    if (!room.players.some((player) => player.id === socket.id)) return;
     if (!hasEntryCoins(coins)) {
       socket.emit('error_msg', 'You need 50 coins to play online.');
       return;
     }
-    room.seed = Math.floor(Math.random() * 1_000_000_000);
-    freshBoard(room);
-    beginDuel(room);
+    // Bot match: start immediately (no second human to ask).
+    if (room.players.some((player) => player.bot)) {
+      startRematch(room);
+      return;
+    }
+    if (room.rematch) {
+      // Opponent already asked — treat this as accept.
+      if (room.rematch.fromId !== socket.id) startRematch(room);
+      return;
+    }
+    const fromId = socket.id;
+    clearRematch(room);
+    room.rematch = { fromId, expiresAt: Date.now() + REMATCH_WAIT_MS };
+    room.rematchTimer = setTimeout(() => {
+      const live = rooms.get(room.code);
+      if (!live || live !== room || !live.rematch || live.rematch.fromId !== fromId) return;
+      clearRematch(live);
+      broadcast(live);
+      io.to(live.code).emit('rematch_failed', { reason: 'expired' });
+    }, REMATCH_WAIT_MS);
     broadcast(room);
+  }
+
+  socket.on('rematch-ask', ({ coins } = {}) => askRematch(socket, coins));
+  socket.on('rematch', ({ coins } = {}) => askRematch(socket, coins));
+
+  socket.on('rematch-accept', ({ coins } = {}) => {
+    const room = roomOf(socket.id);
+    if (!room?.rematch || room.rematch.fromId === socket.id) return;
+    if (!hasEntryCoins(coins)) {
+      socket.emit('error_msg', 'You need 50 coins to play online.');
+      return;
+    }
+    if (Date.now() > room.rematch.expiresAt) {
+      clearRematch(room);
+      broadcast(room);
+      io.to(room.code).emit('rematch_failed', { reason: 'expired' });
+      return;
+    }
+    startRematch(room);
+  });
+
+  socket.on('rematch-decline', () => {
+    const room = roomOf(socket.id);
+    if (!room?.rematch || room.rematch.fromId === socket.id) return;
+    clearRematch(room);
+    broadcast(room);
+    io.to(room.code).emit('rematch_failed', { reason: 'declined' });
   });
 
   socket.on('disconnect', () => {

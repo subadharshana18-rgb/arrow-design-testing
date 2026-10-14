@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, PanResponder, Platform, View, type GestureResponderEvent } from 'react-native';
 
-const MIN_SCALE = 1;
-const MAX_SCALE = 3;
+import { TARGET_SCREEN_CELL } from '../game/boardLayout';
 
 type Size = { w: number; h: number };
 
@@ -11,6 +10,11 @@ function pinchDistance(event: GestureResponderEvent) {
   if (touches.length < 2) return 0;
   const [a, b] = touches;
   return Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY);
+}
+
+function fitScaleOf(view: Size, content: Size) {
+  if (view.w <= 0 || view.h <= 0 || content.w <= 0 || content.h <= 0) return 1;
+  return Math.min(1, view.w / content.w, view.h / content.h);
 }
 
 function clampPan(x: number, y: number, scale: number, view: Size, content: Size) {
@@ -22,8 +26,26 @@ function clampPan(x: number, y: number, scale: number, view: Size, content: Size
   };
 }
 
-/** Pinch to zoom the board, then drag to look around. A normal tap still selects an arrow. */
-export function BoardZoom({ children, fill = true }: { children: ReactNode; fill?: boolean }) {
+/**
+ * Pinch to zoom / drag to pan, like commercial arrow puzzles.
+ * Board cells stay playable-sized; this opens zoomed in enough to tap, with pinch-out to see the whole shape.
+ */
+export function BoardZoom({
+  children,
+  fill = true,
+  cellSize = 32,
+  openPlayable = false,
+  fitScreen = false,
+}: {
+  children: ReactNode;
+  fill?: boolean;
+  /** Used to pick an opening zoom so cells land near a finger-friendly size. */
+  cellSize?: number;
+  /** Start zoomed for tap-friendly cells. Pinch still zooms out to the full board. */
+  openPlayable?: boolean;
+  /** Fit the whole board in the view (multiplayer). Pinch still zooms in. */
+  fitScreen?: boolean;
+}) {
   const scale = useRef(new Animated.Value(1)).current;
   const translateX = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(0)).current;
@@ -32,11 +54,56 @@ export function BoardZoom({ children, fill = true }: { children: ReactNode; fill
   const startRef = useRef({ scale: 1, x: 0, y: 0, dist: 0 });
   const viewRef = useRef<Size>({ w: 0, h: 0 });
   const contentRef = useRef<Size>({ w: 0, h: 0 });
+  const minScaleRef = useRef(1);
+  const maxScaleRef = useRef(4);
   const [content, setContent] = useState<Size>({ w: 0, h: 0 });
+  const cellSizeRef = useRef(cellSize);
+  const openPlayableRef = useRef(openPlayable);
+  const fitScreenRef = useRef(fitScreen);
+  cellSizeRef.current = cellSize;
+  openPlayableRef.current = openPlayable;
+  fitScreenRef.current = fitScreen;
+
+  function limits(view: Size, board: Size, cell: number) {
+    const fit = fitScaleOf(view, board);
+    const minScale = Math.max(0.2, fit * 0.92);
+    const playable = TARGET_SCREEN_CELL / Math.max(1, cell);
+    const maxScale = Math.max(2.8, playable * 1.35, fit * 4);
+    return { fit, minScale, maxScale, playable };
+  }
+
+  function openingScale(view: Size, board: Size, cell: number) {
+    const { fit, minScale, maxScale, playable } = limits(view, board, cell);
+    if (fitScreenRef.current) {
+      // Multiplayer: always show the full board; pinch-in only if the player wants detail.
+      return Math.min(maxScale, Math.max(minScale, fit));
+    }
+    if (openPlayableRef.current) {
+      return Math.min(maxScale, Math.max(minScale, playable, fit * 1.15));
+    }
+    // Solo: start with the whole board visible (level 6+ gets too zoomed if we force playable cells).
+    // Only nudge in a little when fitted cells are tiny; pinch still zooms further.
+    const fittedCell = cell * fit;
+    if (fittedCell >= 26) {
+      return Math.min(maxScale, Math.max(minScale, fit));
+    }
+    const gentle = Math.min(playable, fit * 1.12, 1.08);
+    return Math.min(maxScale, Math.max(minScale, Math.max(fit, gentle)));
+  }
+
+  function syncLimits() {
+    const { minScale, maxScale } = limits(viewRef.current, contentRef.current, cellSizeRef.current);
+    minScaleRef.current = minScale;
+    maxScaleRef.current = maxScale;
+  }
 
   function apply(nextScale: number, x: number, y: number) {
-    const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, nextScale));
-    const pan = next <= MIN_SCALE ? { x: 0, y: 0 } : clampPan(x, y, next, viewRef.current, contentRef.current);
+    syncLimits();
+    const next = Math.min(maxScaleRef.current, Math.max(minScaleRef.current, nextScale));
+    const pan =
+      next <= minScaleRef.current + 0.02
+        ? { x: 0, y: 0 }
+        : clampPan(x, y, next, viewRef.current, contentRef.current);
     scaleRef.current = next;
     panRef.current = pan;
     scale.setValue(next);
@@ -44,9 +111,17 @@ export function BoardZoom({ children, fill = true }: { children: ReactNode; fill
     translateY.setValue(pan.y);
   }
 
+  function resetToOpening() {
+    const view = viewRef.current;
+    const board = contentRef.current;
+    if (view.w <= 0 || board.w <= 0) return;
+    syncLimits();
+    apply(openingScale(view, board, cellSizeRef.current), 0, 0);
+  }
+
   useEffect(() => {
-    apply(1, 0, 0);
-  }, [content.w, content.h]);
+    resetToOpening();
+  }, [content.w, content.h, cellSize, openPlayable, fitScreen]);
 
   const responder = useRef(
     PanResponder.create({
@@ -54,10 +129,10 @@ export function BoardZoom({ children, fill = true }: { children: ReactNode; fill
       onStartShouldSetPanResponderCapture: () => false,
       onMoveShouldSetPanResponder: (event, gesture) => {
         if (event.nativeEvent.touches.length >= 2) return true;
-        if (scaleRef.current <= 1.02) return false;
-        return Math.abs(gesture.dx) > 16 || Math.abs(gesture.dy) > 16;
+        if (scaleRef.current <= minScaleRef.current + 0.04) return false;
+        return Math.abs(gesture.dx) > 18 || Math.abs(gesture.dy) > 18;
       },
-      onMoveShouldSetPanResponderCapture: () => false,
+      onMoveShouldSetPanResponderCapture: (event) => event.nativeEvent.touches.length >= 2,
       onPanResponderTerminationRequest: () => true,
       onShouldBlockNativeResponder: () => false,
       onPanResponderGrant: (event) => {
@@ -76,14 +151,14 @@ export function BoardZoom({ children, fill = true }: { children: ReactNode; fill
           }
           return;
         }
-        if (scaleRef.current <= 1) return;
+        if (scaleRef.current <= minScaleRef.current + 0.02) return;
         apply(scaleRef.current, startRef.current.x + gesture.dx, startRef.current.y + gesture.dy);
       },
       onPanResponderRelease: () => {
-        if (scaleRef.current < 1.05) apply(1, 0, 0);
+        if (scaleRef.current < minScaleRef.current + 0.03) apply(minScaleRef.current, 0, 0);
       },
       onPanResponderTerminate: () => {
-        if (scaleRef.current < 1.05) apply(1, 0, 0);
+        if (scaleRef.current < minScaleRef.current + 0.03) apply(minScaleRef.current, 0, 0);
       },
     }),
   ).current;
@@ -92,7 +167,12 @@ export function BoardZoom({ children, fill = true }: { children: ReactNode; fill
     const next = { w: Math.round(width), h: Math.round(height) };
     if (next.w <= 0 || next.h <= 0) return;
     if (kind === 'view') {
+      const changed = viewRef.current.w !== next.w || viewRef.current.h !== next.h;
       viewRef.current = next;
+      if (changed && contentRef.current.w > 0) {
+        syncLimits();
+        apply(scaleRef.current, panRef.current.x, panRef.current.y);
+      }
       return;
     }
     contentRef.current = next;
@@ -108,7 +188,18 @@ export function BoardZoom({ children, fill = true }: { children: ReactNode; fill
 
   return (
     <View
-      style={fill ? { flex: 1, alignSelf: 'stretch', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' } : { width: content.w || undefined, height: content.h || undefined, overflow: 'hidden', alignSelf: 'center' }}
+      style={
+        fill
+          ? { flex: 1, alignSelf: 'stretch', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }
+          : {
+              width: '100%',
+              height: Math.max(280, content.h || 280),
+              overflow: 'hidden',
+              alignSelf: 'stretch',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }
+      }
       collapsable={false}
       onLayout={(event) => remember('view', event.nativeEvent.layout.width, event.nativeEvent.layout.height)}
       {...responder.panHandlers}

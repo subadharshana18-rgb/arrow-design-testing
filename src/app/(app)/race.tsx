@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { playSfx } from '../../audio/sfx';
+import { LeaveConfirm } from '../../components/LeaveConfirm';
 import { SharedDuel } from '../../components/SharedDuel';
 import { TopBar } from '../../components/ui';
 import { makeDuelLevel } from '../../game/generate';
@@ -20,9 +22,14 @@ export default function RaceScreen() {
   const [reason, setReason] = useState<WinReason | null>(null);
   const [startedAt, setStartedAt] = useState(() => Date.now());
   const [finishSeconds, setFinishSeconds] = useState<number | null>(null);
+  const [leaveAsk, setLeaveAsk] = useState(false);
 
   const seed = useMemo(() => Math.floor(Math.random() * 1_000_000_000), [round]);
   const packed = useMemo(() => withRockets(makeDuelLevel(seed), 1), [seed]);
+
+  useEffect(() => {
+    playSfx('start');
+  }, [seed]);
 
   function newRound() {
     setWinner(null);
@@ -38,6 +45,14 @@ export default function RaceScreen() {
     setFinishSeconds((current) => current ?? Math.max(1, Math.round((Date.now() - startedAt) / 1000)));
   }
 
+  function requestBack() {
+    if (winner != null) {
+      router.back();
+      return;
+    }
+    setLeaveAsk(true);
+  }
+
   const winnerLine =
     winner == null
       ? ''
@@ -48,7 +63,7 @@ export default function RaceScreen() {
   return (
     <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
       <View style={[styles.column, { maxWidth: width >= 900 ? 1080 : 460 }]}>
-        <TopBar title="Same phone" onBack={() => router.back()} />
+        <TopBar title="Same phone" onBack={requestBack} />
 
         {winner ? (
           <View style={styles.banner}>
@@ -63,6 +78,7 @@ export default function RaceScreen() {
           goal={1}
           names={NAMES}
           emoji={EMOJI}
+          finished={winner !== null}
           disabled={winner !== null}
           onWin={win}
           onNewPuzzle={newRound}
@@ -74,6 +90,7 @@ export default function RaceScreen() {
           }}
         />
       </View>
+      <LeaveConfirm visible={leaveAsk} onLeave={() => router.back()} onCancel={() => setLeaveAsk(false)} />
     </SafeAreaView>
   );
 }
@@ -82,6 +99,7 @@ const styles = StyleSheet.create({
   page: {
     flex: 1,
     backgroundColor: colors.bg,
+    position: 'relative',
   },
   column: {
     flex: 1,

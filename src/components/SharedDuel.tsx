@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
+import { playableCellSize } from '../game/boardLayout';
 import { canExit, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { colors, REACTIONS, type Seat, type WinReason } from '../theme';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
+import { SfxPressable as Pressable } from './SfxPressable';
 import { Button } from './ui';
 
 type Props = {
@@ -17,6 +19,8 @@ type Props = {
   emoji?: Record<Seat, string>;
   moveSeconds?: number;
   disabled?: boolean;
+  /** Match has a winner — not the same as waiting for opponent's turn. */
+  finished?: boolean;
   you?: Seat;
   sync?: {
     turn: Seat;
@@ -28,6 +32,8 @@ type Props = {
   reaction?: { seat: Seat; emoji: string; nonce: number } | null;
   onLaunch?: (id: string, info: { rocket: boolean; ownedLeft: number }) => void;
   onMiss?: () => void;
+  /** Fired when the move clock hits zero (heart loss; turn stays until a launch). */
+  onTurnTimeout?: () => void;
   onStuck?: () => void;
   onReact?: (emoji: string) => void;
   onWin: (player: Seat, reason: WinReason) => void;
@@ -54,11 +60,13 @@ export function SharedDuel({
   emoji = { 1: '🚀', 2: '🐯' },
   moveSeconds = 0,
   disabled,
+  finished = false,
   you,
   sync,
   reaction,
   onLaunch,
   onMiss,
+  onTurnTimeout,
   onStuck,
   onReact,
   onWin,
@@ -75,6 +83,7 @@ export function SharedDuel({
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [clock, setClock] = useState(0);
   const [deadline, setDeadline] = useState<number | null>(null);
+  const [fallbackDeadline, setFallbackDeadline] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [flash, setFlash] = useState<string | null>(null);
   const [shownReaction, setShownReaction] = useState<Props['reaction']>(null);
@@ -86,15 +95,19 @@ export function SharedDuel({
   const wonRef = useRef(false);
   const seenRockets = useRef(0);
   const launchedRef = useRef(false);
+  const pendingLaunchRef = useRef<string | null>(null);
+  const [inputLocked, setInputLocked] = useState(false);
   const seenTurn = useRef<Seat>(1);
   const onWinRef = useRef(onWin);
   const onLaunchRef = useRef(onLaunch);
   const onMissRef = useRef(onMiss);
+  const onTurnTimeoutRef = useRef(onTurnTimeout);
   const onStuckRef = useRef(onStuck);
   arrowsRef.current = arrows;
   onWinRef.current = onWin;
   onLaunchRef.current = onLaunch;
   onMissRef.current = onMiss;
+  onTurnTimeoutRef.current = onTurnTimeout;
   onStuckRef.current = onStuck;
 
   const activeTurn = sync?.turn ?? turn;
@@ -106,6 +119,8 @@ export function SharedDuel({
   if (seenTurn.current !== activeTurn) {
     seenTurn.current = activeTurn;
     launchedRef.current = false;
+    pendingLaunchRef.current = null;
+    if (inputLocked) setInputLocked(false);
   }
 
   const removedKey = sync?.removed.join(',') ?? '';
@@ -114,17 +129,41 @@ export function SharedDuel({
   const shownLeave = useRef(new Set<string>());
   removedRef.current = sync?.removed ?? [];
 
+  // Unlock if a launch never lands in room.removed (failed / ignored apply).
+  useEffect(() => {
+    if (!online || finished || !inputLocked) return;
+    const pending = pendingLaunchRef.current;
+    if (!pending) return;
+    if (removedRef.current.includes(pending)) {
+      pendingLaunchRef.current = null;
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (pendingLaunchRef.current !== pending) return;
+      if (removedRef.current.includes(pending)) {
+        pendingLaunchRef.current = null;
+        return;
+      }
+      launchedRef.current = false;
+      pendingLaunchRef.current = null;
+      setInputLocked(false);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [online, finished, inputLocked, removedKey, activeTurn]);
+
   useEffect(() => {
     if (!online) return;
     const removed = removedRef.current;
-    const waiting = removed.filter(
-      (id) => !shownLeave.current.has(id) && arrowsRef.current.some((arrow) => arrow.id === id),
-    );
-    const hide = new Set(removed.filter((id) => !waiting.includes(id)));
-    const next = level.arrows.filter((arrow) => !hide.has(arrow.id));
+    // Opponent clears still on the board (not yet slid out). Local clears are already in shownLeave.
+    const waiting = removed.filter((id) => !shownLeave.current.has(id));
+    // Keep waiting arrows visible so Board can run the same depart animation as solo.
+    const next = level.arrows.filter((arrow) => !removed.includes(arrow.id) || waiting.includes(arrow.id));
     arrowsRef.current = next;
     setArrows(next);
-    setReleaseId((current) => current ?? waiting[0] ?? null);
+    setReleaseId((current) => {
+      if (current && waiting.includes(current)) return current;
+      return waiting[0] ?? null;
+    });
     const released = removed.filter((id) => rocketSet.has(id)).length;
     if (released > seenRockets.current) {
       setFlash('Rocket blast');
@@ -137,21 +176,22 @@ export function SharedDuel({
 
   const cellSize = useMemo(() => {
     const availW = box.w > 0 ? box.w : Math.max(280, width - 16);
-    const availH = box.h > 0 ? box.h : Math.max(160, height - 210);
-    return Math.max(6, Math.floor(Math.min(availW / level.cols, availH / level.rows)));
+    const availH = box.h > 0 ? box.h : Math.max(200, height - 240);
+    return playableCellSize(availW, availH, level.cols, level.rows, 56);
   }, [box.w, box.h, width, height, level.cols, level.rows]);
 
   useEffect(() => {
-    if (disabled || wonRef.current || launchedRef.current) return;
+    // Avoid deadlock: on your turn, if none of your arrows can leave, you lose.
+    if (disabled || finished || wonRef.current || launchedRef.current) return;
     const gone = new Set(removedRef.current);
     const board = arrows.filter((arrow) => !gone.has(arrow.id));
-    const legal = board.filter((arrow) => isRocket(arrow, rocketSet) || arrow.owner === activeTurn);
-    if (legal.length === 0) return;
-    if (legal.some((arrow) => canPlay(arrow, board, level.rows, level.cols))) return;
+    const mine = board.filter((arrow) => isRocket(arrow, rocketSet) || arrow.owner === activeTurn);
+    if (mine.length === 0) return;
+    if (mine.some((arrow) => canPlay(arrow, board, level.rows, level.cols))) return;
     wonRef.current = true;
     if (online) onStuckRef.current?.();
     else onWinRef.current(activeTurn === 1 ? 2 : 1, 'stuck');
-  }, [arrows, activeTurn, disabled, level.rows, level.cols, rocketSet, online]);
+  }, [arrows, activeTurn, disabled, finished, level.rows, level.cols, rocketSet, online]);
 
   useEffect(() => {
     if (online || disabled || moveSeconds <= 0 || wonRef.current) {
@@ -180,12 +220,35 @@ export function SharedDuel({
     return () => clearTimeout(timer);
   }, [clock, online, disabled, moveSeconds]);
 
-  const liveDeadline = sync ? sync.deadline : deadline;
+  // Match over — stop every local clock. Do NOT treat "opponent's turn" as finished.
   useEffect(() => {
-    if (liveDeadline == null) return;
+    if (finished) {
+      wonRef.current = true;
+      setFallbackDeadline(null);
+      setDeadline(null);
+      return;
+    }
+    wonRef.current = false;
+  }, [finished]);
+
+  // Display the room clock only — parent/server owns expiry so we don't double-fire timeouts.
+  useEffect(() => {
+    if (!online || moveSeconds <= 0 || wonRef.current || finished) {
+      setFallbackDeadline(null);
+      return;
+    }
+    setFallbackDeadline(sync?.deadline ?? null);
+  }, [online, moveSeconds, activeTurn, sync?.deadline, finished]);
+
+  const liveDeadline = finished ? null : online ? (fallbackDeadline ?? sync?.deadline ?? null) : deadline;
+
+  // Always tick while a match clock is active so the bot/opponent ring keeps moving.
+  useEffect(() => {
+    if (finished || moveSeconds <= 0) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(timer);
-  }, [liveDeadline]);
+  }, [finished, moveSeconds, activeTurn, liveDeadline]);
 
   useEffect(() => {
     if (!reaction) return;
@@ -197,31 +260,35 @@ export function SharedDuel({
   function arrowReleased(id: string) {
     shownLeave.current.add(id);
     const removed = removedRef.current;
-    const waiting = removed.filter(
-      (item) => !shownLeave.current.has(item) && arrowsRef.current.some((arrow) => arrow.id === item && arrow.id !== id),
-    );
+    const waiting = removed.filter((item) => item !== id && !shownLeave.current.has(item));
     const next = level.arrows.filter((arrow) => !removed.includes(arrow.id) || waiting.includes(arrow.id));
     arrowsRef.current = next;
     setArrows(next);
     setReleaseId(waiting[0] ?? null);
   }
 
-  function clearArrow(id: string) {
+  function clearArrow(id: string): boolean {
+    if (disabled || finished || wonRef.current) return false;
+    if (sync && launchedRef.current) return false;
     const current = arrowsRef.current;
     const arrow = current.find((item) => item.id === id);
-    if (!arrow) return;
+    if (!arrow) return false;
     const rocket = isRocket(arrow, rocketSet);
-    if (!rocket && arrow.owner !== turnRef.current) return;
-    if (!canPlay(arrow, current, level.rows, level.cols)) return;
+    if (!rocket && arrow.owner !== turnRef.current) return false;
+    if (!canPlay(arrow, current, level.rows, level.cols)) return false;
     const next = withoutArrow(current, id);
-    arrowsRef.current = next;
-    setArrows(next);
     const owner: Seat = rocket ? turnRef.current : arrow.owner === 2 ? 2 : 1;
     const ownedLeft = next.filter((item) => item.owner === owner).length;
+    // Same as solo: drop from state; Board.tap runs the slide-out.
+    if (sync) shownLeave.current.add(id);
+    arrowsRef.current = next;
+    setArrows(next);
     if (sync) {
       launchedRef.current = true;
+      pendingLaunchRef.current = id;
+      setInputLocked(true);
       onLaunchRef.current?.(id, { rocket, ownedLeft });
-      return;
+      return true;
     }
     if (rocket) {
       const scored = { ...blastsRef.current, [owner]: blastsRef.current[owner] + 1 };
@@ -232,22 +299,24 @@ export function SharedDuel({
       if (scored[owner] >= goal && !wonRef.current) {
         wonRef.current = true;
         onWinRef.current(owner, 'rocket');
-        return;
+        return true;
       }
     }
     if (ownedLeft === 0 && !wonRef.current) {
       wonRef.current = true;
       onWinRef.current(owner, 'clear');
-      return;
+      return true;
     }
     const nextTurn: Seat = owner === 1 ? 2 : 1;
     turnRef.current = nextTurn;
     setTurn(nextTurn);
     setClock((value) => value + 1);
+    return true;
   }
 
   function miss() {
-    if (disabled || wonRef.current) return;
+    // finished = match over. Do not use `disabled` here — that is also true on the opponent's turn.
+    if (finished || wonRef.current) return;
     if (sync) {
       onMissRef.current?.();
       return;
@@ -257,7 +326,7 @@ export function SharedDuel({
     const updated = { ...heartsRef.current, [player]: Math.max(0, next) };
     heartsRef.current = updated;
     setHearts(updated);
-    setClock((value) => value + 1);
+    // Do not bump `clock` — wrong tap must not reset the move timer.
     if (next <= 0) {
       wonRef.current = true;
       onWinRef.current(player === 1 ? 2 : 1, 'hearts');
@@ -300,12 +369,12 @@ export function SharedDuel({
           hearts={activeHearts[1]}
           blasts={goal > 1 ? `${activeBlasts[1]}/${goal}` : undefined}
           reaction={shownReaction?.seat === 1 ? shownReaction.emoji : null}
-          clock={activeTurn === 1 && secondsLeft != null ? { seconds: secondsLeft, ratio: timerRatio } : null}
+          clock={!finished && activeTurn === 1 && secondsLeft != null ? { seconds: secondsLeft, ratio: timerRatio } : null}
         />
         <View style={styles.center}>
-          {rocketsLeft > 0 ? (
-            <Text style={styles.rocketCount}>{rocketsLeft === 1 ? '1 blue' : `${rocketsLeft} blue`}</Text>
-          ) : null}
+          <Text style={[styles.rocketCount, rocketsLeft <= 0 && styles.lineHidden]}>
+            {rocketsLeft > 0 ? (rocketsLeft === 1 ? '1 blue' : `${rocketsLeft} blue`) : ' '}
+          </Text>
           <Text style={styles.turn}>{emoji[activeTurn]}</Text>
         </View>
         <PlayerCard
@@ -317,66 +386,76 @@ export function SharedDuel({
           hearts={activeHearts[2]}
           blasts={goal > 1 ? `${activeBlasts[2]}/${goal}` : undefined}
           reaction={shownReaction?.seat === 2 ? shownReaction.emoji : null}
-          clock={activeTurn === 2 && secondsLeft != null ? { seconds: secondsLeft, ratio: timerRatio } : null}
+          clock={!finished && activeTurn === 2 && secondsLeft != null ? { seconds: secondsLeft, ratio: timerRatio } : null}
         />
       </View>
       {moveSeconds > 0 ? (
-        <View style={styles.timerTrack}>
-          <View style={[styles.timerFill, { width: `${timerRatio * 100}%` }]} />
+        <View style={[styles.timerTrack, (finished || secondsLeft == null) && styles.timerTrackIdle]}>
+          <View style={[styles.timerFill, { width: `${finished || secondsLeft == null ? 0 : timerRatio * 100}%` }]} />
         </View>
-      ) : null}
-      {flash ? (
-        <View style={styles.flash}>
-          <Text style={styles.flashText}>{flash}</Text>
-        </View>
-      ) : level.shape ? (
-        <Text style={styles.hint}>{level.shape}</Text>
-      ) : null}
+      ) : (
+        <View style={styles.timerTrackIdle} />
+      )}
+      <View style={styles.statusLine}>
+        {flash ? (
+          <View style={styles.flash}>
+            <Text style={styles.flashText}>{flash}</Text>
+          </View>
+        ) : (
+          <Text style={styles.hint}>{level.shape || ' '}</Text>
+        )}
+      </View>
       <View
         style={styles.boardWrap}
         onLayout={(event) => {
-          const next = { w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height };
+          const next = { w: Math.round(event.nativeEvent.layout.width), h: Math.round(event.nativeEvent.layout.height) };
           setBox((current) => (current.w === next.w && current.h === next.h ? current : next));
         }}
       >
-        <BoardZoom>
+        <BoardZoom cellSize={cellSize} fitScreen>
           <Board
             level={level}
             arrows={arrows}
             cellSize={cellSize}
-            disabled={disabled}
+            disabled={Boolean(disabled || inputLocked || finished)}
             activeOwner={activeTurn}
+            departPace="slow"
             colorFor={(arrow) => (isRocket(arrow, rocketSet) ? colors.rocket : arrow.owner === 2 ? colors.red : colors.ink)}
             onClear={clearArrow}
             onMiss={miss}
             releaseId={releaseId}
             onReleased={arrowReleased}
+            onBusyChange={(busy) => {
+              if (!online) return;
+              if (busy) setInputLocked(true);
+              else if (!launchedRef.current) setInputLocked(false);
+            }}
           />
         </BoardZoom>
       </View>
       {onReact ? (
         <View style={styles.reactions}>
           {REACTIONS.map((item) => (
-            <Pressable key={item} accessibilityRole="button" onPress={() => onReact(item)} style={styles.reaction}>
+            <Pressable key={item} accessibilityRole="button" sfx="option" onPress={() => onReact(item)} style={styles.reaction}>
               <Text style={styles.reactionText}>{item}</Text>
             </Pressable>
           ))}
         </View>
       ) : null}
-      {onReset || onNewPuzzle ? (
-        <View style={styles.actions}>
-          {onReset ? (
-            <View style={styles.action}>
-              <Button label="↺" tone="ghost" onPress={restart} />
-            </View>
-          ) : null}
-          {onNewPuzzle ? (
-            <View style={styles.action}>
-              <Button label={newPuzzleLabel} tone="primary" onPress={onNewPuzzle} />
-            </View>
-          ) : null}
-        </View>
-      ) : null}
+      <View style={styles.actions}>
+        {onReset ? (
+          <View style={styles.action}>
+            <Button label="↺" tone="ghost" onPress={restart} />
+          </View>
+        ) : null}
+        {onNewPuzzle ? (
+          <View style={styles.action}>
+            <Button label={newPuzzleLabel} tone="primary" onPress={onNewPuzzle} />
+          </View>
+        ) : (
+          <View style={styles.actionSpacer} />
+        )}
+      </View>
     </View>
   );
 }
@@ -411,6 +490,7 @@ function TurnRing({ seconds, ratio, color, emoji }: { seconds: number; ratio: nu
 
 function PlayerCard({
   emoji,
+  name,
   you,
   active,
   tone,
@@ -433,23 +513,34 @@ function PlayerCard({
     <View style={[styles.score, active && (tone === 'red' ? styles.scoreOnRed : styles.scoreOn)]}>
       {reaction ? <Text style={styles.bubble}>{reaction}</Text> : null}
       <View style={styles.profileRow}>
-        {clock ? (
-          <TurnRing seconds={clock.seconds} ratio={clock.ratio} color={tone === 'red' ? colors.red : colors.text} emoji={emoji} />
-        ) : (
-          <Text style={styles.emoji}>{emoji}</Text>
-        )}
-        <View style={{ flex: 1 }}>
+        <View style={styles.avatarSlot}>
+          {clock ? (
+            <TurnRing seconds={clock.seconds} ratio={clock.ratio} color={tone === 'red' ? colors.red : colors.text} emoji={emoji} />
+          ) : (
+            <Text style={styles.emoji}>{emoji}</Text>
+          )}
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[styles.player, tone === 'red' && styles.playerRed]} numberOfLines={1}>
-            {you ? 'You' : 'Opponent'}
+            {you ? `You · ${name}` : name}
           </Text>
-          <Text style={styles.hearts}>
-            <Text style={{ color: hearts > 0 ? colors.accent : colors.line }}>{'♥'.repeat(Math.max(hearts, 0))}</Text>
-            <Text style={styles.heartsEmpty}>{'♡'.repeat(Math.max(0, START_HEARTS - hearts))}</Text>
-          </Text>
+          <View style={styles.heartsRow}>
+            {Array.from({ length: START_HEARTS }, (_, index) => (
+              <Text
+                key={index}
+                style={[styles.heartGlyph, { color: index < hearts ? colors.accent : colors.line }]}
+              >
+                {index < hearts ? '♥' : '♡'}
+              </Text>
+            ))}
+          </View>
+          {hearts <= 0 ? <Text style={styles.outTag}>OUT</Text> : null}
         </View>
       </View>
-      {blasts ? <Text style={styles.blasts}>{blasts} blasts</Text> : null}
-      {active ? <Text style={styles.yourTurn}>{clock ? `${clock.seconds}s` : 'Turn'}</Text> : null}
+      <Text style={[styles.blasts, !blasts && styles.lineHidden]}>{blasts || ' '}</Text>
+      <Text style={[styles.yourTurn, !active && styles.lineHidden]}>
+        {hearts <= 0 ? 'Out' : active ? (clock ? `${clock.seconds}s` : 'Turn') : ' '}
+      </Text>
     </View>
   );
 }
@@ -477,7 +568,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 10,
     gap: 1,
-    minHeight: 92,
+    minHeight: 108,
   },
   scoreOn: {
     borderColor: colors.text,
@@ -485,13 +576,22 @@ const styles = StyleSheet.create({
   scoreOnRed: {
     borderColor: colors.red,
   },
+  avatarSlot: {
+    width: 46,
+    height: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   emoji: {
     fontSize: 22,
+    lineHeight: 28,
+    textAlign: 'center',
   },
   profileRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    minHeight: 46,
   },
   player: {
     color: colors.text,
@@ -501,18 +601,30 @@ const styles = StyleSheet.create({
   playerRed: {
     color: colors.red,
   },
-  hearts: {
-    fontSize: 15,
-    letterSpacing: 1,
-    fontWeight: '800',
+  heartsRow: {
+    flexDirection: 'row',
+    flexWrap: 'nowrap',
+    alignItems: 'center',
+    gap: 2,
+    minHeight: 20,
   },
-  heartsEmpty: {
-    color: colors.line,
+  heartGlyph: {
+    fontSize: 15,
+    fontWeight: '800',
+    lineHeight: 20,
+  },
+  outTag: {
+    color: colors.accent,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 1,
+    marginTop: 2,
   },
   blasts: {
     color: colors.blue,
     fontSize: 12,
     fontWeight: '800',
+    minHeight: 16,
   },
   yourTurn: {
     color: colors.accent,
@@ -520,12 +632,17 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
+    minHeight: 14,
+  },
+  lineHidden: {
+    opacity: 0,
   },
   bubble: {
     position: 'absolute',
     right: 8,
     top: 6,
     fontSize: 22,
+    zIndex: 2,
   },
   center: {
     width: 64,
@@ -549,26 +666,40 @@ const styles = StyleSheet.create({
     backgroundColor: colors.line,
     overflow: 'hidden',
   },
+  timerTrackIdle: {
+    height: 6,
+    opacity: 0,
+  },
   timerFill: {
     height: '100%',
     backgroundColor: colors.rocket,
+  },
+  statusLine: {
+    minHeight: 28,
+    justifyContent: 'center',
   },
   hint: {
     color: colors.muted,
     fontSize: 12,
     fontWeight: '700',
     textAlign: 'center',
+    minHeight: 18,
   },
   flash: {
     backgroundColor: colors.rocket,
     borderRadius: 10,
     paddingVertical: 6,
+    minHeight: 28,
+    justifyContent: 'center',
   },
   flashText: {
     color: '#F7FBFF',
     textAlign: 'center',
     fontWeight: '800',
     letterSpacing: 0.4,
+  },
+  actionSpacer: {
+    minHeight: 48,
   },
   boardWrap: {
     flex: 1,

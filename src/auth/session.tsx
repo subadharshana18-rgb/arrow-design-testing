@@ -4,7 +4,7 @@ import { io } from 'socket.io-client';
 
 import { createAccount, credentialRecord, deleteAccount as removeStoredAccount, matchAccount, nameChangeRecord, playAsGuest, renameUser, setUsername, signInWithGoogle, type AuthFailure, type Role, type User } from './accounts';
 import { activateProgress, clearUserProgress, grantSignupCoins, markJoined } from '../progress';
-import { apiBase } from '../net/server';
+import { apiBase, SOCKET_OPTIONS } from '../net/server';
 import { deviceStore, SESSION_KEY, useStorageState } from './storage';
 
 type SessionValue = {
@@ -15,7 +15,7 @@ type SessionValue = {
   clearInvite: () => void;
   signUp: (name: string, email: string, password: string) => Promise<AuthFailure | null>;
   continueAsGuest: () => Promise<AuthFailure | null>;
-  continueWithGoogle: (profile: { sub: string; email: string; name: string }) => Promise<AuthFailure | null>;
+  continueWithGoogle: (profile: { sub: string; email: string; name: string }) => Promise<AuthFailure | 'admin' | 'super' | null>;
   rename: (name: string) => Promise<AuthFailure | null>;
   deleteAccount: () => Promise<AuthFailure | null>;
   signOut: () => void;
@@ -142,7 +142,10 @@ async function serverLogin(email: string, password: string): Promise<{ role: Rol
   }
 }
 
-async function syncPlayer(user: User, provider: 'password' | 'guest' | 'google') {
+async function syncPlayer(
+  user: User,
+  provider: 'password' | 'guest' | 'google',
+): Promise<{ role: Role; user: User } | 'blocked' | null> {
   if (!canReachAccountServer() && Platform.OS === 'web') return null;
   const creds = user.guest ? null : await credentialRecord(deviceStore, user.id);
   try {
@@ -160,8 +163,27 @@ async function syncPlayer(user: User, provider: 'password' | 'guest' | 'google')
         provider,
       }),
     });
-    if (response.status === 403) return 'blocked' as const;
-    return null;
+    if (response.status === 403) return 'blocked';
+    if (!response.ok) return null;
+    const body = (await response.json()) as {
+      token?: string;
+      role?: Role;
+      user?: { id?: string; username?: string; name?: string; email?: string; role?: Role };
+    };
+    const role = body.role === 'super' || body.role === 'admin' ? body.role : null;
+    if (!role || !body.token || !body.user?.id) return null;
+    return {
+      role,
+      user: {
+        id: body.user.id,
+        name: body.user.username || body.user.name || user.name,
+        nameChange: null,
+        email: body.user.email || user.email,
+        guest: false,
+        role,
+        token: body.token,
+      },
+    };
   } catch {
     return null;
   }
@@ -187,7 +209,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!user) return;
-    const socket = io(apiBase(), { transports: ['websocket', 'polling'] });
+    const socket = io(apiBase(), SOCKET_OPTIONS);
     const announce = () => socket.emit('here', { userId: user.id, name: user.nameChange || user.name });
     socket.on('connect', announce);
     socket.on('invite', (body: { code?: string; from?: string }) => {
@@ -264,6 +286,11 @@ export function SessionProvider({ children }: PropsWithChildren) {
         }
         const access = await syncPlayer(nextUser, 'google');
         if (access === 'blocked') return 'blocked';
+        // Bootstrap admin / super emails open the admin desk with Google (no password).
+        if (access && typeof access === 'object') {
+          setSession(JSON.stringify(access.user));
+          return access.role === 'user' ? null : access.role;
+        }
         setSession(JSON.stringify(nextUser));
         return null;
       },

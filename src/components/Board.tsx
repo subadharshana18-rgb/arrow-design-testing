@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 
-import { canExit, occupancy } from '../game/engine';
+import { playSfx } from '../audio/sfx';
+import { canExit, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { colors } from '../theme';
 import { ArrowGlyph } from './ArrowGlyph';
 
 const nativeDriver = Platform.OS !== 'web';
+/** Finger pad ~7–10mm; keep a floor so dense boards still catch near-miss taps. */
+const MIN_HIT_RADIUS = 24;
+const TAP_MOVE_SLOP = 28;
 
 type Props = {
   level: Level;
@@ -17,15 +21,32 @@ type Props = {
   /** When set, only this player's arrows can move. */
   activeOwner?: 1 | 2;
   colorFor?: (arrow: Arrow) => string;
-  onClear: (id: string) => void;
+  /** Return `false` to reject the move (e.g. online input already used). */
+  onClear: (id: string) => void | boolean;
   onMiss?: () => void;
   onBusyChange?: (busy: boolean) => void;
   /** An arrow the other player already launched. Slide it off instead of deleting it. */
   releaseId?: string | null;
   onReleased?: (id: string) => void;
+  /** Multiplayer: slower slide so both sides can see which arrow left. */
+  departPace?: 'normal' | 'slow';
 };
 
-export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, colorFor, onClear, onMiss, onBusyChange, releaseId, onReleased }: Props) {
+export function Board({
+  level,
+  arrows,
+  cellSize,
+  hintId,
+  disabled,
+  activeOwner,
+  colorFor,
+  onClear,
+  onMiss,
+  onBusyChange,
+  releaseId,
+  onReleased,
+  departPace = 'normal',
+}: Props) {
   const [leaving, setLeaving] = useState<Arrow | null>(null);
   const [travel, setTravel] = useState(0);
   const [badId, setBadId] = useState<string | null>(null);
@@ -34,8 +55,10 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
   const arrowsRef = useRef(arrows);
   const tokenRef = useRef(0);
   const onReleasedRef = useRef(onReleased);
+  const departPaceRef = useRef(departPace);
   arrowsRef.current = arrows;
   onReleasedRef.current = onReleased;
+  departPaceRef.current = departPace;
   const levelStamp = `${level.seed}:${level.arrows.map((arrow) => arrow.id).join(',')}`;
   const [stamp, setStamp] = useState(levelStamp);
   if (stamp !== levelStamp) {
@@ -45,25 +68,32 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
   }
 
   function depart(arrow: Arrow, done: () => void) {
-    const token = tokenRef.current;
+    const token = ++tokenRef.current;
     let body = 0;
     for (let i = 1; i < arrow.cells.length; i += 1) {
       const prev = arrow.cells[i - 1];
       const next = arrow.cells[i];
       body += Math.hypot((next.c - prev.c) * cellSize, (next.r - prev.r) * cellSize);
     }
-    const exit = (Math.max(level.rows, level.cols) + 2) * cellSize;
+    const slow = departPaceRef.current === 'slow';
+    // Slow pace: longer on-board crawl so multiplayer players can track which arrow moved.
+    const exit = (Math.max(level.rows, level.cols) + (slow ? 3 : 2)) * cellSize;
     const total = Math.max(cellSize, body) + exit;
-    const duration = Math.min(980, Math.max(320, (total / Math.max(cellSize * 16, 1)) * 1000));
+    const speed = cellSize * (slow ? 5.5 : 16);
+    const duration = slow
+      ? Math.min(2400, Math.max(1100, (total / Math.max(speed, 1)) * 1000))
+      : Math.min(980, Math.max(320, (total / Math.max(speed, 1)) * 1000));
     cancelAnimationFrame(frameRef.current);
     setLeaving(arrow);
     setTravel(0);
     const started = performance.now();
     const tick = (now: number) => {
       if (tokenRef.current !== token) return;
-      const t = Math.min(1, (now - started) / duration);
+      const raw = Math.min(1, (now - started) / duration);
+      // Ease-out so the path reads clearly, then eases off the board.
+      const t = 1 - (1 - raw) * (1 - raw);
       setTravel(total * t);
-      if (t < 1) {
+      if (raw < 1) {
         frameRef.current = requestAnimationFrame(tick);
         return;
       }
@@ -80,17 +110,33 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
 
   useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
 
+  const leavingIdRef = useRef<string | null>(null);
+  /** True while a direct tap owns the slide-out (same path as solo levels). */
+  const localDepartRef = useRef(false);
+
   useEffect(() => {
     if (!releaseId) return;
+    // Local tap already running this slide — leave it alone (solo-style animation).
+    if (localDepartRef.current || leavingIdRef.current === releaseId) return;
     const arrow = arrowsRef.current.find((item) => item.id === releaseId);
-    if (!arrow) return;
+    if (!arrow) {
+      onReleasedRef.current?.(releaseId);
+      return;
+    }
     let finished = false;
+    leavingIdRef.current = releaseId;
+    // Opponent / remote clear — same slide as a local tap (slow in multiplayer).
+    playSfx('move');
     depart(arrow, () => {
       finished = true;
+      if (leavingIdRef.current === releaseId) leavingIdRef.current = null;
       onReleasedRef.current?.(releaseId);
     });
     return () => {
-      if (finished) return;
+      // Keep the in-flight slide alive across parent re-renders; only abort if
+      // releaseId changed to a different arrow before this one finished.
+      if (finished || localDepartRef.current) return;
+      if (leavingIdRef.current === releaseId) return;
       tokenRef.current += 1;
       cancelAnimationFrame(frameRef.current);
       setLeaving(null);
@@ -111,6 +157,8 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
   }
 
   function reject(id: string) {
+    // Wrong / blocked arrow — danger buzz.
+    playSfx('bump');
     onMiss?.();
     setBadId(id);
     shake.setValue(0);
@@ -123,7 +171,7 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
   }
 
   function tap(id: string) {
-    if (disabled || leaving) return;
+    if (disabled) return;
     const current = arrowsRef.current;
     const arrow = current.find((item) => item.id === id);
     if (!arrow) return;
@@ -137,7 +185,29 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
       return;
     }
 
-    depart(arrow, () => onClear(id));
+    // Same order as solo: start the slide, then update parent state.
+    playSfx('move');
+    const snapshot = arrow;
+    arrowsRef.current = withoutArrow(current, id);
+    leavingIdRef.current = id;
+    localDepartRef.current = true;
+    depart(snapshot, () => {
+      localDepartRef.current = false;
+      if (leavingIdRef.current === id) leavingIdRef.current = null;
+      onReleasedRef.current?.(id);
+    });
+
+    const accepted = onClear(id);
+    if (accepted === false) {
+      localDepartRef.current = false;
+      tokenRef.current += 1;
+      cancelAnimationFrame(frameRef.current);
+      leavingIdRef.current = null;
+      setLeaving(null);
+      setTravel(0);
+      arrowsRef.current = current;
+      return;
+    }
   }
 
   const shakeX = shake.interpolate({ inputRange: [-1, 1], outputRange: [-8, 8] });
@@ -148,8 +218,10 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
     const row = Math.floor(y / cellSize);
     const direct = resting.find((arrow) => arrow.cells.some((cell) => cell.r === row && cell.c === column));
     if (direct) return direct;
+
+    // Nearest body/head cell within a finger-sized radius (not just the tiny visual cell).
     let best: Arrow | null = null;
-    let bestDist = cellSize * 0.9;
+    let bestDist = Math.max(cellSize * 0.95, MIN_HIT_RADIUS);
     for (const arrow of resting) {
       for (const cell of arrow.cells) {
         const dx = x - (cell.c * cellSize + cellSize / 2);
@@ -229,18 +301,18 @@ export function Board({ level, arrows, cellSize, hintId, disabled, activeOwner, 
         collapsable={false}
         accessibilityLabel="Game board"
         style={{ position: 'absolute', left: 0, top: 0, width, height, zIndex: 5 }}
-        onStartShouldSetResponder={() => !disabled && leaving === null}
+        onStartShouldSetResponder={() => !disabled}
         onMoveShouldSetResponder={() => false}
-        onResponderTerminationRequest={() => true}
+        onResponderTerminationRequest={() => touchStart.current.moved}
         onResponderGrant={(event) => {
           touchStart.current = { x: event.nativeEvent.locationX, y: event.nativeEvent.locationY, moved: false, handled: false };
         }}
         onResponderMove={(event: GestureResponderEvent) => {
           const dx = event.nativeEvent.locationX - touchStart.current.x;
           const dy = event.nativeEvent.locationY - touchStart.current.y;
-          if (event.nativeEvent.touches.length >= 2 || Math.hypot(dx, dy) > 14) touchStart.current.moved = true;
+          if (event.nativeEvent.touches.length >= 2 || Math.hypot(dx, dy) > TAP_MOVE_SLOP) touchStart.current.moved = true;
         }}
-        onResponderRelease={(event) => pressAt(event.nativeEvent.locationX, event.nativeEvent.locationY)}
+        onResponderRelease={() => pressAt(touchStart.current.x, touchStart.current.y)}
         onResponderTerminate={() => pressAt(touchStart.current.x, touchStart.current.y)}
       />
 

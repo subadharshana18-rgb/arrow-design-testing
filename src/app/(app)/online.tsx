@@ -12,12 +12,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { io, Socket } from 'socket.io-client';
 
+import { playSfx } from '../../audio/sfx';
 import { SharedDuel } from '../../components/SharedDuel';
 import { Button, Chip, TopBar } from '../../components/ui';
 import { makeDuelLevel } from '../../game/generate';
 import { matchResultLabel, useOnlineMatchPurse } from '../../game/matchPurse';
 import { withRockets } from '../../game/rocket';
-import { apiBase } from '../../net/server';
+import { apiBase, SOCKET_OPTIONS } from '../../net/server';
 import { canAffordMatch, coinBalance, MATCH_ENTRY_COINS, useProgress } from '../../progress';
 import {
   colors,
@@ -59,6 +60,7 @@ type RoomState = {
   rocketIds: string[];
   chat: ChatLine[];
   reaction: { seat: Seat; emoji: string; nonce: number } | null;
+  rematch?: { fromId: string; expiresAt: number } | null;
   players: RoomPlayer[];
 };
 
@@ -67,16 +69,16 @@ const MODES: { id: MatchMode; label: string }[] = [
   { id: 'rocket3', label: 'Rocket 3' },
 ];
 
-function winLine(room: RoomState): string {
-  const winner = room.players.find((player) => player.id === room.winnerId);
-  const who = winner ? `${winner.emoji} ${winner.name}` : 'Match over';
+function winLine(room: RoomState, myId: string): string {
   if (room.winReason === 'draw') return 'Draw';
-  if (room.winReason === 'rocket') return `${who} · rocket blast`;
-  if (room.winReason === 'hearts') return `${who} · hearts gone`;
-  if (room.winReason === 'stuck') return `${who} · opponent had no move`;
-  if (room.winReason === 'leave') return `${who} · opponent left`;
-  if (room.winReason === 'clear') return `${who} cleared their arrows`;
-  return who;
+  const won = room.winnerId === myId;
+  const title = won ? 'You win' : 'You lost';
+  if (room.winReason === 'hearts') return won ? `${title} · opponent out of hearts` : `${title} · out of hearts`;
+  if (room.winReason === 'rocket') return `${title} · rocket blast`;
+  if (room.winReason === 'stuck') return won ? `${title} · opponent had no move` : `${title} · no moves left`;
+  if (room.winReason === 'leave') return won ? `${title} · opponent left` : `${title} · left match`;
+  if (room.winReason === 'clear') return won ? `${title} · you cleared` : `${title} · opponent cleared`;
+  return title;
 }
 
 export default function OnlineScreen() {
@@ -126,13 +128,16 @@ export default function OnlineScreen() {
       setError('');
     });
     socket.on('error_msg', (message: string) => setError(message));
+    socket.on('rematch_failed', (payload: { reason?: string } | undefined) => {
+      setError(payload?.reason === 'declined' ? 'Rematch declined' : 'Rematch not accepted');
+    });
   }
 
   function ensureSocket() {
     const existing = socketRef.current;
     if (existing && existing.connected) return existing;
     existing?.disconnect();
-    const socket = io(serverUrl.trim(), { transports: ['websocket', 'polling'] });
+    const socket = io(serverUrl.trim(), SOCKET_OPTIONS);
     socketRef.current = socket;
     attach(socket);
     return socket;
@@ -194,11 +199,48 @@ export default function OnlineScreen() {
     2: room?.players.find((player) => player.seat === 2)?.emoji ?? '🐯',
   };
   const host = myId !== '' && room?.hostId === myId;
+  const rematch = room?.rematch ?? null;
+  const [rematchNow, setRematchNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!rematch) return;
+    setRematchNow(Date.now());
+    const timer = setInterval(() => setRematchNow(Date.now()), 200);
+    return () => clearInterval(timer);
+  }, [rematch?.fromId, rematch?.expiresAt]);
+  const rematchSeconds = rematch ? Math.max(0, Math.ceil((rematch.expiresAt - rematchNow) / 1000)) : 0;
+  const iAskedRematch = Boolean(rematch && rematch.fromId === myId);
+  const theyAskedRematch = Boolean(rematch && rematch.fromId !== myId);
+  const matchStartKey = room?.started ? `${room.code}:${room.seed}:${room.mode}` : '';
+  useEffect(() => {
+    if (matchStartKey) playSfx('start');
+  }, [matchStartKey]);
   const mismatch =
     room?.started &&
     packed != null &&
     room.rocketIds.length > 0 &&
     packed.rocketIds.join('|') !== room.rocketIds.join('|');
+
+  function askRematch() {
+    if (!canAffordMatch()) {
+      setError('You need 50 coins to play online.');
+      return;
+    }
+    setError('Waiting for opponent…');
+    socketRef.current?.emit('rematch-ask', { coins: coinBalance() });
+  }
+
+  function acceptRematch() {
+    if (!canAffordMatch()) {
+      setError('You need 50 coins to play online.');
+      return;
+    }
+    socketRef.current?.emit('rematch-accept', { coins: coinBalance() });
+  }
+
+  function declineRematch() {
+    socketRef.current?.emit('rematch-decline');
+    setError('Rematch declined');
+  }
 
   function pushSettings(nextMode: MatchMode, seconds: number) {
     if (!room || !host || room.started) return;
@@ -403,9 +445,21 @@ export default function OnlineScreen() {
             <View style={styles.match}>
               {room.winnerId || room.winReason === 'draw' ? (
                 <View style={styles.banner}>
-                  <Text style={styles.bannerTitle}>{winLine(room)}</Text>
+                  <Text style={styles.bannerTitle}>{winLine(room, myId)}</Text>
                   <Text style={styles.bannerWait}>{matchResultLabel(room.winReason === 'draw' ? 'draw' : room.winnerId === myId ? 'win' : 'lose')}</Text>
-                  {!host ? <Text style={styles.bannerWait}>Waiting for the host to rematch.</Text> : null}
+                  {theyAskedRematch ? (
+                    <>
+                      <Text style={styles.bannerWait}>Opponent wants a rematch ({rematchSeconds}s)</Text>
+                      <View style={styles.rematchRow}>
+                        <Button label="Accept" tone="primary" onPress={acceptRematch} />
+                        <Button label="Decline" tone="ghost" onPress={declineRematch} />
+                      </View>
+                    </>
+                  ) : iAskedRematch ? (
+                    <Text style={styles.bannerWait}>Waiting for opponent… ({rematchSeconds}s)</Text>
+                  ) : (
+                    <Button label="Rematch" tone="primary" onPress={askRematch} />
+                  )}
                 </View>
               ) : null}
               <SharedDuel
@@ -417,6 +471,7 @@ export default function OnlineScreen() {
                 emoji={faces}
                 you={you}
                 moveSeconds={room.moveSeconds}
+                finished={room.winnerId != null}
                 disabled={room.winnerId != null || room.turn !== you}
                 sync={{
                   turn: room.turn,
@@ -431,18 +486,6 @@ export default function OnlineScreen() {
                 onStuck={() => socketRef.current?.emit('stuck')}
                 onReact={(item) => socketRef.current?.emit('react', { emoji: item })}
                 onWin={() => undefined}
-                onNewPuzzle={
-                  host && (room.winnerId || room.winReason === 'draw')
-                    ? () => {
-                        if (!canAffordMatch()) {
-                          setError('You need 50 coins to play online.');
-                          return;
-                        }
-                        socketRef.current?.emit('rematch', { coins: coinBalance() });
-                      }
-                    : undefined
-                }
-                newPuzzleLabel="Rematch"
               />
             </View>
           ) : null}
@@ -484,6 +527,11 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     gap: 8,
+  },
+  rematchRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
   },
   kicker: {
     color: colors.rocket,

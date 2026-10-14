@@ -1,29 +1,61 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 
+import { playSfx } from '../audio/sfx';
 import { AUTH_MESSAGES } from '../auth/accounts';
 import { useSession } from '../auth/session';
-import { botThinkMs, chooseBotMove } from '../game/bot';
+import { playableCellSize } from '../game/boardLayout';
+import { chooseBotAction, makeBotPlan, type BotPlan } from '../game/bot';
 import { freeArrows, withoutArrow } from '../game/engine';
 import { makeDuelLevel, makeLevel, SOLO_LEVEL_COUNT } from '../game/generate';
 import type { Arrow, Level } from '../game/types';
-import { canAffordMatch, claimDailyGift, coinBalance, DAILY_GIFT_COINS, MATCH_ENTRY_COINS, patchProgress, recordDailyLogin, recordGameClear, todayKey, useProgress, type ThemeName } from '../progress';
+import { canAffordMatch, claimDailyGift, coinBalance, DAILY_GIFT_COINS, MATCH_ENTRY_COINS, patchProgress, readProgress, recordDailyLogin, recordGameClear, todayKey, useProgress, type ThemeName } from '../progress';
 import { matchResultLabel, useOnlineMatchPurse } from '../game/matchPurse';
 import { colors, type Seat, type WinReason } from '../theme';
 import { ArrowMark } from './ArrowMark';
 import { LegalLinks } from './LegalDocument';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
+import { LeaveConfirm } from './LeaveConfirm';
+import { SfxPressable as Pressable } from './SfxPressable';
 import { SharedDuel } from './SharedDuel';
 import { io, type Socket } from 'socket.io-client';
-import { apiBase } from '../net/server';
+import { apiBase, SOCKET_OPTIONS } from '../net/server';
 
 type ScreenName = 'home' | 'levels' | 'daily' | 'shop' | 'settings' | 'game' | 'duel';
 
+/** Native driver is unavailable on web — avoid the RCTAnimation warning. */
+const nativeDriver = Platform.OS !== 'web';
+
 const TWO_PLAYER_LEVEL = 10;
+
+/** Shown only on a cleared level — picks a fresh line each pass (avoids the last one). */
+const WIN_GREETINGS = [
+  'hooray!',
+  'awesome!',
+  'nice!',
+  'clear!',
+  'well done!',
+  'yes!',
+  'great!',
+  'you did it!',
+  'brilliant!',
+  'smooth!',
+  'nailed it!',
+  'perfect!',
+] as const;
+
+function nextWinGreeting(previous: string) {
+  if (WIN_GREETINGS.length < 2) return WIN_GREETINGS[0];
+  let pick = WIN_GREETINGS[Math.floor(Math.random() * WIN_GREETINGS.length)];
+  for (let tries = 0; tries < 6 && pick === previous; tries += 1) {
+    pick = WIN_GREETINGS[Math.floor(Math.random() * WIN_GREETINGS.length)];
+  }
+  return pick;
+}
 
 const TABS: ScreenName[] = ['home', 'levels', 'daily', 'shop', 'settings'];
 const TAB_LABELS: Partial<Record<ScreenName, string>> = {
@@ -58,7 +90,15 @@ export function AppShell() {
   const [daily, setDaily] = useState(false);
   const [toast, setToast] = useState('');
   const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
+  const [passLine, setPassLine] = useState<string>(WIN_GREETINGS[0]);
+  const passLineRef = useRef(passLine);
+  passLineRef.current = passLine;
   const [giftOpen, setGiftOpen] = useState(false);
+
+  function showWinSheet() {
+    setPassLine(nextWinGreeting(passLineRef.current));
+    setSheet('win');
+  }
   const { user, invite, clearInvite } = useSession();
   const freePlay = user?.role === 'admin' || user?.role === 'super';
   const [maintenance, setMaintenance] = useState<{ enabled: boolean; message: string } | null>(null);
@@ -95,28 +135,27 @@ export function AppShell() {
   const fade = useRef(new Animated.Value(1)).current;
   const pill = useRef(new Animated.Value(0)).current;
   const navY = useRef(new Animated.Value(0)).current;
-  const sheetY = useRef(new Animated.Value(420)).current;
   const toastY = useRef(new Animated.Value(-80)).current;
   const [navW, setNavW] = useState(0);
 
   function showToast(message: string) {
     setToast(message);
     toastY.setValue(-80);
-    Animated.spring(toastY, { toValue: 0, useNativeDriver: true, speed: 16, bounciness: 7 }).start();
+    Animated.spring(toastY, { toValue: 0, useNativeDriver: nativeDriver, speed: 16, bounciness: 7 }).start();
     setTimeout(() => {
-      Animated.timing(toastY, { toValue: -80, duration: 280, useNativeDriver: true }).start();
+      Animated.timing(toastY, { toValue: -80, duration: 280, useNativeDriver: nativeDriver }).start();
     }, 2200);
   }
 
   function go(next: ScreenName, dir = 1) {
     if (next === screen) return;
-    Animated.timing(fade, { toValue: 0, duration: 120, useNativeDriver: true }).start(() => {
+    Animated.timing(fade, { toValue: 0, duration: 120, useNativeDriver: nativeDriver }).start(() => {
       setScreen(next);
       slide.setValue(dir * 36);
       fade.setValue(0);
       Animated.parallel([
-        Animated.timing(fade, { toValue: 1, duration: 320, useNativeDriver: true }),
-        Animated.spring(slide, { toValue: 0, useNativeDriver: true, speed: 16, bounciness: 5 }),
+        Animated.timing(fade, { toValue: 1, duration: 320, useNativeDriver: nativeDriver }),
+        Animated.spring(slide, { toValue: 0, useNativeDriver: nativeDriver, speed: 16, bounciness: 5 }),
       ]).start();
     });
   }
@@ -124,23 +163,19 @@ export function AppShell() {
   useEffect(() => {
     const index = TABS.indexOf(screen);
     if (index >= 0) {
-      Animated.spring(pill, { toValue: index, useNativeDriver: true, speed: 16, bounciness: 8 }).start();
+      Animated.spring(pill, { toValue: index, useNativeDriver: nativeDriver, speed: 16, bounciness: 8 }).start();
     }
     Animated.spring(navY, {
       toValue: screen === 'game' || screen === 'duel' ? 140 : 0,
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
       speed: 14,
       bounciness: 4,
     }).start();
   }, [navY, pill, screen]);
 
   useEffect(() => {
-    sheetY.setValue(sheet ? 0 : 420);
-    if (sheet) {
-      sheetY.setValue(420);
-      Animated.spring(sheetY, { toValue: 0, useNativeDriver: true, speed: 12, bounciness: 6 }).start();
-    }
-  }, [sheet, sheetY]);
+    if (giftOpen) playSfx('popup');
+  }, [giftOpen]);
 
   useEffect(() => {
     if (sheet !== 'win' || !daily) return;
@@ -152,12 +187,42 @@ export function AppShell() {
   }, [sheet, daily]);
 
   function play(level: number, isDaily = false) {
+    const unlocked = readProgress().lv;
+    if (!isDaily && !freePlay && level > unlocked) {
+      showToast(`Finish level ${unlocked} first`);
+      return;
+    }
     setPrev(screen === 'game' ? prev : screen);
     setLevelNumber(level);
     setDaily(isDaily);
     setAttempt((current) => current + 1);
     setSheet(null);
-    go('game', 1);
+    if (screen !== 'game') go('game', 1);
+  }
+
+  /** After a clear, always open the next level (unlock first if needed). */
+  function advanceAfterWin() {
+    if (daily) {
+      setSheet(null);
+      go('daily', -1);
+      return;
+    }
+    if (levelNumber >= SOLO_LEVEL_COUNT) {
+      setSheet(null);
+      go('levels', -1);
+      return;
+    }
+    const target = levelNumber + 1;
+    const unlocked = readProgress().lv;
+    if (target > unlocked) {
+      patchProgress({ lv: Math.min(SOLO_LEVEL_COUNT + 1, target) });
+    }
+    setSheet(null);
+    setPrev(screen === 'game' ? prev : screen);
+    setLevelNumber(target);
+    setDaily(false);
+    setAttempt((current) => current + 1);
+    if (screen !== 'game') go('game', 1);
   }
 
   function playDuel() {
@@ -220,8 +285,10 @@ export function AppShell() {
             const coins = progress.coins + 10 * stars + (daily ? 30 : 0);
             const starsMap = { ...progress.stars, [String(levelNumber)]: Math.max(progress.stars[String(levelNumber)] || 0, stars) };
             const next = { ...progress, coins, stars: starsMap };
-            if (!daily && freePlay) next.lv = Math.max(progress.lv, levelNumber + 1);
-            else if (!daily && levelNumber === progress.lv) next.lv = progress.lv + 1;
+            // Unlock through the cleared level's next one (replay still opens the following board).
+            if (!daily && levelNumber >= 1 && levelNumber <= SOLO_LEVEL_COUNT) {
+              next.lv = Math.max(progress.lv, Math.min(SOLO_LEVEL_COUNT + 1, levelNumber + 1));
+            }
             if (daily && progress.daily !== todayKey()) {
               const key = todayKey();
               next.daily = key;
@@ -231,7 +298,7 @@ export function AppShell() {
             patchProgress(next);
             const bonus = recordGameClear();
             if (bonus > 0) showToast(`+${bonus} coins`);
-            setSheet('win');
+            showWinSheet();
           }}
           onLose={() => setSheet('lose')}
         />
@@ -270,6 +337,7 @@ export function AppShell() {
                     key={tab}
                     accessibilityRole="button"
                     accessibilityLabel={TAB_LABELS[tab]}
+                    sfx="option"
                     onPress={() => go(tab, TABS.indexOf(tab) >= TABS.indexOf(screen) ? 1 : -1)}
                     style={[desk.navItem, { backgroundColor: on ? palette.ink : 'transparent' }]}
                   >
@@ -292,39 +360,17 @@ export function AppShell() {
               <Text style={[styles.toastText, { color: palette.paper }]}>{toast}</Text>
             </Animated.View>
           ) : null}
-          {sheet ? (
-            <Pressable style={[styles.veil, desk.veilCenter]} onPress={() => undefined}>
-              <Animated.View style={[styles.sheet, desk.sheetCard, { backgroundColor: palette.card, transform: [{ translateY: sheetY }] }]}>
-                {sheet === 'win' ? (
-                  <View style={styles.hoorayWrap}>
-                    <WinBlast />
-                    <Text style={[styles.sheetTitle, { color: palette.ink }]}>hooray!</Text>
-                  </View>
-                ) : (
-                  <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
-                )}
-                <Text style={styles.stars}>{sheet === 'win' ? '★★★' : '☆☆☆'}</Text>
-                {sheet === 'win' && daily ? null : (
-                  <Pressable
-                    accessibilityRole="button"
-                    style={[styles.cta, sheet === 'lose' || sheet === 'win' ? styles.nextPlain : { backgroundColor: palette.ink }]}
-                    onPress={() => {
-                      setSheet(null);
-                      if (sheet === 'win' && levelNumber >= SOLO_LEVEL_COUNT) go('levels', -1);
-                      else if (sheet === 'win') play(levelNumber + 1);
-                      else play(levelNumber, daily);
-                    }}
-                  >
-                    <Text style={[styles.ctaText, { color: palette.ink }]}>
-                      {sheet === 'win' ? 'Next' : 'Restart'}
-                    </Text>
-                  </Pressable>
-                )}
-              </Animated.View>
-            </Pressable>
-          ) : null}
+          <ResultSheet
+            sheet={sheet}
+            daily={daily}
+            passLine={passLine}
+            palette={palette}
+            wide
+            onWinNext={advanceAfterWin}
+            onRestart={() => play(levelNumber, daily)}
+          />
           {giftOpen ? (
-            <Pressable style={[styles.veil, desk.veilCenter]} onPress={() => setGiftOpen(false)}>
+            <Pressable sfx="none" style={[styles.veil, desk.veilCenter]} onPress={() => setGiftOpen(false)}>
               <View style={[styles.gift, desk.sheetCard, { backgroundColor: palette.card }]}>
                 <Text style={[styles.sheetTitle, { color: palette.ink }]}>🔥 {progress.streak}</Text>
                 <Text style={{ color: palette.mute, fontWeight: '700', marginBottom: 12 }}>Daily claim · {DAILY_GIFT_COINS} coins</Text>
@@ -355,6 +401,7 @@ export function AppShell() {
         <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>{stage}</Animated.View>
 
         <Animated.View
+          pointerEvents={sheet || screen === 'game' || screen === 'duel' ? 'none' : 'auto'}
           style={[styles.nav, { backgroundColor: palette.card, borderColor: palette.soft, transform: [{ translateY: navY }] }]}
           onLayout={(event) => setNavW(event.nativeEvent.layout.width)}
         >
@@ -376,7 +423,7 @@ export function AppShell() {
             ]}
           />
           {TABS.map((tab, index) => (
-            <Pressable key={tab} accessibilityRole="button" accessibilityLabel={TAB_LABELS[tab]} style={styles.navBtn} onPress={() => go(tab, index >= TABS.indexOf(screen) ? 1 : -1)}>
+            <Pressable key={tab} accessibilityRole="button" accessibilityLabel={TAB_LABELS[tab]} sfx="option" style={styles.navBtn} onPress={() => go(tab, index >= TABS.indexOf(screen) ? 1 : -1)}>
               <NavIcon name={tab} color={screen === tab ? palette.paper : palette.mute} />
             </Pressable>
           ))}
@@ -388,40 +435,17 @@ export function AppShell() {
           </Animated.View>
         ) : null}
 
-        {sheet ? (
-          <Pressable style={styles.veil} onPress={() => undefined}>
-            <Animated.View style={[styles.sheet, { backgroundColor: palette.card, transform: [{ translateY: sheetY }] }]}>
-              {sheet === 'win' ? (
-                <View style={styles.hoorayWrap}>
-                  <WinBlast />
-                  <Text style={[styles.sheetTitle, { color: palette.ink }]}>hooray!</Text>
-                </View>
-              ) : (
-                <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
-              )}
-              <Text style={styles.stars}>{sheet === 'win' ? '★★★' : '☆☆☆'}</Text>
-              {sheet === 'win' && daily ? null : (
-                <Pressable
-                  accessibilityRole="button"
-                  style={[styles.cta, sheet === 'lose' || sheet === 'win' ? styles.nextPlain : { backgroundColor: palette.ink }]}
-                  onPress={() => {
-                    setSheet(null);
-                    if (sheet === 'win' && levelNumber >= SOLO_LEVEL_COUNT) go('levels', -1);
-                    else if (sheet === 'win') play(levelNumber + 1);
-                    else play(levelNumber, daily);
-                  }}
-                >
-                  <Text style={[styles.ctaText, { color: palette.ink }]}>
-                    {sheet === 'win' ? 'Next' : 'Restart'}
-                  </Text>
-                </Pressable>
-              )}
-            </Animated.View>
-          </Pressable>
-        ) : null}
+        <ResultSheet
+          sheet={sheet}
+          daily={daily}
+          passLine={passLine}
+          palette={palette}
+          onWinNext={advanceAfterWin}
+          onRestart={() => play(levelNumber, daily)}
+        />
 
         {giftOpen ? (
-          <Pressable style={styles.veil} onPress={() => setGiftOpen(false)}>
+          <Pressable sfx="none" style={styles.veil} onPress={() => setGiftOpen(false)}>
             <View style={[styles.gift, { backgroundColor: palette.card }]}>
               <Text style={[styles.sheetTitle, { color: palette.ink }]}>🔥 {progress.streak}</Text>
               <Text style={{ color: palette.mute, fontWeight: '700', marginBottom: 12 }}>Daily claim · {DAILY_GIFT_COINS} coins</Text>
@@ -444,6 +468,171 @@ export function AppShell() {
         ) : null}
       </View>
     </SafeAreaView>
+  );
+}
+
+function ResultSheet({
+  sheet,
+  daily,
+  passLine,
+  palette,
+  wide = false,
+  onWinNext,
+  onRestart,
+}: {
+  sheet: 'win' | 'lose' | null;
+  daily: boolean;
+  passLine: string;
+  palette: (typeof PALETTE)['paper'];
+  wide?: boolean;
+  onWinNext: () => void;
+  onRestart: () => void;
+}) {
+  useEffect(() => {
+    if (sheet) playSfx('popup');
+  }, [sheet]);
+
+  return (
+    <Modal visible={sheet != null} transparent animationType="fade" onRequestClose={() => undefined}>
+      <View style={[styles.veil, styles.veilCenter]}>
+        <View style={[styles.sheet, styles.sheetCenter, wide ? desk.sheetCard : null, { backgroundColor: palette.card }]}>
+          {sheet === 'win' ? (
+            <View style={styles.hoorayWrap}>
+              <WinBlast />
+              <Text style={[styles.sheetTitle, { color: palette.ink }]}>{passLine}</Text>
+            </View>
+          ) : (
+            <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
+          )}
+          <Text style={styles.stars}>{sheet === 'win' ? '★★★' : '☆☆☆'}</Text>
+          {sheet === 'win' && daily ? null : (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={12}
+              style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}
+              onPress={() => {
+                if (sheet === 'win') onWinNext();
+                else onRestart();
+              }}
+            >
+              <Text style={[styles.ctaText, { color: palette.paper }]}>{sheet === 'win' ? 'Next' : 'Restart'}</Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function matchEndCopy(won: boolean, reason: WinReason | null): { title: string; detail: string } {
+  if (won) {
+    if (reason === 'hearts') return { title: 'You win', detail: 'Opponent is out of hearts' };
+    if (reason === 'clear') return { title: 'You win', detail: 'You cleared your arrows' };
+    if (reason === 'stuck') return { title: 'You win', detail: 'Opponent had no move' };
+    if (reason === 'leave') return { title: 'You win', detail: 'Opponent left the game' };
+    if (reason === 'rocket') return { title: 'You win', detail: 'Rocket blast' };
+    return { title: 'You win', detail: 'Match over' };
+  }
+  if (reason === 'hearts') return { title: 'You lost', detail: 'You are out of hearts' };
+  if (reason === 'clear') return { title: 'You lost', detail: 'Opponent cleared their arrows' };
+  if (reason === 'stuck') return { title: 'You lost', detail: 'No moves left' };
+  if (reason === 'leave') return { title: 'You lost', detail: 'You left the match' };
+  if (reason === 'rocket') return { title: 'You lost', detail: 'Opponent rocket blast' };
+  return { title: 'You lost', detail: 'Match over' };
+}
+
+function MatchEndSheet({
+  visible,
+  won,
+  reason,
+  note,
+  palette,
+  myId,
+  rematch,
+  onRematch,
+  onAcceptRematch,
+  onDeclineRematch,
+  onDone,
+}: {
+  visible: boolean;
+  won: boolean;
+  reason: WinReason | null;
+  note: string;
+  palette: (typeof PALETTE)['paper'];
+  myId: string;
+  rematch: { fromId: string; expiresAt: number } | null;
+  onRematch: () => void;
+  onAcceptRematch: () => void;
+  onDeclineRematch: () => void;
+  onDone: () => void;
+}) {
+  const copy = matchEndCopy(won, reason);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (visible) playSfx('popup');
+  }, [visible]);
+  useEffect(() => {
+    if (!rematch) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(timer);
+  }, [rematch?.fromId, rematch?.expiresAt]);
+
+  const secondsLeft = rematch ? Math.max(0, Math.ceil((rematch.expiresAt - now) / 1000)) : 0;
+  const iAsked = Boolean(rematch && rematch.fromId === myId);
+  const theyAsked = Boolean(rematch && rematch.fromId !== myId);
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onDone}>
+      <View style={[styles.veil, styles.veilCenter]}>
+        <View style={[styles.sheet, styles.sheetCenter, { backgroundColor: palette.card }]}>
+          {won ? (
+            <View style={styles.hoorayWrap}>
+              <WinBlast />
+              <Text style={[styles.sheetTitle, { color: palette.ink }]}>{copy.title}</Text>
+            </View>
+          ) : (
+            <Text style={[styles.sheetTitle, { color: colors.accent }]}>{copy.title}</Text>
+          )}
+          <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center', marginTop: 4 }}>{copy.detail}</Text>
+          {note ? (
+            <Text style={{ color: palette.acc, fontWeight: '800', textAlign: 'center', marginTop: 6 }}>{note}</Text>
+          ) : null}
+          <Text style={styles.stars}>{won ? '★★★' : '☆☆☆'}</Text>
+          {theyAsked ? (
+            <>
+              <Text style={{ color: palette.ink, fontWeight: '800', textAlign: 'center' }}>
+                Opponent wants a rematch ({secondsLeft}s)
+              </Text>
+              <Pressable accessibilityRole="button" onPress={onAcceptRematch} style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}>
+                <Text style={[styles.ctaText, { color: palette.paper }]}>Accept</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={onDeclineRematch} style={[styles.cta, { backgroundColor: palette.soft, alignSelf: 'stretch' }]}>
+                <Text style={[styles.ctaText, { color: palette.ink }]}>Decline</Text>
+              </Pressable>
+            </>
+          ) : iAsked ? (
+            <>
+              <Text style={{ color: palette.ink, fontWeight: '800', textAlign: 'center' }}>
+                Waiting for opponent… ({secondsLeft}s)
+              </Text>
+              <Pressable accessibilityRole="button" onPress={onDone} style={[styles.cta, { backgroundColor: palette.soft, alignSelf: 'stretch' }]}>
+                <Text style={[styles.ctaText, { color: palette.ink }]}>Done</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Pressable accessibilityRole="button" onPress={onRematch} style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}>
+                <Text style={[styles.ctaText, { color: palette.paper }]}>Rematch</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={onDone} style={[styles.cta, { backgroundColor: palette.soft, alignSelf: 'stretch' }]}>
+                <Text style={[styles.ctaText, { color: palette.ink }]}>Done</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -470,7 +659,7 @@ function WinBlast() {
           toValue: 1,
           duration: 720,
           easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
+          useNativeDriver: nativeDriver,
         }),
       ),
     ).start();
@@ -506,8 +695,8 @@ function LogoMark({ color, accent }: { color: string; accent: string }) {
   useEffect(() => {
     const beat = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 900, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: nativeDriver }),
+        Animated.timing(pulse, { toValue: 0, duration: 900, useNativeDriver: nativeDriver }),
       ]),
     );
     beat.start();
@@ -685,16 +874,18 @@ function Levels({
   wide?: boolean;
 }) {
   const starTotal = Object.values(progress.stars).reduce((sum, value) => sum + value, 0);
+  // Highest playable level. The next one is added only after this level is cleared.
   const reached = Math.min(Math.max(progress.lv, 1), SOLO_LEVEL_COUNT);
   const visible = 10;
-  const end = Math.min(SOLO_LEVEL_COUNT, Math.max(visible, reached));
-  const start = Math.max(1, end - visible + 1);
   const finished = progress.lv > SOLO_LEVEL_COUNT;
+  const end = Math.min(SOLO_LEVEL_COUNT, freePlay || finished ? Math.max(reached, visible) : reached);
+  const start = Math.max(1, end - visible + 1);
   const path = (
     <ScrollView style={{ alignSelf: 'stretch', flex: 1 }} contentContainerStyle={styles.lmap} showsVerticalScrollIndicator={false}>
-      {Array.from({ length: end - start + 1 }, (_, index) => {
+      {Array.from({ length: Math.max(0, end - start + 1) }, (_, index) => {
         const level = start + index;
-        const state = freePlay || finished || level < progress.lv ? 'done' : level === reached ? 'cur' : 'lock';
+        const state: 'done' | 'cur' | 'lock' =
+          freePlay || finished || level < progress.lv ? 'done' : level === reached ? 'cur' : 'lock';
         return (
           <View key={level} style={{ alignItems: 'center', gap: 14 }}>
             <LevelNode
@@ -711,7 +902,10 @@ function Levels({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Two players"
-                onPress={onDuel}
+                onPress={() => {
+                  if (!twoPlayer) onLocked();
+                  else onDuel();
+                }}
                 style={[styles.node, { backgroundColor: twoPlayer ? palette.acc : palette.soft, borderRadius: 18, width: 88 }]}
               >
                 <Text style={{ color: twoPlayer ? '#fff' : palette.mute, fontWeight: '800', fontSize: 18 }}>
@@ -770,8 +964,8 @@ function LevelNode({
   const opacity = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.parallel([
-      Animated.timing(opacity, { toValue: 1, delay, duration: 380, useNativeDriver: true }),
-      Animated.timing(y, { toValue: 0, delay, duration: 380, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 1, delay, duration: 380, useNativeDriver: nativeDriver }),
+      Animated.timing(y, { toValue: 0, delay, duration: 380, useNativeDriver: nativeDriver }),
     ]).start();
   }, [delay, opacity, y]);
   return (
@@ -781,9 +975,9 @@ function LevelNode({
         onPress={() => {
           if (state === 'lock') {
             Animated.sequence([
-              Animated.timing(shake, { toValue: -8, duration: 50, useNativeDriver: true }),
-              Animated.timing(shake, { toValue: 8, duration: 50, useNativeDriver: true }),
-              Animated.timing(shake, { toValue: 0, duration: 50, useNativeDriver: true }),
+              Animated.timing(shake, { toValue: -8, duration: 50, useNativeDriver: nativeDriver }),
+              Animated.timing(shake, { toValue: 8, duration: 50, useNativeDriver: nativeDriver }),
+              Animated.timing(shake, { toValue: 0, duration: 50, useNativeDriver: nativeDriver }),
             ]).start();
           }
           onPress();
@@ -797,7 +991,7 @@ function LevelNode({
         ]}
       >
         <Text style={{ color: state === 'lock' ? palette.mute : '#fff', fontWeight: '800', fontSize: 18 }}>
-          {level % 10 === 0 ? '🎁' : state === 'lock' ? '🔒' : level}
+          {state === 'lock' ? '🔒' : level % 10 === 0 ? '🎁' : level}
         </Text>
       </Pressable>
     </Animated.View>
@@ -1009,6 +1203,7 @@ function Shop({
                 key={theme.name}
                 accessibilityRole="button"
                 accessibilityLabel={theme.name}
+                sfx="option"
                 onPress={() => {
                   if (locked) {
                     onToast(`Reach level ${theme.unlock} to unlock`);
@@ -1068,6 +1263,7 @@ function Shop({
               key={theme.name}
               accessibilityRole="button"
               accessibilityLabel={theme.name}
+              sfx="option"
               onPress={() => {
                 if (locked) {
                   onToast(`Reach level ${theme.unlock} to unlock`);
@@ -1128,16 +1324,20 @@ function Settings({
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
         <View style={[styles.leaveCard, { backgroundColor: palette.card }]}>
           <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 20, textAlign: 'center' }}>Are you sure you want to delete your account?</Text>
-          <Pressable accessibilityRole="button" disabled={deleting} onPress={runDelete} style={[styles.cta, { backgroundColor: colors.red }]}>
+          <Pressable accessibilityRole="button" disabled={deleting} sfx="click" onPress={runDelete} style={[styles.cta, { backgroundColor: colors.red }]}>
             <Text style={[styles.ctaText, { color: colors.accentInk }]}>{deleting ? 'Deleting…' : 'Delete'}</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" disabled={deleting} onPress={() => setDeleteAsk(false)} style={[styles.cta, { backgroundColor: palette.soft }]}>
+          <Pressable accessibilityRole="button" disabled={deleting} sfx="option" onPress={() => setDeleteAsk(false)} style={[styles.cta, { backgroundColor: palette.soft }]}>
             <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
           </Pressable>
         </View>
       </View>
     </Modal>
   );
+
+  useEffect(() => {
+    if (deleteAsk) playSfx('popup');
+  }, [deleteAsk]);
 
   if (wide) {
     return (
@@ -1219,6 +1419,7 @@ function Settings({
                     key={theme.name}
                     accessibilityRole="button"
                     accessibilityLabel={theme.name}
+                    sfx="option"
                     onPress={() => {
                       if (!freePlay && progress.lv < theme.unlock) onToast(`Reach level ${theme.unlock} to unlock`);
                       else patchProgress({ theme: theme.name });
@@ -1370,6 +1571,7 @@ function Settings({
             key={theme.name}
             accessibilityRole="button"
             accessibilityLabel={theme.name}
+            sfx="option"
             onPress={() => {
               if (!freePlay && progress.lv < theme.unlock) onToast(`Reach level ${theme.unlock} to unlock`);
               else patchProgress({ theme: theme.name });
@@ -1438,10 +1640,10 @@ function Settings({
 function Toggle({ on, ink, soft, paper, onPress }: { on: boolean; ink: string; soft: string; paper: string; onPress: () => void }) {
   const x = useRef(new Animated.Value(on ? 22 : 0)).current;
   useEffect(() => {
-    Animated.spring(x, { toValue: on ? 22 : 0, useNativeDriver: true, speed: 18, bounciness: 8 }).start();
+    Animated.spring(x, { toValue: on ? 22 : 0, useNativeDriver: nativeDriver, speed: 18, bounciness: 8 }).start();
   }, [on, x]);
   return (
-    <Pressable accessibilityRole="switch" accessibilityState={{ checked: on }} onPress={onPress} style={[styles.tg, { backgroundColor: on ? ink : soft }]}>
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: on }} sfx="option" onPress={onPress} style={[styles.tg, { backgroundColor: on ? ink : soft }]}>
       <Animated.View style={[styles.knob, { backgroundColor: paper, transform: [{ translateX: x }] }]} />
     </Pressable>
   );
@@ -1471,11 +1673,16 @@ type NetRoom = {
   blasts: Record<Seat, number>;
   removed: string[];
   reaction: { seat: Seat; emoji: string; nonce: number } | null;
+  rematch?: { fromId: string; expiresAt: number } | null;
   players: NetPlayer[];
 };
 
-function serverUrl() {
-  return apiBase();
+const ONLINE_BOT_WAIT_MS = 10_000;
+const BOT_NAMES = ['Aria', 'Noah', 'Mina', 'Leo', 'Priya', 'Owen', 'Sasha', 'Kai', 'Jules', 'Remy', 'Nina', 'Theo'];
+const BOT_EMOJIS = ['🚀', '🐯', '👑', '🐸', '🦊', '🐼', '🦄', '🐺'];
+
+function otherNetSeat(seat: Seat): Seat {
+  return seat === 1 ? 2 : 1;
 }
 
 function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack: () => void }) {
@@ -1483,6 +1690,10 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const { user } = useSession();
   const playerName = user?.name || 'Player';
   const socketRef = useRef<Socket | null>(null);
+  const localMatchRef = useRef(false);
+  const searchingRef = useRef(false);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const myIdRef = useRef('');
   const [room, setRoom] = useState<NetRoom | null>(null);
   const [myId, setMyId] = useState('');
   const [code, setCode] = useState('');
@@ -1490,6 +1701,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const [lobby, setLobby] = useState<'menu' | 'code' | 'online'>('menu');
   const [leaveAsk, setLeaveAsk] = useState(false);
   const shortOfCoins = !canAffordMatch(progress.coins);
+  myIdRef.current = myId;
 
   useOnlineMatchPurse(
     room,
@@ -1498,6 +1710,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       setNote('You need 50 coins to play online.');
       socketRef.current?.disconnect();
       socketRef.current = null;
+      localMatchRef.current = false;
       setRoom(null);
     },
     (result) => setNote(matchResultLabel(result)),
@@ -1505,23 +1718,180 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
 
   useEffect(() => {
     return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      searchingRef.current = false;
       socketRef.current?.disconnect();
     };
   }, []);
 
+  function clearSearchTimer() {
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+  }
+
+  function dropSocket() {
+    const socket = socketRef.current;
+    if (!socket) return;
+    try {
+      socket.emit('queue-leave');
+    } catch {
+      /* ignore */
+    }
+    socket.removeAllListeners();
+    socket.disconnect();
+    socketRef.current = null;
+  }
+
+  function actingSeat(current: NetRoom, asBot?: boolean): Seat | null {
+    if (asBot) {
+      const botPlayer = current.players.find((player) => player.bot);
+      if (!botPlayer || current.turn !== botPlayer.seat) return null;
+      return botPlayer.seat;
+    }
+    const self = current.players.find((player) => player.id === myIdRef.current);
+    if (!self || current.turn !== self.seat) return null;
+    return self.seat;
+  }
+
+  function localDeadline(seconds: number) {
+    return Date.now() + Math.max(1, seconds) * 1000;
+  }
+
+  /** Successful arrow launch — only place the turn flips to the opponent. */
+  function applyLocalLaunch(id: string, ownedLeft: number, asBot?: boolean) {
+    setRoom((prev) => {
+      if (!prev?.started || prev.winnerId) return prev;
+      const seat = actingSeat(prev, asBot);
+      if (seat == null || prev.removed.includes(id)) return prev;
+      const removed = [...prev.removed, id];
+      const moveSeconds = prev.moveSeconds || 30;
+      if (Number(ownedLeft) === 0) {
+        const winner = prev.players.find((player) => player.seat === seat);
+        return { ...prev, removed, winnerId: winner?.id ?? null, winReason: 'clear', turnDeadline: null };
+      }
+      return {
+        ...prev,
+        removed,
+        turn: otherNetSeat(seat),
+        turnDeadline: localDeadline(moveSeconds),
+      };
+    });
+  }
+
+  /**
+   * Wrong tap: lose a heart, keep turn AND the same 30s deadline (one clock per move).
+   * Clock expire: lose a heart, pass turn, fresh 30s for the opponent.
+   * Third heart lost → that player is out; opponent wins.
+   */
+  function applyLocalMiss(asBot?: boolean, passTurn = false) {
+    setRoom((prev) => {
+      if (!prev?.started || prev.winnerId) return prev;
+      const seat = actingSeat(prev, asBot);
+      if (seat == null) return prev;
+      const moveSeconds = prev.moveSeconds || 30;
+      const hearts = { ...prev.hearts, [seat]: Math.max(0, (prev.hearts[seat] ?? 0) - 1) };
+      if (hearts[seat] <= 0) {
+        const winner = prev.players.find((player) => player.seat === otherNetSeat(seat));
+        return { ...prev, hearts, winnerId: winner?.id ?? null, winReason: 'hearts', turnDeadline: null };
+      }
+      if (!passTurn) {
+        return { ...prev, hearts };
+      }
+      return {
+        ...prev,
+        hearts,
+        turn: otherNetSeat(seat),
+        turnDeadline: localDeadline(moveSeconds),
+      };
+    });
+  }
+
+  function applyLocalStuck(asBot?: boolean) {
+    setRoom((prev) => {
+      if (!prev?.started || prev.winnerId) return prev;
+      const seat = actingSeat(prev, asBot);
+      if (seat == null) return prev;
+      const winner = prev.players.find((player) => player.seat === otherNetSeat(seat));
+      return { ...prev, winnerId: winner?.id ?? null, winReason: 'stuck', turnDeadline: null };
+    });
+  }
+
+  function startLocalBotMatch() {
+    if (localMatchRef.current) return;
+    localMatchRef.current = true;
+    clearSearchTimer();
+    searchingRef.current = false;
+    dropSocket();
+    const localId = `local:${Date.now()}`;
+    const botName = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
+    const botEmoji = BOT_EMOJIS[Math.floor(Math.random() * BOT_EMOJIS.length)];
+    setMyId(localId);
+    myIdRef.current = localId;
+    setNote('');
+    setLobby('menu');
+    const moveSeconds = 30;
+    setRoom({
+      code: 'PLAY',
+      seed: Math.floor(Math.random() * 1_000_000_000),
+      started: true,
+      winnerId: null,
+      winReason: null,
+      hostId: localId,
+      turn: 1,
+      turnDeadline: localDeadline(moveSeconds),
+      moveSeconds,
+      hearts: { 1: 3, 2: 3 },
+      blasts: { 1: 0, 2: 0 },
+      removed: [],
+      reaction: null,
+      players: [
+        { id: localId, name: playerName, emoji: '🚀', seat: 1, bot: false },
+        { id: `bot:${localId}`, name: botName, emoji: botEmoji, seat: 2, bot: true },
+      ],
+    });
+  }
+
+  function armBotFallback() {
+    clearSearchTimer();
+    searchTimerRef.current = setTimeout(() => {
+      searchTimerRef.current = null;
+      if (!searchingRef.current || localMatchRef.current) return;
+      startLocalBotMatch();
+    }, ONLINE_BOT_WAIT_MS);
+  }
+
   function connect() {
     const existing = socketRef.current;
     if (existing?.connected) return existing;
+    existing?.removeAllListeners();
     existing?.disconnect();
-    const socket = io(serverUrl(), { transports: ['websocket', 'polling'] });
+    localMatchRef.current = false;
+    const socket = io(apiBase(), SOCKET_OPTIONS);
     socketRef.current = socket;
-    socket.on('connect', () => setMyId(socket.id ?? ''));
-    socket.on('connect_error', () => setNote('Server'));
-    socket.on('room', (next: NetRoom) => {
-      setRoom(next);
+    socket.on('connect', () => {
+      setMyId(socket.id ?? '');
+      myIdRef.current = socket.id ?? '';
+      if (user?.id) socket.emit('here', { userId: user.id, name: playerName });
       setNote('');
     });
+    socket.on('connect_error', () => {
+      if (searchingRef.current) setNote('Looking for a match…');
+    });
+    socket.on('room', (next: NetRoom) => {
+      if (!next?.started && !next?.code) return;
+      clearSearchTimer();
+      searchingRef.current = false;
+      localMatchRef.current = false;
+      setRoom(next);
+      setNote('');
+      setLobby('menu');
+    });
     socket.on('error_msg', (message: string) => setNote(message));
+    socket.on('rematch_failed', (payload: { reason?: string } | undefined) => {
+      setNote(payload?.reason === 'declined' ? 'Rematch declined' : 'Rematch not accepted');
+    });
     return socket;
   }
 
@@ -1559,16 +1929,24 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     }
     setNote('');
     setLobby('online');
+    setRoom(null);
+    localMatchRef.current = false;
+    searchingRef.current = true;
+    armBotFallback();
     const socket = connect();
-    const send = () => socket.emit('queue', { name: playerName, emoji: '🚀', coins: coinBalance() });
+    const send = () => {
+      if (!searchingRef.current || localMatchRef.current) return;
+      socket.emit('queue', { name: playerName, emoji: '🚀', coins: coinBalance() });
+    };
     if (socket.connected) send();
     else socket.once('connect', send);
   }
 
   function cancelSearch() {
-    socketRef.current?.emit('queue-leave');
-    socketRef.current?.disconnect();
-    socketRef.current = null;
+    clearSearchTimer();
+    searchingRef.current = false;
+    dropSocket();
+    localMatchRef.current = false;
     setLobby('menu');
     setNote('');
   }
@@ -1576,11 +1954,68 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const level = useMemo(() => (room?.started ? builtDuel(room.seed) : null), [room?.seed, room?.started]);
   const me = room?.players.find((player) => player.id === myId);
   const you: Seat = me?.seat === 2 ? 2 : 1;
-  const host = myId !== '' && room?.hostId === myId;
   const winner = room?.players.find((player) => player.id === room.winnerId);
   const bot = room?.players.find((player) => player.bot);
   const removed = room?.removed;
   const seatName = (seat: Seat) => room?.players.find((player) => player.seat === seat)?.name || String(seat);
+  const botPlanRef = useRef<BotPlan | null>(null);
+  const botMatchKey = bot && room ? `${room.code}:${room.seed}` : '';
+  const matchStartKey = room?.started ? `${room.code}:${room.seed}` : '';
+
+  useEffect(() => {
+    if (!botMatchKey) {
+      botPlanRef.current = null;
+      return;
+    }
+    botPlanRef.current = makeBotPlan();
+  }, [botMatchKey]);
+
+  useEffect(() => {
+    if (matchStartKey) playSfx('start');
+  }, [matchStartKey]);
+
+  // Every local turn (human or bot) must have a live countdown deadline.
+  useEffect(() => {
+    if (!localMatchRef.current || !room?.started || room.winnerId) return;
+    const seconds = room.moveSeconds || 30;
+    if (seconds <= 0) return;
+    if (room.turnDeadline != null && room.turnDeadline > Date.now() + 200) return;
+    setRoom((prev) => {
+      if (!prev?.started || prev.winnerId) return prev;
+      if (prev.turnDeadline != null && prev.turnDeadline > Date.now() + 200) return prev;
+      return { ...prev, turnDeadline: localDeadline(prev.moveSeconds || 30) };
+    });
+  }, [room?.started, room?.winnerId, room?.turn, room?.turnDeadline, room?.moveSeconds]);
+
+  useEffect(() => {
+    if (!localMatchRef.current || !room?.started || room.winnerId || room.turnDeadline == null) return;
+    const delay = Math.max(0, room.turnDeadline - Date.now());
+    const turnAtArm = room.turn;
+    const timer = setTimeout(() => {
+      if (!localMatchRef.current) return;
+      setRoom((prev) => {
+        if (!prev?.started || prev.winnerId || prev.turn !== turnAtArm) return prev;
+        const botSeat = prev.players.find((player) => player.bot)?.seat;
+        const asBot = botSeat != null && prev.turn === botSeat;
+        const seat = asBot ? botSeat : prev.players.find((player) => !player.bot)?.seat;
+        if (seat == null) return prev;
+        const moveSeconds = prev.moveSeconds || 30;
+        const hearts = { ...prev.hearts, [seat]: Math.max(0, (prev.hearts[seat] ?? 0) - 1) };
+        if (hearts[seat] <= 0) {
+          const winner = prev.players.find((player) => player.seat === otherNetSeat(seat));
+          return { ...prev, hearts, winnerId: winner?.id ?? null, winReason: 'hearts', turnDeadline: null };
+        }
+        // Clock expired → pass turn so the opponent (or bot) can move.
+        return {
+          ...prev,
+          hearts,
+          turn: otherNetSeat(seat),
+          turnDeadline: localDeadline(moveSeconds),
+        };
+      });
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [room?.started, room?.winnerId, room?.turn, room?.turnDeadline]);
 
   useEffect(() => {
     if (!room?.started || room.winnerId || !bot || room.turn !== bot.seat || !removed) return;
@@ -1588,23 +2023,83 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     if (!board) return;
     const taken = removed.slice();
     const seat = bot.seat;
+    const plan = botPlanRef.current ?? makeBotPlan();
+    const action = chooseBotAction(board, taken, seat, plan);
+    const delay = action?.delayMs ?? 1200;
     const timer = setTimeout(() => {
-      const choice = chooseBotMove(board, taken, seat);
-      if (!choice) socketRef.current?.emit('stuck', { asBot: true });
-      else socketRef.current?.emit('launch', { id: choice.id, ownedLeft: choice.ownedLeft, asBot: true });
-    }, botThinkMs());
+      if (!action) {
+        if (localMatchRef.current) applyLocalStuck(true);
+        else socketRef.current?.emit('stuck', { asBot: true });
+        return;
+      }
+      // Bot always launches on its turn; turn switches only after this launch.
+      if (localMatchRef.current) applyLocalLaunch(action.id, action.ownedLeft, true);
+      else socketRef.current?.emit('launch', { id: action.id, ownedLeft: action.ownedLeft, asBot: true });
+    }, delay);
     return () => clearTimeout(timer);
+    // Only re-plan when the turn or board changes — not on heart ticks.
   }, [room?.started, room?.winnerId, room?.turn, room?.seed, removed, bot]);
 
   function exitMatch() {
     setLeaveAsk(false);
-    socketRef.current?.disconnect();
-    socketRef.current = null;
+    dropSocket();
+    localMatchRef.current = false;
+    setRoom(null);
     onBack();
   }
 
+  function emitLaunch(id: string, ownedLeft: number) {
+    if (localMatchRef.current) applyLocalLaunch(id, ownedLeft);
+    else socketRef.current?.emit('launch', { id, ownedLeft });
+  }
+
+  function emitMiss() {
+    if (localMatchRef.current) applyLocalMiss();
+    else socketRef.current?.emit('miss');
+  }
+
+  function emitTurnTimeout() {
+    if (localMatchRef.current) {
+      const botSeat = room?.players.find((player) => player.bot)?.seat;
+      applyLocalMiss(botSeat != null && room?.turn === botSeat, true);
+      return;
+    }
+    socketRef.current?.emit('miss', { passTurn: true });
+  }
+
+  function emitStuck() {
+    if (localMatchRef.current) applyLocalStuck();
+    else socketRef.current?.emit('stuck');
+  }
+
+  function requestRematch() {
+    if (!canAffordMatch()) {
+      setNote('You need 50 coins to play online.');
+      return;
+    }
+    if (localMatchRef.current) {
+      startLocalBotMatch();
+      return;
+    }
+    setNote('Waiting for opponent…');
+    socketRef.current?.emit('rematch-ask', { coins: coinBalance() });
+  }
+
+  function acceptRematch() {
+    if (!canAffordMatch()) {
+      setNote('You need 50 coins to play online.');
+      return;
+    }
+    socketRef.current?.emit('rematch-accept', { coins: coinBalance() });
+  }
+
+  function declineRematch() {
+    socketRef.current?.emit('rematch-decline');
+    setNote('Rematch declined');
+  }
+
   function goBack() {
-    if (room?.started && !room.winnerId) {
+    if (room && !room.winnerId) {
       setLeaveAsk(true);
       return;
     }
@@ -1625,31 +2120,22 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   const foe = room?.players.find((player) => player.seat !== you);
-  const botThinking = Boolean(room?.started && !room.winnerId && bot && room.turn === bot.seat);
-  const opponentLeft = Boolean(room?.started && room.winReason === 'leave' && room.winnerId === myId);
+  const foeLabel = foe ? `${foe.emoji} ${foe.name}` : '👥';
 
   return (
-    <View style={[styles.pad, { flex: 1, paddingBottom: 16 }]}>
+    <View style={[styles.pad, { flex: 1, paddingBottom: 16, position: 'relative' }]}>
       <View style={styles.bar}>
         <Pressable accessibilityRole="button" onPress={goBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
           <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
         </Pressable>
-        <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>
-          {winner ? (winner.id === myId ? 'You win' : 'Opponent') : foe && room?.started ? `${foe.emoji} Opponent` : '👥'}
+        <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18, flex: 1, textAlign: 'center' }} numberOfLines={1}>
+          {winner ? (winner.id === myId ? 'You win' : `${winner.emoji} ${winner.name}`) : room?.started ? foeLabel : '👥'}
         </Text>
         <View style={{ width: 44 }} />
       </View>
-      {note ? <Text style={{ color: palette.acc, fontWeight: '800', textAlign: 'center' }}>{note}</Text> : null}
-      {opponentLeft ? (
-        <View style={styles.leaveNotice}>
-          <WinBlast />
-          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18, textAlign: 'center', zIndex: 1 }}>Opponent left the game</Text>
-          <Text style={{ color: palette.acc, fontWeight: '800', fontSize: 16, textAlign: 'center', zIndex: 1 }}>You win</Text>
-        </View>
-      ) : null}
-      {botThinking ? (
-        <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>{bot?.name} is thinking…</Text>
-      ) : null}
+      <Text style={{ color: palette.acc, fontWeight: '800', textAlign: 'center', minHeight: 20, opacity: note ? 1 : 0 }}>
+        {note || ' '}
+      </Text>
       {!room && lobby === 'menu' ? (
         <View style={{ gap: 12 }}>
           <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
@@ -1689,9 +2175,6 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       {!room && lobby === 'online' ? (
         <View style={{ gap: 12, paddingTop: 28, alignItems: 'center' }}>
           <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22 }}>Finding a player…</Text>
-          <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
-            If nobody else is waiting, you play our bot.
-          </Text>
           <Pressable accessibilityRole="button" onPress={cancelSearch} style={[styles.cta, { backgroundColor: palette.soft, alignSelf: 'stretch' }]}>
             <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
           </Pressable>
@@ -1713,6 +2196,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           emoji={{ 1: '⚫', 2: '🔴' }}
           you={you}
           moveSeconds={room.moveSeconds || 30}
+          finished={room.winnerId != null}
           disabled={room.winnerId != null || room.turn !== you}
           sync={{
             turn: room.turn,
@@ -1722,51 +2206,37 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
             deadline: room.turnDeadline,
           }}
           reaction={room.reaction}
-          onLaunch={(id, info) => socketRef.current?.emit('launch', { id, ownedLeft: info.ownedLeft })}
-          onMiss={() => socketRef.current?.emit('miss')}
-          onStuck={() => socketRef.current?.emit('stuck')}
+          onLaunch={(id, info) => emitLaunch(id, info.ownedLeft)}
+          onMiss={emitMiss}
+          onTurnTimeout={emitTurnTimeout}
+          onStuck={emitStuck}
           onWin={() => {
             const bonus = recordGameClear();
             if (bonus > 0) setNote(`+${bonus} coins`);
           }}
-          onNewPuzzle={
-            host && room.winnerId
-              ? () => {
-                  if (!canAffordMatch()) {
-                    setNote('You need 50 coins to play online.');
-                    return;
-                  }
-                  socketRef.current?.emit('rematch', { coins: coinBalance() });
-                }
-              : undefined
-          }
-          newPuzzleLabel="↺"
         />
       ) : null}
-      {leaveAsk ? (
-        <View style={[styles.veil, styles.leaveAsk]}>
-          <View style={[styles.leaveCard, { backgroundColor: palette.card }]}>
-            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 20, textAlign: 'center' }}>Are you sure you want to leave?</Text>
-            <Pressable accessibilityRole="button" onPress={exitMatch} style={[styles.cta, { backgroundColor: colors.accent }]}>
-              <Text style={[styles.ctaText, { color: '#fff' }]}>Leave</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => setLeaveAsk(false)} style={[styles.cta, { backgroundColor: palette.soft }]}>
-              <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
-      {room?.started && !level && host ? (
-        <Pressable accessibilityRole="button" onPress={() => {
-          if (!canAffordMatch()) {
-            setNote('You need 50 coins to play online.');
-            return;
-          }
-          socketRef.current?.emit('rematch', { coins: coinBalance() });
-        }} style={[styles.cta, { backgroundColor: palette.ink }]}>
-          <Text style={[styles.ctaText, { color: palette.paper }]}>↺</Text>
-        </Pressable>
-      ) : null}
+      <LeaveConfirm
+        visible={leaveAsk}
+        cardColor={palette.card}
+        inkColor={palette.ink}
+        softColor={palette.soft}
+        onLeave={exitMatch}
+        onCancel={() => setLeaveAsk(false)}
+      />
+      <MatchEndSheet
+        visible={Boolean(room?.started && (room.winnerId || room.winReason === 'draw'))}
+        won={Boolean(winner && winner.id === myId)}
+        reason={room?.winReason ?? null}
+        note={note}
+        palette={palette}
+        myId={myId}
+        rematch={room?.rematch ?? null}
+        onRematch={requestRematch}
+        onAcceptRematch={acceptRematch}
+        onDeclineRematch={declineRematch}
+        onDone={exitMatch}
+      />
     </View>
   );
 }
@@ -1777,8 +2247,8 @@ function TapFinger({ x, y, cell }: { x: number; y: number; cell: number }) {
     const loop = Animated.loop(
       Animated.sequence([
         Animated.delay(280),
-        Animated.timing(press, { toValue: 1, duration: 380, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.timing(press, { toValue: 0, duration: 260, useNativeDriver: true }),
+        Animated.timing(press, { toValue: 1, duration: 380, easing: Easing.out(Easing.quad), useNativeDriver: nativeDriver }),
+        Animated.timing(press, { toValue: 0, duration: 260, useNativeDriver: nativeDriver }),
       ]),
     );
     loop.start();
@@ -1847,6 +2317,7 @@ function Game({
   const [hearts, setHearts] = useState(3);
   const [hintId, setHintId] = useState<string | null>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
+  const [leaveAsk, setLeaveAsk] = useState(false);
   const ended = useRef(false);
   const arrowsRef = useRef(arrows);
   arrowsRef.current = arrows;
@@ -1855,14 +2326,14 @@ function Game({
     setArrows(level.arrows);
     setHearts(3);
     setHintId(null);
+    setLeaveAsk(false);
     ended.current = false;
+    playSfx('start');
   }, [level]);
 
   const total = level.arrows.length;
   const cleared = total - arrows.length;
-  const cellFloor = level.rows > 9 ? 6 : 8;
-  const fitted = Math.max(cellFloor, Math.floor(Math.min((box.w || (wide ? 640 : 320)) / level.cols, (box.h || 420) / level.rows)));
-  const cell = wide ? Math.min(92, fitted) : fitted;
+  const cell = playableCellSize(box.w || (wide ? 640 : 320), box.h || 420, level.cols, level.rows, wide ? 92 : 56);
   const teach = levelNumber === 1 && !daily && arrows.length > 0;
   const guide = teach ? freeArrows({ rows: level.rows, cols: level.cols, arrows })[0] : undefined;
   const head = guide?.cells[guide.cells.length - 1];
@@ -1872,6 +2343,14 @@ function Game({
     ended.current = true;
     if (kind === 'win') onWin(hearts);
     else onLose();
+  }
+
+  function requestBack() {
+    if (ended.current) {
+      onBack();
+      return;
+    }
+    setLeaveAsk(true);
   }
 
   function pressHint() {
@@ -1911,11 +2390,22 @@ function Game({
     </View>
   );
 
+  const leave = (
+    <LeaveConfirm
+      visible={leaveAsk}
+      cardColor={palette.card}
+      inkColor={palette.ink}
+      softColor={palette.soft}
+      onLeave={onBack}
+      onCancel={() => setLeaveAsk(false)}
+    />
+  );
+
   if (wide) {
     return (
       <View style={desk.game}>
         <View style={[desk.gameSide, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-          <Pressable accessibilityRole="button" onPress={onBack} style={[styles.chip, { backgroundColor: palette.soft, alignSelf: 'flex-start' }]}>
+          <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.chip, { backgroundColor: palette.soft, alignSelf: 'flex-start' }]}>
             <Text style={[styles.chipText, { color: palette.ink }]}>Back</Text>
           </Pressable>
           <View style={{ gap: 8 }}>
@@ -1939,16 +2429,17 @@ function Game({
           </View>
         </View>
         <View style={[desk.gameStage, { backgroundColor: palette.paper, borderColor: palette.soft, overflow: 'hidden' }]} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
-          <BoardZoom>{board}</BoardZoom>
+          <BoardZoom cellSize={cell}>{board}</BoardZoom>
         </View>
+        {leave}
       </View>
     );
   }
 
   return (
-    <View style={[styles.pad, { flex: 1, paddingBottom: navSpace ? 96 : 24 }]}>
+    <View style={[styles.pad, { flex: 1, paddingBottom: navSpace ? 96 : 24, position: 'relative' }]}>
       <View style={styles.bar}>
-        <Pressable accessibilityRole="button" onPress={onBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
+        <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
           <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
         </Pressable>
         <View style={{ alignItems: 'center' }}>
@@ -1963,7 +2454,7 @@ function Game({
         style={[styles.stage, { overflow: 'hidden' }]}
         onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
       >
-        <BoardZoom>{board}</BoardZoom>
+        <BoardZoom cellSize={cell}>{board}</BoardZoom>
       </View>
       <View style={styles.foot}>
         <View style={[styles.meter, { flex: 1, backgroundColor: palette.soft }]}>
@@ -1976,6 +2467,7 @@ function Game({
           </View>
         </Pressable>
       </View>
+      {leave}
     </View>
   );
 }
@@ -1985,8 +2477,8 @@ function Rise({ index, children }: { index: number; children: ReactNode }) {
   const opacity = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.parallel([
-      Animated.timing(opacity, { toValue: 1, delay: index * 60, duration: 420, useNativeDriver: true }),
-      Animated.timing(y, { toValue: 0, delay: index * 60, duration: 420, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 1, delay: index * 60, duration: 420, useNativeDriver: nativeDriver }),
+      Animated.timing(y, { toValue: 0, delay: index * 60, duration: 420, useNativeDriver: nativeDriver }),
     ]).start();
   }, [index, opacity, y]);
   return <Animated.View style={{ opacity, transform: [{ translateY: y }] }}>{children}</Animated.View>;
@@ -2073,8 +2565,26 @@ const styles = StyleSheet.create({
   foot: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 10 },
   hintb: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
   hintCount: { position: 'absolute', top: -2, right: -2, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  veil: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end', zIndex: 9 },
+  veil: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+    zIndex: 9,
+  },
+  veilCenter: { justifyContent: 'center', alignItems: 'center', padding: 24 },
   sheet: { borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 26, alignItems: 'center' },
+  sheetCenter: {
+    borderRadius: 28,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    width: '100%',
+    maxWidth: 360,
+    marginHorizontal: 24,
+  },
   sheetTitle: { fontSize: 30, fontWeight: '800' },
   hoorayWrap: { height: 72, alignItems: 'center', justifyContent: 'center' },
   leaveNotice: { minHeight: 96, alignItems: 'center', justifyContent: 'center', overflow: 'visible', gap: 2 },
@@ -2114,7 +2624,7 @@ const desk = StyleSheet.create({
   panel: { borderRadius: 28, borderWidth: 1, padding: 22, gap: 12 },
   packRow: { flexDirection: 'row', gap: 16 },
   packCard: { flex: 1, borderRadius: 24, borderWidth: 1, padding: 22, gap: 8, minHeight: 150, justifyContent: 'space-between' },
-  game: { flex: 1, flexDirection: 'row', gap: 22, padding: 28 },
+  game: { flex: 1, flexDirection: 'row', gap: 22, padding: 28, position: 'relative' },
   gameSide: { width: 280, borderRadius: 28, borderWidth: 1, padding: 22, justifyContent: 'space-between' },
   gameStage: { flex: 1, borderRadius: 28, borderWidth: 1, alignItems: 'center', justifyContent: 'center', minWidth: 0 },
   veilCenter: { justifyContent: 'center', alignItems: 'center' },
