@@ -15,7 +15,23 @@ export type User = {
   token?: string;
 };
 
-export type AuthFailure = 'name' | 'taken' | 'email' | 'password' | 'exists' | 'credentials' | 'unknown' | 'unknownName' | 'wrong' | 'storage' | 'google' | 'blocked';
+export type AuthFailure =
+  | 'name'
+  | 'taken'
+  | 'email'
+  | 'password'
+  | 'exists'
+  | 'credentials'
+  | 'unknown'
+  | 'unknownName'
+  | 'wrong'
+  | 'storage'
+  | 'google'
+  | 'blocked'
+  | 'code'
+  | 'expired'
+  | 'mail'
+  | 'unverified';
 
 type Account = User & {
   salt: string;
@@ -32,7 +48,7 @@ export const AUTH_MESSAGES: Record<AuthFailure, string> = {
   taken: 'Username already exists.',
   email: 'Enter a valid email address.',
   password: 'Use at least 8 characters, including a letter and a number.',
-  exists: 'An account with this email already exists.',
+  exists: 'Your account is already registered. Please sign in to continue.',
   credentials: 'Email or password is incorrect.',
   unknown: 'This email is not registered.',
   unknownName: 'This username is not registered.',
@@ -40,6 +56,10 @@ export const AUTH_MESSAGES: Record<AuthFailure, string> = {
   storage: 'Could not save your account on this device.',
   google: 'Google sign-in did not finish. Try again.',
   blocked: 'This account is blocked.',
+  code: 'That verification code is incorrect.',
+  expired: 'This code expired. Request a new one.',
+  mail: 'Could not send the verification email. Check the server is running and SMTP is set.',
+  unverified: 'Registered but not verified. Please verify your email.',
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

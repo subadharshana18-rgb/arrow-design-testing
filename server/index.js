@@ -3,7 +3,7 @@ const http = require('http');
 const cors = require('cors');
 const { Server } = require('socket.io');
 const { openDatabase, saveDatabase } = require('./db');
-const { registerAdmin, bootstrapAdmins } = require('./admin');
+const { registerAdmin, bootstrapAdmins, sendMail, smtpReady } = require('./admin');
 
 const app = express();
 app.use(cors());
@@ -156,6 +156,153 @@ app.post('/auth/username', (req, res) => {
   if (!owner) database.run('INSERT INTO usernames (name_key, user_id) VALUES (?, ?)', [key, id]);
   saveDatabase(database);
   res.json({ ok: true });
+});
+
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const VERIFY_TTL_MS = 10 * 60 * 1000;
+const VERIFY_MAX_ATTEMPTS = 5;
+
+function emailTaken(db, email) {
+  const stmt = db.prepare('SELECT id FROM users WHERE lower(email) = ? AND is_guest = 0');
+  stmt.bind([email]);
+  const taken = stmt.step();
+  stmt.free();
+  return taken;
+}
+
+function makeVerifyCode() {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+/** Pending signup that got a code but never finished verify. */
+function pendingVerification(db, login) {
+  const value = String(login || '').trim();
+  if (!value) return null;
+  const stmt = value.includes('@')
+    ? db.prepare('SELECT email, name, expires_at FROM email_verifications WHERE lower(email) = ?')
+    : db.prepare('SELECT email, name, expires_at FROM email_verifications WHERE lower(name) = ?');
+  stmt.bind([value.toLowerCase()]);
+  if (!stmt.step()) {
+    stmt.free();
+    return null;
+  }
+  const row = stmt.getAsObject();
+  stmt.free();
+  if (String(row.expires_at) < new Date().toISOString()) {
+    db.run('DELETE FROM email_verifications WHERE email = ?', [String(row.email)]);
+    saveDatabase(db);
+    return null;
+  }
+  return { email: String(row.email), name: String(row.name) };
+}
+
+app.post('/auth/register/pending', (req, res) => {
+  if (!database) {
+    res.status(503).json({ error: 'storage' });
+    return;
+  }
+  const login = String(req.body?.login || req.body?.email || '').trim();
+  const pending = pendingVerification(database, login);
+  if (!pending) {
+    res.json({ pending: false });
+    return;
+  }
+  res.json({ pending: true, email: pending.email, name: pending.name });
+});
+
+app.post('/auth/register/send-code', async (req, res) => {
+  if (!database) {
+    res.status(503).json({ error: 'storage' });
+    return;
+  }
+  if (!smtpReady()) {
+    res.status(503).json({ error: 'mail' });
+    return;
+  }
+  const name = String(req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!USERNAME.test(name)) {
+    res.status(400).json({ error: 'name' });
+    return;
+  }
+  if (!EMAIL_OK.test(email) || email.length > 80) {
+    res.status(400).json({ error: 'email' });
+    return;
+  }
+  if (emailTaken(database, email)) {
+    res.status(409).json({ error: 'exists' });
+    return;
+  }
+  const owner = usernameOwner(database, name);
+  if (owner) {
+    res.status(409).json({ error: 'taken' });
+    return;
+  }
+  const code = makeVerifyCode();
+  const expiresAt = new Date(Date.now() + VERIFY_TTL_MS).toISOString();
+  database.run('DELETE FROM email_verifications WHERE email = ?', [email]);
+  database.run(
+    'INSERT INTO email_verifications (email, name, code, attempts, expires_at) VALUES (?, ?, ?, 0, ?)',
+    [email, name, code, expiresAt],
+  );
+  saveDatabase(database);
+  const sent = await sendMail(
+    email,
+    'Your Dual Dart verification code',
+    `Hi ${name},\n\nYour verification code is: ${code}\n\nIt expires in 10 minutes.\n\nIf you did not create a Dual Dart account, you can ignore this email.`,
+  );
+  if (!sent) {
+    database.run('DELETE FROM email_verifications WHERE email = ?', [email]);
+    saveDatabase(database);
+    res.status(503).json({ error: 'mail' });
+    return;
+  }
+  res.json({ ok: true, expiresIn: Math.floor(VERIFY_TTL_MS / 1000) });
+});
+
+app.post('/auth/register/verify-code', (req, res) => {
+  if (!database) {
+    res.status(503).json({ error: 'storage' });
+    return;
+  }
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const code = String(req.body?.code || '').trim();
+  if (!EMAIL_OK.test(email) || !/^\d{6}$/.test(code)) {
+    res.status(400).json({ error: 'code' });
+    return;
+  }
+  const stmt = database.prepare('SELECT name, code, attempts, expires_at FROM email_verifications WHERE email = ?');
+  stmt.bind([email]);
+  if (!stmt.step()) {
+    stmt.free();
+    res.status(400).json({ error: 'expired' });
+    return;
+  }
+  const row = stmt.getAsObject();
+  stmt.free();
+  if (String(row.expires_at) < new Date().toISOString()) {
+    database.run('DELETE FROM email_verifications WHERE email = ?', [email]);
+    saveDatabase(database);
+    res.status(400).json({ error: 'expired' });
+    return;
+  }
+  const attempts = Number(row.attempts || 0);
+  if (attempts >= VERIFY_MAX_ATTEMPTS) {
+    database.run('DELETE FROM email_verifications WHERE email = ?', [email]);
+    saveDatabase(database);
+    res.status(400).json({ error: 'expired' });
+    return;
+  }
+  if (String(row.code) !== code) {
+    database.run('UPDATE email_verifications SET attempts = ? WHERE email = ?', [attempts + 1, email]);
+    saveDatabase(database);
+    res.status(400).json({ error: 'code' });
+    return;
+  }
+  // Code is good — consume it so it cannot be reused.
+  database.run('DELETE FROM email_verifications WHERE email = ?', [email]);
+  saveDatabase(database);
+  res.json({ ok: true, name: String(row.name || '') });
 });
 
 app.post('/auth/username/release', (req, res) => {

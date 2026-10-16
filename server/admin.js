@@ -274,6 +274,23 @@ function registerAdmin(app, { getDb, save, io, rooms, live }) {
       ? first(database, 'SELECT * FROM users WHERE lower(email) = ? AND is_guest = 0', [login.toLowerCase()])
       : first(database, 'SELECT * FROM users WHERE is_guest = 0 AND (lower(name) = ? OR lower(name_change) = ?)', [login.toLowerCase(), login.toLowerCase()]);
     if (!user) {
+      // Started signup (code emailed) but never verified — guide them back to the code step.
+      const pendingStmt = login.includes('@')
+        ? database.prepare('SELECT email, name, expires_at FROM email_verifications WHERE lower(email) = ?')
+        : database.prepare('SELECT email, name, expires_at FROM email_verifications WHERE lower(name) = ?');
+      pendingStmt.bind([login.toLowerCase()]);
+      if (pendingStmt.step()) {
+        const row = pendingStmt.getAsObject();
+        pendingStmt.free();
+        if (String(row.expires_at) >= new Date().toISOString()) {
+          res.status(403).json({ error: 'unverified', email: String(row.email), name: String(row.name) });
+          return;
+        }
+        database.run('DELETE FROM email_verifications WHERE email = ?', [String(row.email)]);
+        save();
+      } else {
+        pendingStmt.free();
+      }
       res.status(404).json({ error: 'unknown' });
       return;
     }
@@ -778,7 +795,12 @@ async function sendMail(to, subject, message) {
   let nodemailer;
   try {
     nodemailer = require('nodemailer');
-  } catch {
+  } catch (error) {
+    console.error('[mail] nodemailer missing', error?.message || error);
+    return false;
+  }
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    console.error('[mail] SMTP_USER / SMTP_PASS not set');
     return false;
   }
   try {
@@ -789,15 +811,16 @@ async function sendMail(to, subject, message) {
       auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
     });
     await transport.sendMail({
-      from: process.env.SMTP_USER,
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
       to,
       subject,
       text: message,
     });
     return true;
-  } catch {
+  } catch (error) {
+    console.error('[mail] send failed', error?.message || error);
     return false;
   }
 }
 
-module.exports = { registerAdmin, bootstrapAdmins, USERNAME };
+module.exports = { registerAdmin, bootstrapAdmins, USERNAME, sendMail, smtpReady };

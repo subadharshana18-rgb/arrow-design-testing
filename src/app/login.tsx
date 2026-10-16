@@ -15,6 +15,7 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({});
+  const [pendingVerify, setPendingVerify] = useState<{ email: string; name: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [guesting, setGuesting] = useState(false);
   const [showReset, setShowReset] = useState(false);
@@ -23,6 +24,7 @@ export default function LoginScreen() {
 
   function clear(key: 'email' | 'password') {
     setErrors((current) => ({ ...current, [key]: undefined, form: undefined }));
+    setPendingVerify(null);
   }
 
   async function submit() {
@@ -34,10 +36,12 @@ export default function LoginScreen() {
     if (!password) next.password = 'Enter your password.';
     if (next.email || next.password) {
       setErrors(next);
+      setPendingVerify(null);
       return;
     }
 
     setSubmitting(true);
+    setPendingVerify(null);
     try {
       const error = await signIn(email, password);
       if (error === 'super') {
@@ -46,6 +50,12 @@ export default function LoginScreen() {
       }
       if (error === 'admin') {
         router.replace('/admin');
+        return;
+      }
+      if (error && typeof error === 'object' && 'unverified' in error) {
+        setPendingVerify({ email: error.email, name: error.name });
+        setErrors({ form: AUTH_MESSAGES.unverified });
+        setSubmitting(false);
         return;
       }
       if (error) {
@@ -111,6 +121,20 @@ export default function LoginScreen() {
       }}
       below={
         <View style={{ gap: 12 }}>
+          {pendingVerify ? (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => {
+                router.push({
+                  pathname: '/signup',
+                  params: { verify: '1', email: pendingVerify.email, name: pendingVerify.name },
+                });
+              }}
+            >
+              <Text style={styles.verifyLink}>Enter verification code</Text>
+            </Pressable>
+          ) : null}
           <ContinueWithGoogle disabled={submitting || guesting} />
           <PlayAsGuest disabled={submitting} onPending={setGuesting} />
           <LegalAgreement lead="Read the" />
@@ -138,6 +162,7 @@ function fieldErrors(error: AuthFailure) {
   if (error === 'email' || error === 'unknown' || error === 'name' || error === 'unknownName') return { email: AUTH_MESSAGES[error] };
   if (error === 'wrong') return { password: AUTH_MESSAGES.wrong };
   if (error === 'credentials') return { form: AUTH_MESSAGES.credentials };
+  if (error === 'unverified') return { form: AUTH_MESSAGES.unverified };
   return { form: AUTH_MESSAGES[error] };
 }
 
@@ -155,6 +180,13 @@ const styles = StyleSheet.create({
     color: colors.ink,
     fontWeight: '800',
     fontSize: 14,
+  },
+  verifyLink: {
+    color: colors.teal,
+    fontWeight: '800',
+    fontSize: 15,
+    textAlign: 'center',
+    textDecorationLine: 'underline',
   },
   resetNote: {
     color: colors.muted,

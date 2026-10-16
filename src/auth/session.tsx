@@ -10,10 +10,16 @@ import { deviceStore, SESSION_KEY, useStorageState } from './storage';
 type SessionValue = {
   user: User | null;
   isLoading: boolean;
-  signIn: (email: string, password: string) => Promise<AuthFailure | 'admin' | 'super' | null>;
+  signIn: (
+    email: string,
+    password: string,
+  ) => Promise<AuthFailure | 'admin' | 'super' | { unverified: true; email: string; name: string } | null>;
   invite: { code: string; from: string } | null;
   clearInvite: () => void;
-  signUp: (name: string, email: string, password: string) => Promise<AuthFailure | null>;
+  /** Step 1: send a 6-digit code to the email (does not create the account yet). */
+  beginSignUp: (name: string, email: string) => Promise<AuthFailure | null>;
+  /** Step 2: verify the code, then create the account. */
+  completeSignUp: (name: string, email: string, password: string, code: string) => Promise<AuthFailure | null>;
   continueAsGuest: () => Promise<AuthFailure | null>;
   continueWithGoogle: (profile: { sub: string; email: string; name: string }) => Promise<AuthFailure | 'admin' | 'super' | null>;
   rename: (name: string) => Promise<AuthFailure | null>;
@@ -110,7 +116,10 @@ function parseUser(session: string | null): User | null {
   return null;
 }
 
-async function serverLogin(email: string, password: string): Promise<{ role: Role; user: User } | 'blocked' | 'unknown' | 'wrong' | null> {
+async function serverLogin(
+  email: string,
+  password: string,
+): Promise<{ role: Role; user: User } | 'blocked' | 'unknown' | 'wrong' | 'unverified' | { unverified: true; email: string; name: string } | null> {
   if (!canReachAccountServer() && Platform.OS === 'web') return null;
   try {
     const response = await fetch(`${apiBase()}/auth/login`, {
@@ -118,7 +127,13 @@ async function serverLogin(email: string, password: string): Promise<{ role: Rol
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
-    if (response.status === 403) return 'blocked';
+    if (response.status === 403) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string; email?: string; name?: string };
+      if (body.error === 'unverified' && body.email && body.name) {
+        return { unverified: true, email: body.email, name: body.name };
+      }
+      return 'blocked';
+    }
     if (response.status === 404) return 'unknown';
     if (response.status === 401) return 'wrong';
     if (!response.ok) return null;
@@ -137,6 +152,23 @@ async function serverLogin(email: string, password: string): Promise<{ role: Rol
         token: body.token,
       },
     };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPendingVerification(login: string): Promise<{ email: string; name: string } | null> {
+  if (!canReachAccountServer() && Platform.OS === 'web') return null;
+  try {
+    const response = await fetch(`${apiBase()}/auth/register/pending`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ login: login.trim() }),
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { pending?: boolean; email?: string; name?: string };
+    if (!body.pending || !body.email || !body.name) return null;
+    return { email: body.email, name: body.name };
   } catch {
     return null;
   }
@@ -238,17 +270,64 @@ export function SessionProvider({ children }: PropsWithChildren) {
         }
         const remote = await serverLogin(email, password);
         if (remote === 'blocked') return 'blocked';
-        if (remote && typeof remote === 'object') {
+        if (remote && typeof remote === 'object' && 'unverified' in remote) return remote;
+        if (remote && typeof remote === 'object' && 'user' in remote) {
           setSession(JSON.stringify(remote.user));
           return remote.role === 'user' ? null : remote.role;
         }
         if (result.error !== 'unknown' && result.error !== 'unknownName' && result.error !== 'wrong') return result.error;
         if (result.error === 'wrong' || remote === 'wrong') return 'wrong';
-        if (result.error === 'unknownName') return 'unknownName';
-        if (result.error === 'unknown' || remote === 'unknown') return 'unknown';
+        if (result.error === 'unknown' || result.error === 'unknownName' || remote === 'unknown') {
+          const pending = await fetchPendingVerification(email);
+          if (pending) return { unverified: true, email: pending.email, name: pending.name };
+          return result.error === 'unknownName' ? 'unknownName' : 'unknown';
+        }
         return result.error;
       },
-      signUp: async (name, email, password) => {
+      beginSignUp: async (name, email) => {
+        const url = `${apiBase()}/auth/register/send-code`;
+        try {
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: name.trim(), email: email.trim() }),
+          });
+          if (response.ok) return null;
+          const body = (await response.json().catch(() => ({}))) as { error?: string };
+          const error = body.error;
+          if (
+            error === 'name' ||
+            error === 'taken' ||
+            error === 'email' ||
+            error === 'exists' ||
+            error === 'mail' ||
+            error === 'storage'
+          ) {
+            return error;
+          }
+          // Unknown / 404 — API host missing the verify route (not deployed) or SMTP failure.
+          if (__DEV__) console.warn('[signup] send-code failed', response.status, url, body);
+          return 'mail';
+        } catch (error) {
+          if (__DEV__) console.warn('[signup] send-code unreachable', url, error);
+          return 'mail';
+        }
+      },
+      completeSignUp: async (name, email, password, code) => {
+        try {
+          const verify = await fetch(`${apiBase()}/auth/register/verify-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: email.trim(), code: code.trim() }),
+          });
+          if (!verify.ok) {
+            const body = (await verify.json().catch(() => ({}))) as { error?: string };
+            if (body.error === 'code' || body.error === 'expired' || body.error === 'storage') return body.error;
+            return 'code';
+          }
+        } catch {
+          return 'storage';
+        }
         const result = await createAccount(deviceStore, { name, email, password });
         if ('error' in result) return result.error;
         const reserved = await reserveUsername(result.user.id, result.user.name);

@@ -488,15 +488,23 @@ function ResultSheet({
   onWinNext: () => void;
   onRestart: () => void;
 }) {
+  // Keep last win/lose while Modal fades out — otherwise sheet=null paints "failed!" for a beat.
+  const [shown, setShown] = useState<'win' | 'lose' | null>(null);
+  useEffect(() => {
+    if (sheet) setShown(sheet);
+  }, [sheet]);
   useEffect(() => {
     if (sheet) playSfx('popup');
   }, [sheet]);
+
+  const kind = sheet ?? shown;
+  const won = kind === 'win';
 
   return (
     <Modal visible={sheet != null} transparent animationType="fade" onRequestClose={() => undefined}>
       <View style={[styles.veil, styles.veilCenter]}>
         <View style={[styles.sheet, styles.sheetCenter, wide ? desk.sheetCard : null, { backgroundColor: palette.card }]}>
-          {sheet === 'win' ? (
+          {won ? (
             <View style={styles.hoorayWrap}>
               <WinBlast />
               <Text style={[styles.sheetTitle, { color: palette.ink }]}>{passLine}</Text>
@@ -504,18 +512,18 @@ function ResultSheet({
           ) : (
             <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
           )}
-          <Text style={styles.stars}>{sheet === 'win' ? '★★★' : '☆☆☆'}</Text>
-          {sheet === 'win' && daily ? null : (
+          <Text style={styles.stars}>{won ? '★★★' : '☆☆☆'}</Text>
+          {won && daily ? null : (
             <Pressable
               accessibilityRole="button"
               hitSlop={12}
               style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}
               onPress={() => {
-                if (sheet === 'win') onWinNext();
+                if (won) onWinNext();
                 else onRestart();
               }}
             >
-              <Text style={[styles.ctaText, { color: palette.paper }]}>{sheet === 'win' ? 'Next' : 'Restart'}</Text>
+              <Text style={[styles.ctaText, { color: palette.paper }]}>{won ? 'Next' : 'Restart'}</Text>
             </Pressable>
           )}
         </View>
@@ -1685,6 +1693,17 @@ function otherNetSeat(seat: Seat): Seat {
   return seat === 1 ? 2 : 1;
 }
 
+/** Bot match started on this device (local: player ids). */
+function isLocalBotRoom(room: NetRoom | null | undefined) {
+  if (!room?.players.some((player) => player.bot)) return false;
+  return room.players.some((player) => String(player.id).startsWith('local:'));
+}
+
+/** Any match with a bot — always driven on this device (never wait on socket launches). */
+function roomHasBot(room: NetRoom | null | undefined) {
+  return Boolean(room?.players.some((player) => player.bot));
+}
+
 function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack: () => void }) {
   const progress = useProgress();
   const { user } = useSession();
@@ -1702,6 +1721,12 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const [leaveAsk, setLeaveAsk] = useState(false);
   const shortOfCoins = !canAffordMatch(progress.coins);
   myIdRef.current = myId;
+
+  function clientOwnsBotMatch(current: NetRoom | null | undefined) {
+    // Bot games must run locally. Socket-driven bot rooms left the board disabled when
+    // launches were ignored (reconnect / asBot miss) and the turn never left the bot.
+    return roomHasBot(current);
+  }
 
   useOnlineMatchPurse(
     room,
@@ -1751,8 +1776,13 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       return botPlayer.seat;
     }
     const self = current.players.find((player) => player.id === myIdRef.current);
-    if (!self || current.turn !== self.seat) return null;
-    return self.seat;
+    if (self && current.turn === self.seat) return self.seat;
+    // Local bot matches: allow the human seat even if myId briefly mismatches after a race.
+    if (clientOwnsBotMatch(current)) {
+      const human = current.players.find((player) => !player.bot);
+      if (human && current.turn === human.seat) return human.seat;
+    }
+    return null;
   }
 
   function localDeadline(seconds: number) {
@@ -1819,10 +1849,10 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   function startLocalBotMatch() {
-    if (localMatchRef.current) return;
-    localMatchRef.current = true;
+    // Always allow (re)start — rematch used to no-op when localMatchRef was already true.
     clearSearchTimer();
     searchingRef.current = false;
+    localMatchRef.current = true;
     dropSocket();
     const localId = `local:${Date.now()}`;
     const botName = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
@@ -1880,9 +1910,36 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       if (searchingRef.current) setNote('Looking for a match…');
     });
     socket.on('room', (next: NetRoom) => {
+      // Never let a late server room clobber an in-progress local bot match (breaks moves/timer).
+      if (localMatchRef.current) return;
       if (!next?.started && !next?.code) return;
       clearSearchTimer();
       searchingRef.current = false;
+      // Server paired a bot → take over on device so human/bot taps always apply.
+      if (roomHasBot(next)) {
+        localMatchRef.current = true;
+        const localId = `local:${Date.now()}`;
+        myIdRef.current = localId;
+        setMyId(localId);
+        const moveSeconds = next.moveSeconds || 30;
+        setRoom({
+          ...next,
+          hostId: localId,
+          players: next.players.map((player) => (player.bot ? player : { ...player, id: localId })),
+          turnDeadline:
+            next.turnDeadline != null && next.turnDeadline > Date.now() + 200
+              ? next.turnDeadline
+              : Date.now() + moveSeconds * 1000,
+        });
+        setNote('');
+        setLobby('menu');
+        try {
+          socket.emit('queue-leave');
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
       localMatchRef.current = false;
       setRoom(next);
       setNote('');
@@ -1952,7 +2009,9 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   const level = useMemo(() => (room?.started ? builtDuel(room.seed) : null), [room?.seed, room?.started]);
-  const me = room?.players.find((player) => player.id === myId);
+  const me =
+    room?.players.find((player) => player.id === myId) ??
+    (roomHasBot(room) ? room?.players.find((player) => !player.bot) : undefined);
   const you: Seat = me?.seat === 2 ? 2 : 1;
   const winner = room?.players.find((player) => player.id === room.winnerId);
   const bot = room?.players.find((player) => player.bot);
@@ -1974,27 +2033,31 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     if (matchStartKey) playSfx('start');
   }, [matchStartKey]);
 
-  // Every local turn (human or bot) must have a live countdown deadline.
+  // Keep localMatchRef aligned with local bot rooms (survives rematch / stale ref clears).
   useEffect(() => {
-    if (!localMatchRef.current || !room?.started || room.winnerId) return;
+    if (isLocalBotRoom(room)) localMatchRef.current = true;
+  }, [room?.code, room?.seed, room?.players]);
+
+  // Client-owned bot match: ensure a live countdown (two-human online still uses the server clock).
+  useEffect(() => {
+    if (!clientOwnsBotMatch(room) || !room?.started || room.winnerId) return;
     const seconds = room.moveSeconds || 30;
     if (seconds <= 0) return;
     if (room.turnDeadline != null && room.turnDeadline > Date.now() + 200) return;
     setRoom((prev) => {
-      if (!prev?.started || prev.winnerId) return prev;
+      if (!prev?.started || prev.winnerId || !clientOwnsBotMatch(prev)) return prev;
       if (prev.turnDeadline != null && prev.turnDeadline > Date.now() + 200) return prev;
       return { ...prev, turnDeadline: localDeadline(prev.moveSeconds || 30) };
     });
-  }, [room?.started, room?.winnerId, room?.turn, room?.turnDeadline, room?.moveSeconds]);
+  }, [room?.started, room?.winnerId, room?.turn, room?.turnDeadline, room?.moveSeconds, room?.players]);
 
   useEffect(() => {
-    if (!localMatchRef.current || !room?.started || room.winnerId || room.turnDeadline == null) return;
+    if (!clientOwnsBotMatch(room) || !room?.started || room.winnerId || room.turnDeadline == null) return;
     const delay = Math.max(0, room.turnDeadline - Date.now());
     const turnAtArm = room.turn;
     const timer = setTimeout(() => {
-      if (!localMatchRef.current) return;
       setRoom((prev) => {
-        if (!prev?.started || prev.winnerId || prev.turn !== turnAtArm) return prev;
+        if (!clientOwnsBotMatch(prev) || !prev?.started || prev.winnerId || prev.turn !== turnAtArm) return prev;
         const botSeat = prev.players.find((player) => player.bot)?.seat;
         const asBot = botSeat != null && prev.turn === botSeat;
         const seat = asBot ? botSeat : prev.players.find((player) => !player.bot)?.seat;
@@ -2005,7 +2068,6 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           const winner = prev.players.find((player) => player.seat === otherNetSeat(seat));
           return { ...prev, hearts, winnerId: winner?.id ?? null, winReason: 'hearts', turnDeadline: null };
         }
-        // Clock expired → pass turn so the opponent (or bot) can move.
         return {
           ...prev,
           hearts,
@@ -2015,7 +2077,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       });
     }, delay);
     return () => clearTimeout(timer);
-  }, [room?.started, room?.winnerId, room?.turn, room?.turnDeadline]);
+  }, [room?.started, room?.winnerId, room?.turn, room?.turnDeadline, room?.players]);
 
   useEffect(() => {
     if (!room?.started || room.winnerId || !bot || room.turn !== bot.seat || !removed) return;
@@ -2026,18 +2088,17 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     const plan = botPlanRef.current ?? makeBotPlan();
     const action = chooseBotAction(board, taken, seat, plan);
     const delay = action?.delayMs ?? 1200;
+    const owned = clientOwnsBotMatch(room);
     const timer = setTimeout(() => {
       if (!action) {
-        if (localMatchRef.current) applyLocalStuck(true);
+        if (owned || localMatchRef.current) applyLocalStuck(true);
         else socketRef.current?.emit('stuck', { asBot: true });
         return;
       }
-      // Bot always launches on its turn; turn switches only after this launch.
-      if (localMatchRef.current) applyLocalLaunch(action.id, action.ownedLeft, true);
+      if (owned || localMatchRef.current) applyLocalLaunch(action.id, action.ownedLeft, true);
       else socketRef.current?.emit('launch', { id: action.id, ownedLeft: action.ownedLeft, asBot: true });
     }, delay);
     return () => clearTimeout(timer);
-    // Only re-plan when the turn or board changes — not on heart ticks.
   }, [room?.started, room?.winnerId, room?.turn, room?.seed, removed, bot]);
 
   function exitMatch() {
@@ -2049,17 +2110,17 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   function emitLaunch(id: string, ownedLeft: number) {
-    if (localMatchRef.current) applyLocalLaunch(id, ownedLeft);
+    if (clientOwnsBotMatch(room)) applyLocalLaunch(id, ownedLeft);
     else socketRef.current?.emit('launch', { id, ownedLeft });
   }
 
   function emitMiss() {
-    if (localMatchRef.current) applyLocalMiss();
+    if (clientOwnsBotMatch(room)) applyLocalMiss();
     else socketRef.current?.emit('miss');
   }
 
   function emitTurnTimeout() {
-    if (localMatchRef.current) {
+    if (clientOwnsBotMatch(room)) {
       const botSeat = room?.players.find((player) => player.bot)?.seat;
       applyLocalMiss(botSeat != null && room?.turn === botSeat, true);
       return;
@@ -2068,7 +2129,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   function emitStuck() {
-    if (localMatchRef.current) applyLocalStuck();
+    if (clientOwnsBotMatch(room)) applyLocalStuck();
     else socketRef.current?.emit('stuck');
   }
 
@@ -2077,7 +2138,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       setNote('You need 50 coins to play online.');
       return;
     }
-    if (localMatchRef.current) {
+    if (clientOwnsBotMatch(room) || localMatchRef.current || isLocalBotRoom(room)) {
       startLocalBotMatch();
       return;
     }
@@ -2206,7 +2267,19 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
             deadline: room.turnDeadline,
           }}
           reaction={room.reaction}
-          onLaunch={(id, info) => emitLaunch(id, info.ownedLeft)}
+          onLaunch={(id, info) => {
+            if (__DEV__) {
+              console.log('[duel] launch', {
+                id,
+                ownedLeft: info.ownedLeft,
+                turn: room.turn,
+                you,
+                bot: clientOwnsBotMatch(room),
+                myId,
+              });
+            }
+            emitLaunch(id, info.ownedLeft);
+          }}
           onMiss={emitMiss}
           onTurnTimeout={emitTurnTimeout}
           onStuck={emitStuck}
