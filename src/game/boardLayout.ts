@@ -9,3 +9,14 @@ export function playableCellSize(viewW: number, viewH: number, cols: number, row
   const fitted = Math.floor(Math.min(w / Math.max(1, cols), h / Math.max(1, rows)));
   return Math.min(maxCell, Math.max(MIN_PLAY_CELL, fitted || MIN_PLAY_CELL));
 }
+
+/**
+ * Shrink cells so the whole board fits the view (no CSS scale).
+ * Multiplayer needs this — BoardZoom transform breaks web/mouse hit-testing.
+ */
+export function fittingCellSize(viewW: number, viewH: number, cols: number, rows: number, maxCell = 64, minCell = 10) {
+  const w = Math.max(1, viewW);
+  const h = Math.max(1, viewH);
+  const fitted = Math.floor(Math.min(w / Math.max(1, cols), h / Math.max(1, rows)));
+  return Math.min(maxCell, Math.max(minCell, fitted || minCell));
+}

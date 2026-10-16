@@ -2,7 +2,7 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 
 import { readProgress } from '../progress';
 
-export type SfxName = 'click' | 'option' | 'move' | 'bump' | 'popup' | 'start';
+export type SfxName = 'click' | 'option' | 'move' | 'bump' | 'popup' | 'start' | 'splash';
 
 const SOURCES: Record<SfxName, number> = {
   click: require('../../assets/sfx/click.wav'),
@@ -11,6 +11,7 @@ const SOURCES: Record<SfxName, number> = {
   bump: require('../../assets/sfx/bump.wav'),
   popup: require('../../assets/sfx/popup.wav'),
   start: require('../../assets/sfx/start.wav'),
+  splash: require('../../assets/sfx/splash.wav'),
 };
 
 const players = new Map<SfxName, AudioPlayer>();
@@ -37,6 +38,7 @@ function playerFor(name: SfxName) {
     player = createAudioPlayer(SOURCES[name], { downloadFirst: true });
     if (name === 'bump') player.volume = 1;
     else if (name === 'start') player.volume = 0.85;
+    else if (name === 'splash') player.volume = 0.75;
     else player.volume = 0.9;
     players.set(name, player);
   }

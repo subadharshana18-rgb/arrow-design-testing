@@ -127,6 +127,16 @@ CREATE TABLE IF NOT EXISTS invites (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+-- Pending email codes for new password registrations.
+CREATE TABLE IF NOT EXISTS email_verifications (
+  email TEXT PRIMARY KEY CHECK (length(email) BETWEEN 3 AND 80),
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 6 AND 20),
+  code TEXT NOT NULL CHECK (length(code) = 6),
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
 CREATE INDEX IF NOT EXISTS sessions_user_id ON sessions (user_id);
 CREATE INDEX IF NOT EXISTS login_events_user_id ON login_events (user_id, created_at);
 CREATE INDEX IF NOT EXISTS matches_code ON matches (code);

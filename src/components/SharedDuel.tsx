@@ -2,12 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
-import { playableCellSize } from '../game/boardLayout';
+import { fittingCellSize } from '../game/boardLayout';
 import { canExit, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { colors, REACTIONS, type Seat, type WinReason } from '../theme';
 import { Board } from './Board';
-import { BoardZoom } from './BoardZoom';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { Button } from './ui';
 
@@ -123,10 +122,21 @@ export function SharedDuel({
     if (inputLocked) setInputLocked(false);
   }
 
+  // Your turn again — never keep the board locked from a prior launch / slide.
+  useEffect(() => {
+    if (finished || disabled) return;
+    launchedRef.current = false;
+    pendingLaunchRef.current = null;
+    setInputLocked(false);
+  }, [activeTurn, disabled, finished]);
+
   const removedKey = sync?.removed.join(',') ?? '';
   const online = sync != null;
   const removedRef = useRef<string[]>([]);
+  /** Slide finished — arrow can leave the board list. */
   const shownLeave = useRef(new Set<string>());
+  /** Local tap owns the slide (Board.depart) — do not strip or remote-animate. */
+  const localDepartIds = useRef(new Set<string>());
   removedRef.current = sync?.removed ?? [];
 
   // Unlock if a launch never lands in room.removed (failed / ignored apply).
@@ -144,6 +154,7 @@ export function SharedDuel({
         pendingLaunchRef.current = null;
         return;
       }
+      localDepartIds.current.delete(pending);
       launchedRef.current = false;
       pendingLaunchRef.current = null;
       setInputLocked(false);
@@ -154,10 +165,16 @@ export function SharedDuel({
   useEffect(() => {
     if (!online) return;
     const removed = removedRef.current;
-    // Opponent clears still on the board (not yet slid out). Local clears are already in shownLeave.
-    const waiting = removed.filter((id) => !shownLeave.current.has(id));
-    // Keep waiting arrows visible so Board can run the same depart animation as solo.
-    const next = level.arrows.filter((arrow) => !removed.includes(arrow.id) || waiting.includes(arrow.id));
+    // Remote clears still on the board (not yet slid out). Local taps stay until Board finishes.
+    const waiting = removed.filter(
+      (id) => !shownLeave.current.has(id) && !localDepartIds.current.has(id),
+    );
+    const next = level.arrows.filter(
+      (arrow) =>
+        !removed.includes(arrow.id) ||
+        waiting.includes(arrow.id) ||
+        localDepartIds.current.has(arrow.id),
+    );
     arrowsRef.current = next;
     setArrows(next);
     setReleaseId((current) => {
@@ -177,7 +194,8 @@ export function SharedDuel({
   const cellSize = useMemo(() => {
     const availW = box.w > 0 ? box.w : Math.max(280, width - 16);
     const availH = box.h > 0 ? box.h : Math.max(200, height - 240);
-    return playableCellSize(availW, availH, level.cols, level.rows, 56);
+    // Fit the full duel board in-layout (no BoardZoom scale — that breaks clicks on web).
+    return fittingCellSize(availW, availH, level.cols, level.rows, 56, 12);
   }, [box.w, box.h, width, height, level.cols, level.rows]);
 
   useEffect(() => {
@@ -258,13 +276,22 @@ export function SharedDuel({
   }, [reaction]);
 
   function arrowReleased(id: string) {
+    localDepartIds.current.delete(id);
     shownLeave.current.add(id);
     const removed = removedRef.current;
-    const waiting = removed.filter((item) => item !== id && !shownLeave.current.has(item));
-    const next = level.arrows.filter((arrow) => !removed.includes(arrow.id) || waiting.includes(arrow.id));
+    const waiting = removed.filter(
+      (item) => item !== id && !shownLeave.current.has(item) && !localDepartIds.current.has(item),
+    );
+    const next = level.arrows.filter(
+      (arrow) =>
+        !removed.includes(arrow.id) ||
+        waiting.includes(arrow.id) ||
+        localDepartIds.current.has(arrow.id),
+    );
     arrowsRef.current = next;
     setArrows(next);
     setReleaseId(waiting[0] ?? null);
+    if (pendingLaunchRef.current === id) pendingLaunchRef.current = null;
   }
 
   function clearArrow(id: string): boolean {
@@ -279,17 +306,18 @@ export function SharedDuel({
     const next = withoutArrow(current, id);
     const owner: Seat = rocket ? turnRef.current : arrow.owner === 2 ? 2 : 1;
     const ownedLeft = next.filter((item) => item.owner === owner).length;
-    // Same as solo: drop from state; Board.tap runs the slide-out.
-    if (sync) shownLeave.current.add(id);
-    arrowsRef.current = next;
-    setArrows(next);
     if (sync) {
+      // Board.tap already started the slide — keep the arrow until onReleased.
+      localDepartIds.current.add(id);
       launchedRef.current = true;
       pendingLaunchRef.current = id;
       setInputLocked(true);
       onLaunchRef.current?.(id, { rocket, ownedLeft });
       return true;
     }
+    // Offline / local duel without sync: drop from state; Board.tap runs the slide-out.
+    arrowsRef.current = next;
+    setArrows(next);
     if (rocket) {
       const scored = { ...blastsRef.current, [owner]: blastsRef.current[owner] + 1 };
       blastsRef.current = scored;
@@ -336,6 +364,10 @@ export function SharedDuel({
   function restart() {
     wonRef.current = false;
     seenRockets.current = 0;
+    shownLeave.current = new Set();
+    localDepartIds.current = new Set();
+    pendingLaunchRef.current = null;
+    launchedRef.current = false;
     arrowsRef.current = level.arrows;
     turnRef.current = 1;
     const freshHearts = { 1: START_HEARTS, 2: START_HEARTS };
@@ -347,6 +379,8 @@ export function SharedDuel({
     setHearts(freshHearts);
     setBlasts(freshBlasts);
     setFlash(null);
+    setInputLocked(false);
+    setReleaseId(null);
     setClock((value) => value + 1);
     onReset?.();
   }
@@ -412,7 +446,7 @@ export function SharedDuel({
           setBox((current) => (current.w === next.w && current.h === next.h ? current : next));
         }}
       >
-        <BoardZoom cellSize={cellSize} fitScreen>
+        <View style={{ alignItems: 'center', justifyContent: 'center', flex: 1 }}>
           <Board
             level={level}
             arrows={arrows}
@@ -421,7 +455,19 @@ export function SharedDuel({
             activeOwner={activeTurn}
             departPace="slow"
             colorFor={(arrow) => (isRocket(arrow, rocketSet) ? colors.rocket : arrow.owner === 2 ? colors.red : colors.ink)}
-            onClear={clearArrow}
+            onClear={(id) => {
+              if (__DEV__) {
+                console.log('[duel] onClear', {
+                  id,
+                  disabled,
+                  inputLocked,
+                  finished,
+                  turn: activeTurn,
+                  you,
+                });
+              }
+              return clearArrow(id);
+            }}
             onMiss={miss}
             releaseId={releaseId}
             onReleased={arrowReleased}
@@ -431,7 +477,7 @@ export function SharedDuel({
               else if (!launchedRef.current) setInputLocked(false);
             }}
           />
-        </BoardZoom>
+        </View>
       </View>
       {onReact ? (
         <View style={styles.reactions}>
