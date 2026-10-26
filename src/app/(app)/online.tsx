@@ -15,7 +15,8 @@ import { io, Socket } from 'socket.io-client';
 import { playSfx } from '../../audio/sfx';
 import { SharedDuel } from '../../components/SharedDuel';
 import { Button, Chip, TopBar } from '../../components/ui';
-import { makeDuelLevel } from '../../game/generate';
+import { duelMoveSecondsForUi, duelTurnDeadlineForUi, normalizeWebHumanDuelRoom } from '../../game/duelClock';
+import { makeQuickDuelLevel } from '../../game/quickDuel';
 import { matchResultLabel, useOnlineMatchPurse } from '../../game/matchPurse';
 import { withRockets } from '../../game/rocket';
 import { apiBase, SOCKET_OPTIONS } from '../../net/server';
@@ -124,7 +125,7 @@ export default function OnlineScreen() {
       setError('Cannot reach the server. Run npm run server, then try again.');
     });
     socket.on('room', (next: RoomState) => {
-      setRoom(next);
+      setRoom(next.mode === 'duel' ? normalizeWebHumanDuelRoom(next) : next);
       setError('');
     });
     socket.on('error_msg', (message: string) => setError(message));
@@ -179,14 +180,17 @@ export default function OnlineScreen() {
 
   const boardSeed = room?.seed;
   const boardMode = room?.mode;
-  const baseLevel = useMemo(() => (boardSeed == null ? null : makeDuelLevel(boardSeed)), [boardSeed]);
+  const baseLevel = useMemo(() => (boardSeed == null ? null : makeQuickDuelLevel(boardSeed)), [boardSeed]);
   const packed = useMemo(() => {
     if (!baseLevel || boardMode == null) return null;
     if (boardMode === 'duel') return { level: baseLevel, rocketIds: [] as string[] };
     const count = boardMode === 'rocket3' ? 3 : 1;
     return withRockets(baseLevel, count);
   }, [baseLevel, boardMode]);
-  packedRef.current = packed;
+
+  useEffect(() => {
+    packedRef.current = packed;
+  }, [packed]);
 
   const me = room?.players.find((player) => player.id === myId);
   const you: Seat = me?.seat === 2 ? 2 : 1;
@@ -203,10 +207,9 @@ export default function OnlineScreen() {
   const [rematchNow, setRematchNow] = useState(() => Date.now());
   useEffect(() => {
     if (!rematch) return;
-    setRematchNow(Date.now());
     const timer = setInterval(() => setRematchNow(Date.now()), 200);
     return () => clearInterval(timer);
-  }, [rematch?.fromId, rematch?.expiresAt]);
+  }, [rematch]);
   const rematchSeconds = rematch ? Math.max(0, Math.ceil((rematch.expiresAt - rematchNow) / 1000)) : 0;
   const iAskedRematch = Boolean(rematch && rematch.fromId === myId);
   const theyAskedRematch = Boolean(rematch && rematch.fromId !== myId);
@@ -470,7 +473,7 @@ export default function OnlineScreen() {
                 names={names}
                 emoji={faces}
                 you={you}
-                moveSeconds={room.moveSeconds}
+                moveSeconds={room.mode === 'duel' ? duelMoveSecondsForUi(room) : room.moveSeconds}
                 finished={room.winnerId != null}
                 disabled={room.winnerId != null || room.turn !== you}
                 sync={{
@@ -478,7 +481,7 @@ export default function OnlineScreen() {
                   hearts: room.hearts,
                   blasts: room.blasts,
                   removed: room.removed,
-                  deadline: room.turnDeadline,
+                  deadline: room.mode === 'duel' ? duelTurnDeadlineForUi(room) : room.turnDeadline,
                 }}
                 reaction={room.reaction}
                 onLaunch={(id, info) => socketRef.current?.emit('launch', { id, ownedLeft: info.ownedLeft })}

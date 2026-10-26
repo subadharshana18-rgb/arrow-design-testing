@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, StyleSheet, View, type GestureResponderEvent } from 'react-native';
-
-import { playSfx } from '../audio/sfx';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, Easing, Platform, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import { playArrowSlide, playSfx } from '../audio/sfx';
 import { canExit, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { colors } from '../theme';
@@ -12,7 +11,15 @@ const nativeDriver = Platform.OS !== 'web';
 const MIN_HIT_RADIUS = 24;
 const TAP_MOVE_SLOP = 28;
 
-type Splash = { id: number; x: number; y: number; tone: 'ok' | 'bad' };
+function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  if (len2 < 1e-6) return Math.hypot(px - ax, py - ay);
+  let t = ((px - ax) * dx + (py - ay) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
 
 type Props = {
   level: Level;
@@ -25,14 +32,78 @@ type Props = {
   colorFor?: (arrow: Arrow) => string;
   /** Return `false` to reject the move (e.g. online input already used). */
   onClear: (id: string) => void | boolean;
+  /** Remove the selected arrow without checking whether its path is open. */
+  eraserArmed?: boolean;
+  onErase?: (id: string) => void | boolean;
+  onHammerImpact?: (id: string) => void;
   onMiss?: () => void;
+  /** Briefly lock repeated wrong taps while the miss feedback plays. */
+  lockMissesDuringFeedback?: boolean;
   onBusyChange?: (busy: boolean) => void;
   /** An arrow the other player already launched. Slide it off instead of deleting it. */
   releaseId?: string | null;
   onReleased?: (id: string) => void;
   /** Multiplayer: slower slide so both sides can see which arrow left. */
   departPace?: 'normal' | 'slow';
+  /** Widen tap targets (multiplayer). */
+  touchBoost?: number;
+  /** Finger slop before a drag cancels the tap (multiplayer). */
+  tapSlop?: number;
+  /** Cosmetic: rounded frame and shadow (solo featured boards). */
+  arena?: boolean;
+  /** Render arrows directly on the screen background without a board tile or grid. */
+  bare?: boolean;
+  /** Play distinct slide SFX for your arrows vs opponent/bot. */
+  viewerSeat?: 1 | 2;
+  /** Stagger arrow appearance when a solo puzzle first opens. */
+  animateArrowsOnLoad?: boolean;
 };
+
+type WaterMotion = {
+  arrowId: string;
+  x: number;
+  y: number;
+  radius: number;
+  progress: Animated.Value;
+};
+
+function ArrowArrival({
+  children,
+  enabled,
+  index,
+}: {
+  children: ReactNode;
+  enabled: boolean;
+  index: number;
+}) {
+  const [progress] = useState(() => new Animated.Value(enabled ? 0 : 1));
+  const [delay] = useState(() => Math.min(index * 12, 420));
+
+  useEffect(() => {
+    if (!enabled) return;
+    const animation = Animated.timing(progress, {
+      toValue: 1,
+      delay,
+      duration: 300,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: nativeDriver,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [delay, enabled, progress]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        opacity: progress,
+        transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
 
 export function Board({
   level,
@@ -43,46 +114,52 @@ export function Board({
   activeOwner,
   colorFor,
   onClear,
+  eraserArmed = false,
+  onErase,
+  onHammerImpact,
   onMiss,
   onBusyChange,
   releaseId,
   onReleased,
   departPace = 'normal',
+  touchBoost = 1,
+  tapSlop = TAP_MOVE_SLOP,
+  arena = false,
+  bare = false,
+  viewerSeat,
+  lockMissesDuringFeedback = false,
+  animateArrowsOnLoad = false,
 }: Props) {
   const [leaving, setLeaving] = useState<Arrow | null>(null);
-  const [travel, setTravel] = useState(0);
-  const [badId, setBadId] = useState<string | null>(null);
-  const [splashes, setSplashes] = useState<Splash[]>([]);
-  const splashSeq = useRef(0);
-  const shake = useRef(new Animated.Value(0)).current;
-  const frameRef = useRef(0);
+  const [departure, setDeparture] = useState({ distance: 0, duration: 0 });
+  const [waterMotion, setWaterMotion] = useState<WaterMotion | null>(null);
+  const missActiveRef = useRef(false);
+  const missTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arrowsRef = useRef(arrows);
   const tokenRef = useRef(0);
+  const waterMotionTokenRef = useRef(0);
+  const waterAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
   const onReleasedRef = useRef(onReleased);
+  const onHammerImpactRef = useRef(onHammerImpact);
   const departPaceRef = useRef(departPace);
+  const viewerSeatRef = useRef(viewerSeat);
+  const departureDoneRef = useRef<() => void>(() => {});
   arrowsRef.current = arrows;
+  viewerSeatRef.current = viewerSeat;
   onReleasedRef.current = onReleased;
+  onHammerImpactRef.current = onHammerImpact;
   departPaceRef.current = departPace;
 
-  function burstAt(arrow: Arrow, tone: 'ok' | 'bad' = 'ok') {
-    const head = arrow.cells[arrow.cells.length - 1] ?? arrow.cells[0];
-    if (!head) return;
-    const id = ++splashSeq.current;
-    setSplashes((list) => [...list.slice(-4), { id, x: head.c * cellSize + cellSize / 2, y: head.r * cellSize + cellSize / 2, tone }]);
-  }
-
-  function clearSplash(id: number) {
-    setSplashes((list) => list.filter((item) => item.id !== id));
-  }
   const levelStamp = `${level.seed}:${level.arrows.map((arrow) => arrow.id).join(',')}`;
   const [stamp, setStamp] = useState(levelStamp);
   if (stamp !== levelStamp) {
     setStamp(levelStamp);
     setLeaving(null);
+    setDeparture({ distance: 0, duration: 0 });
     tokenRef.current += 1;
   }
 
-  function depart(arrow: Arrow, done: () => void) {
+  function depart(arrow: Arrow, done: () => void, hammerTargetId?: string) {
     const token = ++tokenRef.current;
     let body = 0;
     for (let i = 1; i < arrow.cells.length; i += 1) {
@@ -92,80 +169,108 @@ export function Board({
     }
     const slow = departPaceRef.current === 'slow';
     // Slow pace: longer on-board crawl so multiplayer players can track which arrow moved.
-    const exit = (Math.max(level.rows, level.cols) + (slow ? 3 : 2)) * cellSize;
+    const exit = (Math.max(level.rows, level.cols) + 2) * cellSize;
     const total = Math.max(cellSize, body) + exit;
-    const speed = cellSize * (slow ? 5.5 : 16);
+    const speed = cellSize * 16;
     const duration = slow
-      ? Math.min(2400, Math.max(1100, (total / Math.max(speed, 1)) * 1000))
+      ? Math.min(900, Math.max(420, (total / Math.max(speed, 1)) * 1000))
       : Math.min(980, Math.max(320, (total / Math.max(speed, 1)) * 1000));
-    cancelAnimationFrame(frameRef.current);
+    animatingRef.current = true;
     setLeaving(arrow);
-    setTravel(0);
-    const started = performance.now();
-    const tick = (now: number) => {
+    setDeparture({ distance: total, duration });
+    departureDoneRef.current = () => {
       if (tokenRef.current !== token) return;
-      const raw = Math.min(1, (now - started) / duration);
-      // Ease-out so the path reads clearly, then eases off the board.
-      const t = 1 - (1 - raw) * (1 - raw);
-      setTravel(total * t);
-      if (raw < 1) {
-        frameRef.current = requestAnimationFrame(tick);
-        return;
-      }
+      animatingRef.current = false;
       setLeaving(null);
-      setTravel(0);
+      setDeparture({ distance: 0, duration: 0 });
+      if (hammerTargetId) onHammerImpactRef.current?.(hammerTargetId);
       done();
     };
-    frameRef.current = requestAnimationFrame(tick);
   }
 
-  useEffect(() => {
-    onBusyChange?.(leaving !== null);
-  }, [leaving, onBusyChange]);
+  const onBusyChangeRef = useRef(onBusyChange);
+  onBusyChangeRef.current = onBusyChange;
 
-  useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
+  useEffect(() => {
+    onBusyChangeRef.current?.(leaving !== null);
+  }, [leaving]);
+
+  useEffect(
+    () => () => {
+      waterAnimationRef.current?.stop();
+      if (missTimeoutRef.current) clearTimeout(missTimeoutRef.current);
+    },
+    [],
+  );
 
   const leavingIdRef = useRef<string | null>(null);
   /** True while a direct tap owns the slide-out (same path as solo levels). */
   const localDepartRef = useRef(false);
+  const releaseIdRef = useRef(releaseId);
+  const pendingRemoteReleaseRef = useRef<string | null>(null);
+  const animatingRef = useRef(false);
+  releaseIdRef.current = releaseId;
 
-  useEffect(() => {
-    if (!releaseId) return;
-    // Local tap already running this slide — leave it alone (solo-style animation).
-    if (localDepartRef.current || leavingIdRef.current === releaseId) return;
-    const arrow = arrowsRef.current.find((item) => item.id === releaseId);
-    if (!arrow) {
-      onReleasedRef.current?.(releaseId);
+  function tryRemoteRelease(id: string | null | undefined) {
+    if (!id) return;
+    if (leavingIdRef.current === id) return;
+    if (localDepartRef.current || animatingRef.current) {
+      pendingRemoteReleaseRef.current = id;
       return;
     }
+    const arrow = arrowsRef.current.find((item) => item.id === id);
+    if (!arrow) {
+      pendingRemoteReleaseRef.current = id;
+      return;
+    }
+    pendingRemoteReleaseRef.current = null;
     let finished = false;
-    leavingIdRef.current = releaseId;
-    // Opponent / remote clear — same slide as a local tap (slow in multiplayer).
-    playSfx('move');
-    playSfx('splash');
-    burstAt(arrow, 'ok');
+    leavingIdRef.current = id;
+    slideSound(arrow);
     depart(arrow, () => {
       finished = true;
-      if (leavingIdRef.current === releaseId) leavingIdRef.current = null;
-      onReleasedRef.current?.(releaseId);
+      if (leavingIdRef.current === id) leavingIdRef.current = null;
+      onReleasedRef.current?.(id);
+      const next = pendingRemoteReleaseRef.current ?? releaseIdRef.current;
+      if (next && next !== id) {
+        pendingRemoteReleaseRef.current = null;
+        tryRemoteRelease(next);
+      }
     });
+    return finished;
+  }
+
+  useEffect(() => {
+    if (!releaseId) {
+      if (!localDepartRef.current && !animatingRef.current) pendingRemoteReleaseRef.current = null;
+      return;
+    }
+    tryRemoteRelease(releaseId);
     return () => {
       // Keep the in-flight slide alive across parent re-renders; only abort if
       // releaseId changed to a different arrow before this one finished.
-      if (finished || localDepartRef.current) return;
+      if (localDepartRef.current) return;
       if (leavingIdRef.current === releaseId) return;
       tokenRef.current += 1;
-      cancelAnimationFrame(frameRef.current);
+      animatingRef.current = false;
       setLeaving(null);
-      setTravel(0);
+      setDeparture({ distance: 0, duration: 0 });
     };
   }, [releaseId]);
+
+  // Retry remote slide once arrow list catches up (do not depend on `leaving` — that restarted rAF every frame).
+  const arrowCount = arrows.length;
+  useEffect(() => {
+    if (!releaseId || leavingIdRef.current === releaseId) return;
+    if (!pendingRemoteReleaseRef.current && animatingRef.current) return;
+    tryRemoteRelease(releaseId);
+  }, [releaseId, arrowCount]);
 
   const width = level.cols * cellSize;
   const height = level.rows * cellSize;
   const mask = level.mask;
   const surface = level.surface;
-  const line = surface ? 'rgba(22,22,26,0.14)' : '#E7E1D6';
+  const line = surface ? 'rgba(22,22,26,0.1)' : '#E3DDD2';
   const resting = arrows.filter((arrow) => arrow.id !== leaving?.id);
 
   function paint(arrow: Arrow) {
@@ -173,41 +278,58 @@ export function Board({
     return colorFor?.(arrow) ?? colors.ink;
   }
 
-  function reject(id: string) {
-    // Wrong / blocked arrow — danger buzz.
-    playSfx('bump');
-    const arrow = arrowsRef.current.find((item) => item.id === id);
-    if (arrow) burstAt(arrow, 'bad');
+  function slideSound(arrow: Arrow) {
+    const seat = viewerSeatRef.current;
+    if (!seat || !arrow.owner) {
+      playArrowSlide('self');
+      return;
+    }
+    playArrowSlide(arrow.owner === seat ? 'self' : 'opponent');
+  }
+
+  function reject(arrow?: Arrow) {
+    if (lockMissesDuringFeedback && arrow && onMiss) {
+      if (missActiveRef.current) return;
+      missActiveRef.current = true;
+      playSfx('heartBreak');
+      onMiss();
+      missTimeoutRef.current = setTimeout(() => {
+        missActiveRef.current = false;
+        missTimeoutRef.current = null;
+      }, 650);
+      return;
+    }
+    playSfx(arrow ? 'bump' : 'heartBreak');
     onMiss?.();
-    setBadId(id);
-    shake.setValue(0);
-    Animated.sequence([
-      Animated.timing(shake, { toValue: 1, duration: 45, useNativeDriver: nativeDriver }),
-      Animated.timing(shake, { toValue: -1, duration: 45, useNativeDriver: nativeDriver }),
-      Animated.timing(shake, { toValue: 0.6, duration: 40, useNativeDriver: nativeDriver }),
-      Animated.timing(shake, { toValue: 0, duration: 40, useNativeDriver: nativeDriver }),
-    ]).start(() => setBadId((current) => (current === id ? null : current)));
   }
 
   function tap(id: string) {
-    if (disabled) return;
+    if (disabled || missActiveRef.current) return;
     const current = arrowsRef.current;
     const arrow = current.find((item) => item.id === id);
     if (!arrow) return;
-    if (activeOwner && arrow.owner && arrow.owner !== activeOwner) {
-      reject(id);
-      return;
-    }
-    const occupied = occupancy(current);
-    if (!canExit(arrow, occupied, level.rows, level.cols)) {
-      reject(id);
-      return;
+    if (eraserArmed) {
+      if (!onErase) return;
+    } else {
+      if (activeOwner && arrow.owner && arrow.owner !== activeOwner) {
+        reject(arrow);
+        return;
+      }
+      if (arrow.frozen) {
+        reject(arrow);
+        return;
+      }
+      const occupied = occupancy(current);
+      if (!canExit(arrow, occupied, level.rows, level.cols)) {
+        reject(arrow);
+        return;
+      }
     }
 
-    // Same order as solo: start the slide, then update parent state.
-    playSfx('move');
-    playSfx('splash');
-    burstAt(arrow, 'ok');
+    const accepted = eraserArmed ? onErase?.(id) : onClear(id);
+    if (accepted === false) return;
+
+    slideSound(arrow);
     const snapshot = arrow;
     arrowsRef.current = withoutArrow(current, id);
     leavingIdRef.current = id;
@@ -216,62 +338,137 @@ export function Board({
       localDepartRef.current = false;
       if (leavingIdRef.current === id) leavingIdRef.current = null;
       onReleasedRef.current?.(id);
-    });
+      const next = pendingRemoteReleaseRef.current ?? releaseIdRef.current;
+      if (next && next !== id) {
+        pendingRemoteReleaseRef.current = null;
+        tryRemoteRelease(next);
+      }
+    }, !eraserArmed && arrow.hammer ? arrow.hammerTargetId : undefined);
 
-    const accepted = onClear(id);
-    if (accepted === false) {
-      localDepartRef.current = false;
-      tokenRef.current += 1;
-      cancelAnimationFrame(frameRef.current);
-      leavingIdRef.current = null;
-      setLeaving(null);
-      setTravel(0);
-      arrowsRef.current = current;
-      return;
-    }
   }
 
-  const shakeX = shake.interpolate({ inputRange: [-1, 1], outputRange: [-8, 8] });
   const touchStart = useRef({ x: 0, y: 0, moved: false, handled: false });
+  const lastPress = useRef({ t: 0, x: 0, y: 0 });
 
   function arrowAt(x: number, y: number) {
     const column = Math.floor(x / cellSize);
     const row = Math.floor(y / cellSize);
-    const direct = resting.find((arrow) => arrow.cells.some((cell) => cell.r === row && cell.c === column));
-    if (direct) return direct;
+    const pool =
+      activeOwner != null
+        ? resting.filter((arrow) => arrow.owner == null || arrow.owner === activeOwner)
+        : resting;
 
-    // Nearest body/head cell within a finger-sized radius (not just the tiny visual cell).
-    let best: Arrow | null = null;
-    let bestDist = Math.max(cellSize * 0.95, MIN_HIT_RADIUS);
-    for (const arrow of resting) {
-      for (const cell of arrow.cells) {
-        const dx = x - (cell.c * cellSize + cellSize / 2);
-        const dy = y - (cell.r * cellSize + cellSize / 2);
+    const onCell = pool.filter((arrow) => arrow.cells.some((cell) => cell.r === row && cell.c === column));
+    if (onCell.length === 1) return onCell[0];
+    if (onCell.length > 1) {
+      const headHit = onCell.find((arrow) => {
+        const head = arrow.cells[arrow.cells.length - 1];
+        return head.r === row && head.c === column;
+      });
+      if (headHit) return headHit;
+      let best: Arrow | null = null;
+      let bestDist = Infinity;
+      for (const arrow of onCell) {
+        const head = arrow.cells[arrow.cells.length - 1];
+        const dx = x - (head.c * cellSize + cellSize / 2);
+        const dy = y - (head.r * cellSize + cellSize / 2);
         const dist = Math.hypot(dx, dy);
         if (dist < bestDist) {
           bestDist = dist;
           best = arrow;
         }
       }
+      if (best) return best;
+    }
+
+    const boost = Math.max(1, touchBoost);
+    const pickRadius = Math.max(cellSize * 0.55 * boost, MIN_HIT_RADIUS * boost);
+    let best: Arrow | null = null;
+    let bestScore = pickRadius;
+    for (const arrow of pool) {
+      const cells = arrow.cells;
+      let score = Infinity;
+      for (let i = 0; i < cells.length; i += 1) {
+        const cx = cells[i].c * cellSize + cellSize / 2;
+        const cy = cells[i].r * cellSize + cellSize / 2;
+        if (i < cells.length - 1) {
+          const nx = cells[i + 1].c * cellSize + cellSize / 2;
+          const ny = cells[i + 1].r * cellSize + cellSize / 2;
+          score = Math.min(score, distToSegment(x, y, cx, cy, nx, ny));
+        } else {
+          score = Math.min(score, Math.hypot(x - cx, y - cy) * 0.85);
+        }
+      }
+      if (score < bestScore) {
+        bestScore = score;
+        best = arrow;
+      }
     }
     return best;
   }
 
+  function boardPointFromWebEvent(event: {
+    nativeEvent?: { offsetX?: number; offsetY?: number; locationX?: number; locationY?: number; clientX?: number; clientY?: number };
+    clientX?: number;
+    clientY?: number;
+    currentTarget?: { getBoundingClientRect?: () => DOMRect };
+  }) {
+    const ne = event.nativeEvent || {};
+    const target = event.currentTarget as { getBoundingClientRect?: () => DOMRect } | undefined;
+    const clientX = Number(ne.clientX ?? event.clientX ?? 0);
+    const clientY = Number(ne.clientY ?? event.clientY ?? 0);
+    if (target?.getBoundingClientRect && (ne.clientX != null || event.clientX != null)) {
+      const rect = target.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        return {
+          x: ((clientX - rect.left) / rect.width) * width,
+          y: ((clientY - rect.top) / rect.height) * height,
+        };
+      }
+    }
+    return {
+      x: Number(ne.offsetX ?? ne.locationX ?? 0),
+      y: Number(ne.offsetY ?? ne.locationY ?? 0),
+    };
+  }
+
   function pressAt(x: number, y: number) {
-    if (touchStart.current.handled || touchStart.current.moved) return;
+    if (disabled || touchStart.current.handled || touchStart.current.moved) return;
+    const now = Date.now();
+    if (now - lastPress.current.t < 140 && Math.hypot(x - lastPress.current.x, y - lastPress.current.y) < 6) return;
+    lastPress.current = { t: now, x, y };
     touchStart.current.handled = true;
     const arrow = arrowAt(x, y);
-    if (__DEV__) {
-      console.log('[board] press', {
-        x: Math.round(x),
-        y: Math.round(y),
-        disabled: Boolean(disabled),
-        arrow: arrow?.id ?? null,
-        owner: arrow?.owner ?? null,
-        activeOwner: activeOwner ?? null,
-      });
+    if (!arrow) {
+      reject();
+      return;
     }
-    if (arrow) tap(arrow.id);
+
+    waterAnimationRef.current?.stop();
+    const waterMotionToken = ++waterMotionTokenRef.current;
+    const head = arrow.cells[arrow.cells.length - 1];
+    const progress = new Animated.Value(0);
+    const motion: WaterMotion = {
+      arrowId: arrow.id,
+      x: head.c * cellSize + cellSize / 2,
+      y: head.r * cellSize + cellSize / 2,
+      radius: cellSize * 3,
+      progress,
+    };
+    setWaterMotion(motion);
+    const animation = Animated.timing(progress, {
+      toValue: 1,
+      duration: 420,
+      easing: Easing.inOut(Easing.quad),
+      useNativeDriver: nativeDriver,
+    });
+    waterAnimationRef.current = animation;
+    animation.start(() => {
+      if (waterMotionToken !== waterMotionTokenRef.current) return;
+      waterAnimationRef.current = null;
+      setWaterMotion(null);
+    });
+    tap(arrow.id);
   }
 
   return (
@@ -279,11 +476,18 @@ export function Board({
       collapsable={false}
       style={[
         styles.board,
-        { width, height, backgroundColor: surface ?? '#FFFcf8', borderColor: surface ? line : '#E4DDD2' },
+        {
+          width,
+          height,
+          backgroundColor: bare ? 'transparent' : surface ?? '#FFFcf8',
+          borderColor: bare ? 'transparent' : surface ? line : '#E4DDD2',
+          borderWidth: bare ? 0 : undefined,
+        },
+        arena && !mask && !bare ? styles.boardArena : null,
         mask ? styles.shaped : null,
       ]}
     >
-      {mask
+      {mask && !bare
         ? mask.map((key) => {
             const [r, c] = key.split(',').map(Number);
             return (
@@ -298,32 +502,125 @@ export function Board({
                   backgroundColor: '#FFFcf8',
                   borderRightWidth: 1,
                   borderBottomWidth: 1,
-                  borderColor: '#E7E1D6',
+                  borderColor: '#E3DDD2',
                 }}
               />
             );
           })
         : null}
-      {mask
+      {bare || mask || arena
         ? null
-        : Array.from({ length: level.cols + 1 }, (_, c) => (
-            <View key={`v${c}`} style={[styles.gridV, { left: c * cellSize, height, backgroundColor: line }]} />
-          ))}
-      {mask
+        : Array.from({ length: level.cols + 1 }, (_, c) =>
+            Array.from({ length: level.rows }, (_, r) => (
+              <Animated.View
+                key={`v${c}:${r}`}
+                style={[
+                  styles.gridV,
+                  {
+                    left: c * cellSize,
+                    top: r * cellSize,
+                    height: cellSize,
+                    backgroundColor: line,
+                  },
+                ]}
+              />
+            )),
+          )}
+      {bare || mask || arena
         ? null
-        : Array.from({ length: level.rows + 1 }, (_, r) => (
-            <View key={`h${r}`} style={[styles.gridH, { top: r * cellSize, width, backgroundColor: line }]} />
-          ))}
+        : Array.from({ length: level.rows + 1 }, (_, r) =>
+            Array.from({ length: level.cols }, (_, c) => (
+              <Animated.View
+                key={`h${r}:${c}`}
+                style={[
+                  styles.gridH,
+                  {
+                    left: c * cellSize,
+                    top: r * cellSize,
+                    width: cellSize,
+                    backgroundColor: line,
+                  },
+                ]}
+              />
+            )),
+          )}
 
-      {resting.map((arrow) => {
-        const shaking = badId === arrow.id;
+      {resting.map((arrow, index) => {
         const color = paint(arrow);
+        let dx = 0;
+        let dy = 0;
+        let distance = Infinity;
+        for (const cell of arrow.cells) {
+          const cellDx = cell.c * cellSize + cellSize / 2 - (waterMotion?.x ?? 0);
+          const cellDy = cell.r * cellSize + cellSize / 2 - (waterMotion?.y ?? 0);
+          const cellDistance = Math.hypot(cellDx, cellDy);
+          if (cellDistance < distance) {
+            dx = cellDx;
+            dy = cellDy;
+            distance = cellDistance;
+          }
+        }
+        const strength =
+          waterMotion && arrow.id !== waterMotion.arrowId && distance < waterMotion.radius
+            ? 1 - distance / waterMotion.radius
+            : 0;
+        const moveX = waterMotion?.progress.interpolate({
+          inputRange: [0, 0.25, 0.5, 0.75, 1],
+          outputRange: [
+            0,
+            (dx / Math.max(distance, 1)) * strength * 2.5,
+            (dx / Math.max(distance, 1)) * strength * -1.125,
+            (dx / Math.max(distance, 1)) * strength * 0.875,
+            0,
+          ],
+        });
+        const moveY = waterMotion?.progress.interpolate({
+          inputRange: [0, 0.25, 0.5, 0.75, 1],
+          outputRange: [
+            0,
+            (dy / Math.max(distance, 1)) * strength * 2.5,
+            (dy / Math.max(distance, 1)) * strength * -1.125,
+            (dy / Math.max(distance, 1)) * strength * 0.875,
+            0,
+          ],
+        });
         return (
           <Animated.View
             key={arrow.id}
-            style={shaking ? { transform: [{ translateX: shakeX }], pointerEvents: 'none' } : { pointerEvents: 'none' }}
+            style={{
+              pointerEvents: 'none',
+              transform: [
+                ...(moveX && moveY ? [{ translateX: moveX }, { translateY: moveY }] : []),
+              ],
+            }}
           >
-            <ArrowGlyph arrow={arrow} cell={cellSize} width={width} height={height} color={color} />
+            <ArrowArrival enabled={animateArrowsOnLoad} index={index}>
+              <ArrowGlyph
+                arrow={arrow}
+                cell={cellSize}
+                width={width}
+                height={height}
+                color={arrow.frozen ? '#8EDCF5' : color}
+                frozen={arrow.frozen}
+              />
+              {arrow.hammer ? (
+                <Text
+                  accessibilityLabel="Hammer arrow"
+                  style={{
+                    position: 'absolute',
+                    left: arrow.cells[0].c * cellSize,
+                    top: arrow.cells[0].r * cellSize,
+                    fontSize: Math.max(14, Math.min(22, cellSize * 0.68)),
+                    textShadowColor: 'rgba(0,0,0,0.35)',
+                    textShadowRadius: 2,
+                    textShadowOffset: { width: 0, height: 1 },
+                    zIndex: 4,
+                  }}
+                >
+                  🔨
+                </Text>
+              ) : null}
+            </ArrowArrival>
           </Animated.View>
         );
       })}
@@ -336,14 +633,14 @@ export function Board({
         {...(Platform.OS === 'web'
           ? {
               // Mouse/trackpad on web — RN responders often never fire inside scaled parents.
-              onClick: (event: { nativeEvent?: { offsetX?: number; offsetY?: number; locationX?: number; locationY?: number } }) => {
-                if (disabled) {
-                  if (__DEV__) console.log('[board] click ignored (disabled)');
-                  return;
-                }
-                const ne = event.nativeEvent || {};
-                const x = Number(ne.offsetX ?? ne.locationX ?? 0);
-                const y = Number(ne.offsetY ?? ne.locationY ?? 0);
+              onClick: (event: {
+                nativeEvent?: { offsetX?: number; offsetY?: number; locationX?: number; locationY?: number; clientX?: number; clientY?: number };
+                clientX?: number;
+                clientY?: number;
+                currentTarget?: { getBoundingClientRect?: () => DOMRect };
+              }) => {
+                if (disabled) return;
+                const { x, y } = boardPointFromWebEvent(event);
                 touchStart.current = { x, y, moved: false, handled: false };
                 pressAt(x, y);
               },
@@ -363,7 +660,7 @@ export function Board({
               onResponderMove: (event: GestureResponderEvent) => {
                 const dx = event.nativeEvent.locationX - touchStart.current.x;
                 const dy = event.nativeEvent.locationY - touchStart.current.y;
-                if (event.nativeEvent.touches.length >= 2 || Math.hypot(dx, dy) > TAP_MOVE_SLOP) touchStart.current.moved = true;
+                if (event.nativeEvent.touches.length >= 2 || Math.hypot(dx, dy) > tapSlop) touchStart.current.moved = true;
               },
               onResponderRelease: () => pressAt(touchStart.current.x, touchStart.current.y),
               onResponderTerminate: () => pressAt(touchStart.current.x, touchStart.current.y),
@@ -371,129 +668,72 @@ export function Board({
       />
 
       {leaving ? (
-        <View style={{ position: 'absolute', left: 0, top: 0, zIndex: 20, pointerEvents: 'none' }}>
-          <ArrowGlyph
-            arrow={leaving}
-            cell={cellSize}
-            width={width}
-            height={height}
-            color={paint(leaving)}
-            travel={travel}
-          />
-        </View>
+        <DepartingArrow
+          key={leaving.id}
+          arrow={leaving}
+          cell={cellSize}
+          width={width}
+          height={height}
+          color={paint(leaving)}
+          distance={departure.distance}
+          duration={departure.duration}
+          onDone={() => departureDoneRef.current()}
+        />
       ) : null}
 
-      {splashes.map((splash) => (
-        <TapSplash
-          key={splash.id}
-          x={splash.x}
-          y={splash.y}
-          tone={splash.tone}
-          size={cellSize}
-          onDone={() => clearSplash(splash.id)}
-        />
-      ))}
     </View>
   );
 }
 
-/** Trial water/ink burst on tap — sounds stay the same; remove this if it feels noisy. */
-function TapSplash({
-  x,
-  y,
-  tone,
-  size,
+function DepartingArrow({
+  arrow,
+  cell,
+  width,
+  height,
+  color,
+  distance,
+  duration,
   onDone,
 }: {
-  x: number;
-  y: number;
-  tone: 'ok' | 'bad';
-  size: number;
+  arrow: Arrow;
+  cell: number;
+  width: number;
+  height: number;
+  color: string;
+  distance: number;
+  duration: number;
   onDone: () => void;
 }) {
-  const progress = useRef(new Animated.Value(0)).current;
-  const ink = tone === 'ok' ? 'rgba(47, 158, 200, 0.55)' : 'rgba(255, 90, 60, 0.55)';
-  const drop = tone === 'ok' ? 'rgba(47, 158, 200, 0.85)' : 'rgba(255, 90, 60, 0.85)';
-  const span = Math.max(28, size * 1.35);
-
+  const [travel, setTravel] = useState(0);
   const onDoneRef = useRef(onDone);
-  onDoneRef.current = onDone;
+
   useEffect(() => {
-    progress.setValue(0);
-    const anim = Animated.timing(progress, { toValue: 1, duration: 420, useNativeDriver: nativeDriver });
-    anim.start(({ finished }) => {
-      if (finished) onDoneRef.current();
-    });
-    return () => anim.stop();
-  }, [progress]);
+    onDoneRef.current = onDone;
+  }, [onDone]);
 
-  const ringScale = progress.interpolate({ inputRange: [0, 1], outputRange: [0.25, 1.55] });
-  const ringOpacity = progress.interpolate({ inputRange: [0, 0.35, 1], outputRange: [0.7, 0.45, 0] });
-  const ring2Scale = progress.interpolate({ inputRange: [0, 1], outputRange: [0.15, 1.95] });
-  const ring2Opacity = progress.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0.5, 0.3, 0] });
-
-  const drops = [
-    { dx: -0.55, dy: -0.7, s: 0.7 },
-    { dx: 0.15, dy: -0.95, s: 0.85 },
-    { dx: 0.65, dy: -0.55, s: 0.65 },
-    { dx: -0.35, dy: 0.45, s: 0.55 },
-    { dx: 0.5, dy: 0.35, s: 0.6 },
-  ];
+  useEffect(() => {
+    let frame = 0;
+    let startedAt: number | null = null;
+    const tick = (now: number) => {
+      if (startedAt == null) startedAt = now;
+      const progress = Math.min(1, (now - startedAt) / duration);
+      setTravel(distance * progress);
+      if (progress < 1) {
+        frame = requestAnimationFrame(tick);
+      } else {
+        onDoneRef.current();
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [distance, duration]);
 
   return (
-    <View pointerEvents="none" style={[styles.splashLayer, { left: x, top: y }]}>
-      <Animated.View
-        style={[
-          styles.splashRing,
-          {
-            width: span,
-            height: span,
-            marginLeft: -span / 2,
-            marginTop: -span / 2,
-            borderColor: ink,
-            opacity: ringOpacity,
-            transform: [{ scale: ringScale }],
-          },
-        ]}
-      />
-      <Animated.View
-        style={[
-          styles.splashRing,
-          {
-            width: span * 0.72,
-            height: span * 0.72,
-            marginLeft: -(span * 0.72) / 2,
-            marginTop: -(span * 0.72) / 2,
-            borderColor: ink,
-            opacity: ring2Opacity,
-            transform: [{ scale: ring2Scale }],
-          },
-        ]}
-      />
-      {drops.map((item, index) => {
-        const travel = span * 0.55;
-        const tx = progress.interpolate({ inputRange: [0, 1], outputRange: [0, item.dx * travel] });
-        const ty = progress.interpolate({ inputRange: [0, 1], outputRange: [0, item.dy * travel] });
-        const opacity = progress.interpolate({ inputRange: [0, 0.2, 1], outputRange: [0, 0.95, 0] });
-        const scale = progress.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0.4, 1, 0.2] });
-        const dot = Math.max(5, size * 0.18 * item.s);
-        return (
-          <Animated.View
-            key={index}
-            style={{
-              position: 'absolute',
-              width: dot,
-              height: dot,
-              borderRadius: dot,
-              backgroundColor: drop,
-              marginLeft: -dot / 2,
-              marginTop: -dot / 2,
-              opacity,
-              transform: [{ translateX: tx }, { translateY: ty }, { scale }],
-            }}
-          />
-        );
-      })}
+    <View
+      pointerEvents="none"
+      style={{ position: 'absolute', left: 0, top: 0, width, height, overflow: 'visible', zIndex: 20 }}
+    >
+      <ArrowGlyph arrow={arrow} cell={cell} width={width} height={height} color={color} travel={travel} />
     </View>
   );
 }
@@ -505,6 +745,22 @@ const styles = StyleSheet.create({
     overflow: 'visible',
     borderWidth: 1,
     borderColor: '#E4DDD2',
+  },
+  boardArena: {
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: '#C8C2B6',
+    overflow: 'hidden',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#16161A',
+        shadowOffset: { width: 0, height: 8 },
+        shadowRadius: 16,
+        shadowOpacity: 0.12,
+      },
+      android: { elevation: 6 },
+      default: {},
+    }),
   },
   shaped: {
     backgroundColor: 'transparent',
@@ -521,17 +777,5 @@ const styles = StyleSheet.create({
     left: 0,
     height: 1,
     backgroundColor: '#E7E1D6',
-  },
-  splashLayer: {
-    position: 'absolute',
-    width: 0,
-    height: 0,
-    zIndex: 25,
-  },
-  splashRing: {
-    position: 'absolute',
-    borderRadius: 999,
-    borderWidth: 2.5,
-    backgroundColor: 'transparent',
   },
 });

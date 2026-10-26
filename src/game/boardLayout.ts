@@ -20,3 +20,8 @@ export function fittingCellSize(viewW: number, viewH: number, cols: number, rows
   const fitted = Math.floor(Math.min(w / Math.max(1, cols), h / Math.max(1, rows)));
   return Math.min(maxCell, Math.max(minCell, fitted || minCell));
 }
+
+/** Multiplayer: size cells so the full board fits the stage; pinch in BoardZoom to zoom closer. */
+export function duelCellSize(viewW: number, viewH: number, cols: number, rows: number) {
+  return fittingCellSize(viewW, viewH, cols, rows, 48, 12);
+}

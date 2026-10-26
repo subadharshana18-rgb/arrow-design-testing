@@ -1,5 +1,8 @@
 export const SHAPE_ROWS = 34;
 export const SHAPE_COLS = 26;
+/** Smaller duel grid so 50 long arrows fill the board instead of a huge empty lattice. */
+export const DUEL_ROWS = 28;
+export const DUEL_COLS = 22;
 
 export type PuzzleShape = {
   name: string;
@@ -9,6 +12,26 @@ export type PuzzleShape = {
 };
 
 const NAMES = ['Heart', 'Apple', 'Tree', 'Pear'] as const;
+
+/** Full rectangular grid — used for online duel boards (easier to read and tap). */
+export function fullGridMask(rows = SHAPE_ROWS, cols = SHAPE_COLS): Set<string> {
+  const cells = new Set<string>();
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      cells.add(`${r},${c}`);
+    }
+  }
+  return cells;
+}
+
+export function duelRectangleShape(): PuzzleShape {
+  return {
+    name: 'Rectangle',
+    rows: DUEL_ROWS,
+    cols: DUEL_COLS,
+    mask: fullGridMask(DUEL_ROWS, DUEL_COLS),
+  };
+}
 
 function collect(test: (r: number, c: number) => boolean): Set<string> {
   const cells = new Set<string>();

@@ -5,6 +5,7 @@ export type ThemeName = 'paper' | 'ink' | 'sage';
 export type Progress = {
   lv: number;
   hints: number;
+  erasers: number;
   coins: number;
   streak: number;
   /** Last calendar day the player opened the app. */
@@ -39,6 +40,7 @@ const USER_PREFIX = 'arrows_user:';
 const initial: Progress = {
   lv: 1,
   hints: 3,
+  erasers: 3,
   coins: 0,
   streak: 1,
   loginOn: '',
@@ -73,6 +75,10 @@ function blank(): Progress {
 function hydrate(saved: Partial<Progress> | null): Progress {
   if (!saved) return blank();
   const next = { ...initial, ...saved, stars: saved.stars ?? {} };
+  next.erasers =
+    typeof saved.erasers === 'number' && Number.isInteger(saved.erasers)
+      ? Math.max(0, saved.erasers)
+      : initial.erasers;
   next.signupBonusIds = Array.isArray(saved.signupBonusIds) ? saved.signupBonusIds.filter((id) => typeof id === 'string' && id) : [];
   next.matchStakes = Array.isArray(saved.matchStakes) ? saved.matchStakes : [];
   next.matchPayouts = Array.isArray(saved.matchPayouts) ? saved.matchPayouts : [];
@@ -321,6 +327,20 @@ export function canAffordMatch(coins = state.coins) {
 
 export function coinBalance() {
   return state.coins;
+}
+
+export const ERASER_PRICE = 30;
+
+export function buyEraser() {
+  if (state.coins < ERASER_PRICE) return false;
+  patchProgress({ coins: state.coins - ERASER_PRICE, erasers: state.erasers + 1 });
+  return true;
+}
+
+export function consumeEraser() {
+  if (state.erasers < 1) return false;
+  patchProgress({ erasers: state.erasers - 1 });
+  return true;
 }
 
 /** Remember the first day this player registered or started as a guest. */

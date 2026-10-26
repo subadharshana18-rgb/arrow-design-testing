@@ -4,14 +4,13 @@ import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-WebBrowser.maybeCompleteAuthSession();
-
 import { initSfx } from '../audio/sfx';
 import { SessionProvider, useSession } from '../auth/session';
 import { colors } from '../theme';
 
 export default function RootLayout() {
   useEffect(() => {
+    WebBrowser.maybeCompleteAuthSession();
     void initSfx();
   }, []);
 

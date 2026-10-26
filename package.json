@@ -32,6 +32,8 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/react": "~19.2.2",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~57.0.2",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3"
   },
@@ -42,7 +44,8 @@
     "web": "expo start --web",
     "server": "node --env-file-if-exists=.env server/index.js",
     "db": "node server/db.js",
-    "test": "tsx src/game/engine.test.ts"
+    "test": "tsx src/game/engine.test.ts && tsx src/game/bot.test.ts && tsx src/game/botDuel.test.ts",
+    "lint": "expo lint"
   },
   "private": true
 }

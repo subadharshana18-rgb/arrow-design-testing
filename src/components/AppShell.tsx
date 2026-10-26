@@ -1,5 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import {
+  Animated,
+  BackHandler,
+  Easing,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -8,11 +20,19 @@ import { playSfx } from '../audio/sfx';
 import { AUTH_MESSAGES } from '../auth/accounts';
 import { useSession } from '../auth/session';
 import { playableCellSize } from '../game/boardLayout';
-import { chooseBotAction, makeBotPlan, type BotPlan } from '../game/bot';
+import { makeBotPlan, type BotPlan } from '../game/bot';
+import {
+  duelMoveSecondsForUi,
+  duelTurnDeadlineForUi,
+  isHumanOnlineDuel,
+  normalizeWebHumanDuelRoom,
+} from '../game/duelClock';
+import { resolveBotTurnState as resolveBotDuelTurn } from '../game/botDuel';
 import { freeArrows, withoutArrow } from '../game/engine';
-import { makeDuelLevel, makeLevel, SOLO_LEVEL_COUNT } from '../game/generate';
+import { makeLevel, SOLO_LEVEL_COUNT } from '../game/generate';
+import { makeQuickDuelLevel } from '../game/quickDuel';
 import type { Arrow, Level } from '../game/types';
-import { canAffordMatch, claimDailyGift, coinBalance, DAILY_GIFT_COINS, MATCH_ENTRY_COINS, patchProgress, readProgress, recordDailyLogin, recordGameClear, todayKey, useProgress, type ThemeName } from '../progress';
+import { buyEraser, canAffordMatch, claimDailyGift, coinBalance, consumeEraser, DAILY_GIFT_COINS, ERASER_PRICE, MATCH_ENTRY_COINS, patchProgress, readProgress, recordDailyLogin, recordGameClear, todayKey, useProgress, type ThemeName } from '../progress';
 import { matchResultLabel, useOnlineMatchPurse } from '../game/matchPurse';
 import { colors, type Seat, type WinReason } from '../theme';
 import { ArrowMark } from './ArrowMark';
@@ -90,6 +110,7 @@ export function AppShell() {
   const [daily, setDaily] = useState(false);
   const [toast, setToast] = useState('');
   const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
+  const [resultStars, setResultStars] = useState(3);
   const [passLine, setPassLine] = useState<string>(WIN_GREETINGS[0]);
   const passLineRef = useRef(passLine);
   passLineRef.current = passLine;
@@ -197,6 +218,7 @@ export function AppShell() {
     setDaily(isDaily);
     setAttempt((current) => current + 1);
     setSheet(null);
+    setResultStars(3);
     if (screen !== 'game') go('game', 1);
   }
 
@@ -275,13 +297,23 @@ export function AppShell() {
           levelNumber={levelNumber}
           daily={daily}
           hints={progress.hints}
+          erasers={progress.erasers}
           onBack={() => go(prev === 'game' ? 'levels' : prev, -1)}
           onHint={() => {
             if (progress.hints < 1) showToast('💡 0');
             else patchProgress({ hints: progress.hints - 1 });
           }}
-          onWin={(heartsLeft) => {
-            const stars = Math.max(1, heartsLeft);
+          onBuyEraser={() => {
+            if (!buyEraser()) {
+              showToast('Not enough coins');
+              return false;
+            }
+            showToast(`Eraser bought · ${ERASER_PRICE} coins`);
+            return true;
+          }}
+          onUseEraser={consumeEraser}
+          onWin={(stars) => {
+            setResultStars(stars);
             const coins = progress.coins + 10 * stars + (daily ? 30 : 0);
             const starsMap = { ...progress.stars, [String(levelNumber)]: Math.max(progress.stars[String(levelNumber)] || 0, stars) };
             const next = { ...progress, coins, stars: starsMap };
@@ -363,6 +395,7 @@ export function AppShell() {
           <ResultSheet
             sheet={sheet}
             daily={daily}
+            resultStars={resultStars}
             passLine={passLine}
             palette={palette}
             wide
@@ -438,6 +471,7 @@ export function AppShell() {
         <ResultSheet
           sheet={sheet}
           daily={daily}
+          resultStars={resultStars}
           passLine={passLine}
           palette={palette}
           onWinNext={advanceAfterWin}
@@ -474,6 +508,7 @@ export function AppShell() {
 function ResultSheet({
   sheet,
   daily,
+  resultStars,
   passLine,
   palette,
   wide = false,
@@ -482,6 +517,7 @@ function ResultSheet({
 }: {
   sheet: 'win' | 'lose' | null;
   daily: boolean;
+  resultStars: number;
   passLine: string;
   palette: (typeof PALETTE)['paper'];
   wide?: boolean;
@@ -512,7 +548,9 @@ function ResultSheet({
           ) : (
             <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
           )}
-          <Text style={styles.stars}>{won ? '★★★' : '☆☆☆'}</Text>
+          <Text style={styles.stars}>
+            {won ? `${'★'.repeat(resultStars)}${'☆'.repeat(3 - resultStars)}` : '☆☆☆'}
+          </Text>
           {won && daily ? null : (
             <Pressable
               accessibilityRole="button"
@@ -999,7 +1037,7 @@ function LevelNode({
         ]}
       >
         <Text style={{ color: state === 'lock' ? palette.mute : '#fff', fontWeight: '800', fontSize: 18 }}>
-          {state === 'lock' ? '🔒' : level % 10 === 0 ? '🎁' : level}
+          {state === 'lock' ? '🔒' : level}
         </Text>
       </Pressable>
     </Animated.View>
@@ -1659,7 +1697,7 @@ function Toggle({ on, ink, soft, paper, onPress }: { on: boolean; ink: string; s
 
 function builtDuel(seed: number): Level | null {
   try {
-    return makeDuelLevel(seed >>> 0);
+    return makeQuickDuelLevel(seed >>> 0);
   } catch {
     return null;
   }
@@ -1685,8 +1723,12 @@ type NetRoom = {
   players: NetPlayer[];
 };
 
-const ONLINE_BOT_WAIT_MS = 10_000;
-const BOT_NAMES = ['Aria', 'Noah', 'Mina', 'Leo', 'Priya', 'Owen', 'Sasha', 'Kai', 'Jules', 'Remy', 'Nina', 'Theo'];
+const ONLINE_SEARCH_SECONDS = 10;
+const ONLINE_LOCAL_FALLBACK_MS = ONLINE_SEARCH_SECONDS * 1000;
+const BOT_NAMES = [
+  'Saravanan', 'Liam', 'Arlo', 'Ravi', 'Milan', 'Soren', 'Malik', 'Mateo', 'Kiran', 'Rafael',
+  'Magnus', 'Callum', 'Xavier', 'Nikolai', 'Leandro', 'Giovanni', 'Santiago', 'Alistair', 'Leonardo', 'Benjamin',
+];
 const BOT_EMOJIS = ['🚀', '🐯', '👑', '🐸', '🦊', '🐼', '🦄', '🐺'];
 
 function otherNetSeat(seat: Seat): Seat {
@@ -1705,19 +1747,25 @@ function roomHasBot(room: NetRoom | null | undefined) {
 }
 
 function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack: () => void }) {
+  const { width: duelWidth } = useWindowDimensions();
   const progress = useProgress();
   const { user } = useSession();
   const playerName = user?.name || 'Player';
   const socketRef = useRef<Socket | null>(null);
   const localMatchRef = useRef(false);
+  const botMissedTurnRef = useRef<string | null>(null);
   const searchingRef = useRef(false);
+  const searchAttemptRef = useRef(0);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const myIdRef = useRef('');
   const [room, setRoom] = useState<NetRoom | null>(null);
+  const [botThinkClock, setBotThinkClock] = useState<{ turnKey: string; deadline: number; durationMs: number } | null>(null);
+  const botThinkClockRef = useRef<{ turnKey: string; deadline: number; durationMs: number } | null>(null);
   const [myId, setMyId] = useState('');
   const [code, setCode] = useState('');
   const [note, setNote] = useState('');
   const [lobby, setLobby] = useState<'menu' | 'code' | 'online'>('menu');
+  const [searchSeconds, setSearchSeconds] = useState(ONLINE_SEARCH_SECONDS);
   const [leaveAsk, setLeaveAsk] = useState(false);
   const shortOfCoins = !canAffordMatch(progress.coins);
   myIdRef.current = myId;
@@ -1748,6 +1796,17 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       socketRef.current?.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    if (lobby !== 'online' || !searchingRef.current) return;
+    let seconds = ONLINE_SEARCH_SECONDS;
+    const timer = setInterval(() => {
+      seconds = Math.max(0, seconds - 1);
+      setSearchSeconds(seconds);
+      if (seconds === 0) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [lobby]);
 
   function clearSearchTimer() {
     if (searchTimerRef.current) {
@@ -1789,6 +1848,16 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     return Date.now() + Math.max(1, seconds) * 1000;
   }
 
+  function refreshHumanMoveClock() {
+    setRoom((prev) => {
+      if (!prev?.started || prev.winnerId || !roomHasBot(prev)) return prev;
+      const human = prev.players.find((player) => !player.bot);
+      if (!human || prev.turn !== human.seat) return prev;
+      const moveSeconds = prev.moveSeconds || 30;
+      return { ...prev, turnDeadline: localDeadline(moveSeconds) };
+    });
+  }
+
   /** Successful arrow launch — only place the turn flips to the opponent. */
   function applyLocalLaunch(id: string, ownedLeft: number, asBot?: boolean) {
     setRoom((prev) => {
@@ -1801,12 +1870,15 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
         const winner = prev.players.find((player) => player.seat === seat);
         return { ...prev, removed, winnerId: winner?.id ?? null, winReason: 'clear', turnDeadline: null };
       }
-      return {
+      let next: NetRoom = {
         ...prev,
         removed,
         turn: otherNetSeat(seat),
-        turnDeadline: localDeadline(moveSeconds),
+        turnDeadline: roomHasBot(prev) && prev.players.some((player) => player.bot && player.seat !== seat)
+          ? null
+          : localDeadline(moveSeconds),
       };
+      return next;
     });
   }
 
@@ -1848,9 +1920,19 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     });
   }
 
+  function resolveBotTurnState(prev: NetRoom, preferredId?: string): NetRoom {
+    const next: NetRoom = { ...prev, ...resolveBotDuelTurn(prev, preferredId, localDeadline) };
+    const human = next.players.find((player) => !player.bot);
+    if (!next.winnerId && human && next.turn === human.seat) {
+      return { ...next, turnDeadline: null };
+    }
+    return next;
+  }
+
   function startLocalBotMatch() {
     // Always allow (re)start — rematch used to no-op when localMatchRef was already true.
     clearSearchTimer();
+    if (searchingRef.current) searchAttemptRef.current += 1;
     searchingRef.current = false;
     localMatchRef.current = true;
     dropSocket();
@@ -1884,17 +1966,28 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   function armBotFallback() {
-    clearSearchTimer();
+    if (searchTimerRef.current) return;
+    const attempt = searchAttemptRef.current;
     searchTimerRef.current = setTimeout(() => {
       searchTimerRef.current = null;
-      if (!searchingRef.current || localMatchRef.current) return;
+      if (!searchingRef.current || localMatchRef.current || searchAttemptRef.current !== attempt) return;
       startLocalBotMatch();
-    }, ONLINE_BOT_WAIT_MS);
+    }, ONLINE_LOCAL_FALLBACK_MS);
+  }
+
+  function connectErrorNote() {
+    const base = apiBase();
+    if (Platform.OS === 'web' && (base.includes('localhost') || base.includes('127.0.0.1'))) {
+      return 'Cannot reach the game server. Run npm run server, then try again.';
+    }
+    return 'Cannot reach the game server. Check your connection and try again.';
   }
 
   function connect() {
     const existing = socketRef.current;
     if (existing?.connected) return existing;
+    // Reuse an in-flight socket so create/join once('connect') handlers are not dropped.
+    if (existing && !existing.disconnected) return existing;
     existing?.removeAllListeners();
     existing?.disconnect();
     localMatchRef.current = false;
@@ -1905,15 +1998,27 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       myIdRef.current = socket.id ?? '';
       if (user?.id) socket.emit('here', { userId: user.id, name: playerName });
       setNote('');
+      if (searchingRef.current && !localMatchRef.current) {
+        socket.emit('queue', { name: playerName, emoji: '🚀', coins: coinBalance() });
+      }
     });
     socket.on('connect_error', () => {
-      if (searchingRef.current) setNote('Looking for a match…');
+      setNote(connectErrorNote());
+      if (searchingRef.current) armBotFallback();
+    });
+    socket.on('disconnect', () => {
+      if (searchingRef.current) armBotFallback();
+    });
+    socket.on('queue', () => {
+      if (searchingRef.current) setNote('');
     });
     socket.on('room', (next: NetRoom) => {
       // Never let a late server room clobber an in-progress local bot match (breaks moves/timer).
       if (localMatchRef.current) return;
       if (!next?.started && !next?.code) return;
+      if (searchingRef.current && !next.started) return;
       clearSearchTimer();
+      searchAttemptRef.current += 1;
       searchingRef.current = false;
       // Server paired a bot → take over on device so human/bot taps always apply.
       if (roomHasBot(next)) {
@@ -1933,19 +2038,23 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
         });
         setNote('');
         setLobby('menu');
-        try {
-          socket.emit('queue-leave');
-        } catch {
-          /* ignore */
-        }
+        dropSocket();
         return;
       }
       localMatchRef.current = false;
-      setRoom(next);
+      setRoom(normalizeWebHumanDuelRoom(next));
       setNote('');
       setLobby('menu');
     });
-    socket.on('error_msg', (message: string) => setNote(message));
+    socket.on('error_msg', (message: string) => {
+      if (searchingRef.current) {
+        clearSearchTimer();
+        searchAttemptRef.current += 1;
+        searchingRef.current = false;
+        setLobby('menu');
+      }
+      setNote(message);
+    });
     socket.on('rematch_failed', (payload: { reason?: string } | undefined) => {
       setNote(payload?.reason === 'declined' ? 'Rematch declined' : 'Rematch not accepted');
     });
@@ -1957,8 +2066,12 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       setNote('You need 50 coins to play online.');
       return;
     }
+    setNote('Connecting…');
     const socket = connect();
-    const send = () => socket.emit('create', { name: playerName, emoji: '🚀', mode: 'duel', moveSeconds: 0, coins: coinBalance() });
+    const send = () => {
+      setNote('');
+      socket.emit('create', { name: playerName, emoji: '🚀', mode: 'duel', moveSeconds: 0, coins: coinBalance() });
+    };
     if (socket.connected) send();
     else socket.once('connect', send);
   }
@@ -1966,15 +2079,19 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   function joinRoom() {
     const next = code.trim().toUpperCase();
     if (next.length < 4) {
-      setNote('Code');
+      setNote('Enter the 4-character room code.');
       return;
     }
     if (!canAffordMatch()) {
       setNote('You need 50 coins to play online.');
       return;
     }
+    setNote('Connecting…');
     const socket = connect();
-    const send = () => socket.emit('join', { code: next, name: playerName, emoji: '🐯', coins: coinBalance() });
+    const send = () => {
+      setNote('');
+      socket.emit('join', { code: next, name: playerName, emoji: '🐯', coins: coinBalance() });
+    };
     if (socket.connected) send();
     else socket.once('connect', send);
   }
@@ -1985,26 +2102,27 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       return;
     }
     setNote('');
+    setSearchSeconds(ONLINE_SEARCH_SECONDS);
     setLobby('online');
     setRoom(null);
     localMatchRef.current = false;
+    searchAttemptRef.current += 1;
     searchingRef.current = true;
     armBotFallback();
     const socket = connect();
-    const send = () => {
-      if (!searchingRef.current || localMatchRef.current) return;
+    if (socket.connected && searchingRef.current && !localMatchRef.current) {
       socket.emit('queue', { name: playerName, emoji: '🚀', coins: coinBalance() });
-    };
-    if (socket.connected) send();
-    else socket.once('connect', send);
+    }
   }
 
   function cancelSearch() {
     clearSearchTimer();
+    searchAttemptRef.current += 1;
     searchingRef.current = false;
     dropSocket();
     localMatchRef.current = false;
     setLobby('menu');
+    setSearchSeconds(ONLINE_SEARCH_SECONDS);
     setNote('');
   }
 
@@ -2015,10 +2133,16 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const you: Seat = me?.seat === 2 ? 2 : 1;
   const winner = room?.players.find((player) => player.id === room.winnerId);
   const bot = room?.players.find((player) => player.bot);
-  const removed = room?.removed;
+  const removed = room?.removed ?? [];
   const seatName = (seat: Seat) => room?.players.find((player) => player.seat === seat)?.name || String(seat);
   const botPlanRef = useRef<BotPlan | null>(null);
   const botMatchKey = bot && room ? `${room.code}:${room.seed}` : '';
+  const activeBotTurnKey =
+    bot && room ? `${room.code}:${room.seed}:${room.turn}:${room.removed.length}` : '';
+  const opponentThinkDeadline =
+    botThinkClock?.turnKey === activeBotTurnKey ? botThinkClock.deadline : null;
+  const opponentThinkDurationMs =
+    botThinkClock?.turnKey === activeBotTurnKey ? botThinkClock.durationMs : 0;
   const matchStartKey = room?.started ? `${room.code}:${room.seed}` : '';
 
   useEffect(() => {
@@ -2033,35 +2157,21 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     if (matchStartKey) playSfx('start');
   }, [matchStartKey]);
 
-  // Keep localMatchRef aligned with local bot rooms (survives rematch / stale ref clears).
+  // Bot matches are always driven on this device (never rely on server clock / empty pass).
   useEffect(() => {
-    if (isLocalBotRoom(room)) localMatchRef.current = true;
-  }, [room?.code, room?.seed, room?.players]);
-
-  // Client-owned bot match: ensure a live countdown (two-human online still uses the server clock).
-  useEffect(() => {
-    if (!clientOwnsBotMatch(room) || !room?.started || room.winnerId) return;
-    const seconds = room.moveSeconds || 30;
-    if (seconds <= 0) return;
-    if (room.turnDeadline != null && room.turnDeadline > Date.now() + 200) return;
-    setRoom((prev) => {
-      if (!prev?.started || prev.winnerId || !clientOwnsBotMatch(prev)) return prev;
-      if (prev.turnDeadline != null && prev.turnDeadline > Date.now() + 200) return prev;
-      return { ...prev, turnDeadline: localDeadline(prev.moveSeconds || 30) };
-    });
-  }, [room?.started, room?.winnerId, room?.turn, room?.turnDeadline, room?.moveSeconds, room?.players]);
+    if (roomHasBot(room) && room?.started) localMatchRef.current = true;
+  }, [room?.code, room?.seed, room?.started, room?.players]);
 
   useEffect(() => {
     if (!clientOwnsBotMatch(room) || !room?.started || room.winnerId || room.turnDeadline == null) return;
+    const botPlayer = room.players.find((player) => player.bot);
+    if (botPlayer && room.turn === botPlayer.seat) return;
     const delay = Math.max(0, room.turnDeadline - Date.now());
     const turnAtArm = room.turn;
     const timer = setTimeout(() => {
       setRoom((prev) => {
         if (!clientOwnsBotMatch(prev) || !prev?.started || prev.winnerId || prev.turn !== turnAtArm) return prev;
-        const botSeat = prev.players.find((player) => player.bot)?.seat;
-        const asBot = botSeat != null && prev.turn === botSeat;
-        const seat = asBot ? botSeat : prev.players.find((player) => !player.bot)?.seat;
-        if (seat == null) return prev;
+        const seat = prev.turn;
         const moveSeconds = prev.moveSeconds || 30;
         const hearts = { ...prev.hearts, [seat]: Math.max(0, (prev.hearts[seat] ?? 0) - 1) };
         if (hearts[seat] <= 0) {
@@ -2079,33 +2189,120 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     return () => clearTimeout(timer);
   }, [room?.started, room?.winnerId, room?.turn, room?.turnDeadline, room?.players]);
 
+  // Web human duels: enforce 30s move clock locally (some hosts still send 60s deadlines).
   useEffect(() => {
-    if (!room?.started || room.winnerId || !bot || room.turn !== bot.seat || !removed) return;
-    const board = builtDuel(room.seed);
-    if (!board) return;
-    const taken = removed.slice();
-    const seat = bot.seat;
-    const plan = botPlanRef.current ?? makeBotPlan();
-    const action = chooseBotAction(board, taken, seat, plan);
-    const delay = action?.delayMs ?? 1200;
-    const owned = clientOwnsBotMatch(room);
-    const timer = setTimeout(() => {
-      if (!action) {
-        if (owned || localMatchRef.current) applyLocalStuck(true);
-        else socketRef.current?.emit('stuck', { asBot: true });
-        return;
-      }
-      if (owned || localMatchRef.current) applyLocalLaunch(action.id, action.ownedLeft, true);
-      else socketRef.current?.emit('launch', { id: action.id, ownedLeft: action.ownedLeft, asBot: true });
-    }, delay);
+    if (Platform.OS !== 'web' || !isHumanOnlineDuel(room) || !room?.started || room.winnerId) return;
+    if (room.turn !== you || room.turnDeadline == null) return;
+    const deadline = duelTurnDeadlineForUi(room);
+    if (deadline == null) return;
+    const delay = Math.max(0, deadline - Date.now());
+    const timer = setTimeout(() => emitTurnTimeout(), delay);
     return () => clearTimeout(timer);
-  }, [room?.started, room?.winnerId, room?.turn, room?.seed, removed, bot]);
+  }, [room?.started, room?.winnerId, room?.turn, room?.turnDeadline, room?.players, you]);
+
+  // Bot turns use a human-like, varying pause and can occasionally tap a blocked arrow.
+  useEffect(() => {
+    if (!roomHasBot(room) || !room?.started || room.winnerId) return;
+    const botPlayer = room.players.find((player) => player.bot);
+    if (!botPlayer || room.turn !== botPlayer.seat) return;
+    localMatchRef.current = true;
+    const turnKey = `${room.code}:${room.seed}:${room.turn}:${room.removed.length}`;
+    const delayCycle = [2000, 5000, 3000];
+    const botTurnIndex = Math.floor(room.removed.length / 2);
+    const delay = botMissedTurnRef.current === turnKey ? 1500 : delayCycle[botTurnIndex % delayCycle.length];
+    const moveClockMs = (room.moveSeconds || 30) * 1000;
+    const existingClock = botThinkClockRef.current?.turnKey === turnKey ? botThinkClockRef.current : null;
+    const thinkDeadline = existingClock?.deadline ?? Date.now() + moveClockMs;
+    const nextClock = { turnKey, deadline: thinkDeadline, durationMs: moveClockMs };
+    botThinkClockRef.current = nextClock;
+    const clockTimer = existingClock
+      ? null
+      : setTimeout(() => setBotThinkClock(nextClock), 0);
+    const board = builtDuel(room.seed);
+    if (!board) return () => clearTimeout(clockTimer);
+    const gone = new Set(room.removed);
+    const alive = board.arrows.filter((arrow) => !gone.has(arrow.id));
+    const open = new Set(freeArrows({ rows: board.rows, cols: board.cols, arrows: alive }).map((arrow) => arrow.id));
+    const blocked = alive.some((arrow) => arrow.owner === botPlayer.seat && !open.has(arrow.id));
+    const shouldMiss = botMissedTurnRef.current !== turnKey && blocked && Math.random() < 0.2;
+    const timer = setTimeout(() => {
+      if (shouldMiss) botMissedTurnRef.current = turnKey;
+      setRoom((prev) => {
+        if (!prev?.started || prev.winnerId || !roomHasBot(prev)) return prev;
+        const bp = prev.players.find((player) => player.bot);
+        if (!bp || prev.turn !== bp.seat) return prev;
+        const currentTurnKey = `${prev.code}:${prev.seed}:${prev.turn}:${prev.removed.length}`;
+        if (currentTurnKey !== turnKey) return prev;
+
+        if (shouldMiss) {
+          const hearts = { ...prev.hearts, [bp.seat]: Math.max(0, (prev.hearts[bp.seat] ?? 0) - 1) };
+          if (hearts[bp.seat] <= 0) {
+            const winner = prev.players.find((player) => player.seat !== bp.seat);
+            return { ...prev, hearts, winnerId: winner?.id ?? null, winReason: 'hearts', turnDeadline: null };
+          }
+          return { ...prev, hearts };
+        }
+        return resolveBotTurnState(prev);
+      });
+    }, delay);
+    return () => {
+      if (clockTimer) clearTimeout(clockTimer);
+      clearTimeout(timer);
+    };
+  }, [room?.code, room?.started, room?.winnerId, room?.turn, room?.seed, room?.removed, room?.hearts, room?.players, room?.moveSeconds]);
+
+  function forfeitActiveMatch() {
+    if (!room || room.winnerId) {
+      exitMatch();
+      return;
+    }
+    const me = room.players.find((player) => player.id === myIdRef.current);
+    const opponent = room.players.find((player) => player.seat !== me?.seat);
+    const loss: NetRoom = {
+      ...room,
+      winnerId: opponent?.id ?? null,
+      winReason: 'leave',
+      turnDeadline: null,
+    };
+    if (clientOwnsBotMatch(room) || isLocalBotRoom(room) || localMatchRef.current) {
+      setRoom(loss);
+      return;
+    }
+    try {
+      socketRef.current?.emit('leave-match');
+    } catch {
+      /* ignore */
+    }
+    setRoom(loss);
+  }
+
+  function confirmLeave() {
+    setLeaveAsk(false);
+    if (lobby === 'online' && !room) {
+      cancelSearch();
+      return;
+    }
+    if (room?.started && !room.winnerId) {
+      forfeitActiveMatch();
+      return;
+    }
+    if (room && !room.winnerId) {
+      try {
+        socketRef.current?.emit('leave-match');
+      } catch {
+        /* ignore */
+      }
+    }
+    exitMatch();
+  }
 
   function exitMatch() {
     setLeaveAsk(false);
     dropSocket();
     localMatchRef.current = false;
     setRoom(null);
+    setLobby('menu');
+    setNote('');
     onBack();
   }
 
@@ -2122,7 +2319,11 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   function emitTurnTimeout() {
     if (clientOwnsBotMatch(room)) {
       const botSeat = room?.players.find((player) => player.bot)?.seat;
-      applyLocalMiss(botSeat != null && room?.turn === botSeat, true);
+      if (botSeat != null && room?.turn === botSeat) {
+        setRoom((prev) => (prev ? resolveBotTurnState(prev) : prev));
+        return;
+      }
+      applyLocalMiss(false, true);
       return;
     }
     socketRef.current?.emit('miss', { passTurn: true });
@@ -2160,16 +2361,16 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   function goBack() {
-    if (room && !room.winnerId) {
-      setLeaveAsk(true);
+    if (leaveAsk) {
+      setLeaveAsk(false);
       return;
     }
-    if (room) {
+    if (room?.winnerId) {
       exitMatch();
       return;
     }
-    if (lobby === 'online') {
-      cancelSearch();
+    if ((room && !room.winnerId) || (lobby === 'online' && !room)) {
+      setLeaveAsk(true);
       return;
     }
     if (lobby === 'code') {
@@ -2180,21 +2381,53 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     onBack();
   }
 
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      goBack();
+      return true;
+    });
+    return () => sub.remove();
+  });
+
   const foe = room?.players.find((player) => player.seat !== you);
   const foeLabel = foe ? `${foe.emoji} ${foe.name}` : '👥';
 
+  const duelMatchCompact = Boolean(room?.started && duelWidth < 768);
+
   return (
-    <View style={[styles.pad, { flex: 1, paddingBottom: 16, position: 'relative' }]}>
+    <View
+      style={[
+        styles.pad,
+        {
+          flex: 1,
+          paddingBottom: duelMatchCompact ? 6 : 16,
+          paddingHorizontal: duelMatchCompact ? 4 : 22,
+          paddingTop: duelMatchCompact ? 4 : 8,
+          position: 'relative',
+        },
+      ]}
+    >
       <View style={styles.bar}>
         <Pressable accessibilityRole="button" onPress={goBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
           <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
         </Pressable>
         <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18, flex: 1, textAlign: 'center' }} numberOfLines={1}>
-          {winner ? (winner.id === myId ? 'You win' : `${winner.emoji} ${winner.name}`) : room?.started ? foeLabel : '👥'}
+          {winner
+            ? winner.id === myId
+              ? 'You win'
+              : `${winner.emoji}`
+            : room?.started
+              ? duelMatchCompact
+                ? '⚔️'
+                : foeLabel
+              : '👥'}
         </Text>
         <View style={{ width: 44 }} />
       </View>
-      <Text style={{ color: palette.acc, fontWeight: '800', textAlign: 'center', minHeight: 20, opacity: note ? 1 : 0 }}>
+      <Text
+        pointerEvents="none"
+        style={{ color: palette.acc, fontWeight: '800', textAlign: 'center', minHeight: 20, opacity: note ? 1 : 0 }}
+      >
         {note || ' '}
       </Text>
       {!room && lobby === 'menu' ? (
@@ -2218,11 +2451,14 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           <TextInput
             value={code}
             onChangeText={(value) => setCode(value.toUpperCase())}
+            onSubmitEditing={joinRoom}
             placeholder="CODE"
             placeholderTextColor={palette.mute}
             autoCapitalize="characters"
             autoCorrect={false}
             maxLength={4}
+            returnKeyType="go"
+            submitBehavior="submit"
             style={[styles.codeBox, { color: palette.ink, backgroundColor: palette.card, borderColor: palette.soft }]}
           />
           <Pressable accessibilityRole="button" disabled={shortOfCoins} onPress={createRoom} style={[styles.cta, { backgroundColor: '#2F6BFF', opacity: shortOfCoins ? 0.4 : 1 }]}>
@@ -2235,7 +2471,14 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       ) : null}
       {!room && lobby === 'online' ? (
         <View style={{ gap: 12, paddingTop: 28, alignItems: 'center' }}>
-          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22 }}>Finding a player…</Text>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22 }}>
+            {searchSeconds > 0 ? `Finding a player… ${searchSeconds}s` : 'Starting a match…'}
+          </Text>
+          {searchSeconds === 0 ? (
+            <Pressable accessibilityRole="button" onPress={startLocalBotMatch} style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}>
+              <Text style={[styles.ctaText, { color: palette.paper }]}>Start match now</Text>
+            </Pressable>
+          ) : null}
           <Pressable accessibilityRole="button" onPress={cancelSearch} style={[styles.cta, { backgroundColor: palette.soft, alignSelf: 'stretch' }]}>
             <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
           </Pressable>
@@ -2256,7 +2499,9 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           names={{ 1: seatName(1), 2: seatName(2) }}
           emoji={{ 1: '⚫', 2: '🔴' }}
           you={you}
-          moveSeconds={room.moveSeconds || 30}
+          opponentThinkDeadline={opponentThinkDeadline}
+          opponentThinkDurationMs={opponentThinkDurationMs}
+          moveSeconds={duelMoveSecondsForUi(room)}
           finished={room.winnerId != null}
           disabled={room.winnerId != null || room.turn !== you}
           sync={{
@@ -2264,7 +2509,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
             hearts: room.hearts,
             blasts: room.blasts,
             removed: room.removed,
-            deadline: room.turnDeadline,
+            deadline: duelTurnDeadlineForUi(room),
           }}
           reaction={room.reaction}
           onLaunch={(id, info) => {
@@ -2283,6 +2528,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           onMiss={emitMiss}
           onTurnTimeout={emitTurnTimeout}
           onStuck={emitStuck}
+          onResetMoveClock={clientOwnsBotMatch(room) ? refreshHumanMoveClock : undefined}
           onWin={() => {
             const bonus = recordGameClear();
             if (bonus > 0) setNote(`+${bonus} coins`);
@@ -2294,7 +2540,14 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
         cardColor={palette.card}
         inkColor={palette.ink}
         softColor={palette.soft}
-        onLeave={exitMatch}
+        detail={
+          room?.started && !room.winnerId
+            ? 'Your opponent will win the match.'
+            : lobby === 'online'
+              ? 'Stop searching for an online player.'
+              : undefined
+        }
+        onLeave={confirmLeave}
         onCancel={() => setLeaveAsk(false)}
       />
       <MatchEndSheet
@@ -2368,8 +2621,11 @@ function Game({
   levelNumber,
   daily,
   hints,
+  erasers,
   onBack,
   onHint,
+  onBuyEraser,
+  onUseEraser,
   onWin,
   onLose,
   navSpace = true,
@@ -2379,30 +2635,76 @@ function Game({
   levelNumber: number;
   daily: boolean;
   hints: number;
+  erasers: number;
   navSpace?: boolean;
   onBack: () => void;
   onHint: () => void;
+  onBuyEraser: () => boolean;
+  onUseEraser: () => boolean;
   onWin: (heartsLeft: number) => void;
   onLose: () => void;
 }) {
   const level = useMemo(() => makeLevel(daily ? 9 : levelNumber), [daily, levelNumber]);
   const [arrows, setArrows] = useState<Arrow[]>(level.arrows);
   const [hearts, setHearts] = useState(3);
+  const [heartImpact, setHeartImpact] = useState<{ id: number; index: number } | null>(null);
+  const [eraserArmed, setEraserArmed] = useState(false);
+  const [gameEnded, setGameEnded] = useState(false);
   const [hintId, setHintId] = useState<string | null>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [leaveAsk, setLeaveAsk] = useState(false);
+  const timerEnabled = !daily && (
+    levelNumber === 5 ||
+    (levelNumber >= 14 && levelNumber % 7 === 0)
+  );
+  const timerDurationSeconds = timerEnabled && levelNumber >= 14 && level.arrows.length >= 30 ? 60 : 30;
+  const [secondsLeft, setSecondsLeft] = useState(30);
+  const startedAt = useRef(0);
   const ended = useRef(false);
   const arrowsRef = useRef(arrows);
+  const heartsRef = useRef(hearts);
+  const heartImpactIdRef = useRef(0);
+  const heartImpactTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onWinRef = useRef(onWin);
+  const onLoseRef = useRef(onLose);
   arrowsRef.current = arrows;
+  heartsRef.current = hearts;
+  onWinRef.current = onWin;
+  onLoseRef.current = onLose;
+
+  useEffect(
+    () => () => {
+      if (heartImpactTimeoutRef.current) clearTimeout(heartImpactTimeoutRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     setArrows(level.arrows);
     setHearts(3);
+    heartsRef.current = 3;
+    setHeartImpact(null);
     setHintId(null);
     setLeaveAsk(false);
     ended.current = false;
+    startedAt.current = Date.now();
+    setSecondsLeft(timerDurationSeconds);
     playSfx('start');
-  }, [level]);
+    if (!timerEnabled) return;
+
+    const timer = setInterval(() => {
+      if (ended.current) return;
+      const elapsed = Date.now() - startedAt.current;
+      const remaining = timerDurationSeconds * 1000 - elapsed;
+      setSecondsLeft(Math.max(0, Math.ceil(remaining / 1000)));
+      if (remaining <= 0) {
+        ended.current = true;
+        setGameEnded(true);
+        onLoseRef.current();
+      }
+    }, 200);
+    return () => clearInterval(timer);
+  }, [level, timerEnabled, timerDurationSeconds]);
 
   const total = level.arrows.length;
   const cleared = total - arrows.length;
@@ -2414,8 +2716,21 @@ function Game({
   function finish(kind: 'win' | 'lose') {
     if (ended.current) return;
     ended.current = true;
-    if (kind === 'win') onWin(hearts);
-    else onLose();
+    setGameEnded(true);
+    if (kind === 'win') {
+      const elapsed = Date.now() - startedAt.current;
+      const timerDurationMs = timerDurationSeconds * 1000;
+      if (timerEnabled && elapsed >= timerDurationMs) {
+        onLose();
+        return;
+      }
+      const stars = timerEnabled
+        ? elapsed <= timerDurationMs / 3 ? 3 : elapsed <= (timerDurationMs * 2) / 3 ? 2 : 1
+        : Math.max(1, hearts);
+      onWinRef.current(stars);
+    } else {
+      onLoseRef.current();
+    }
   }
 
   function requestBack() {
@@ -2436,29 +2751,69 @@ function Game({
     setHintId(free[0]?.id ?? null);
   }
 
+  function breakHeart() {
+    const left = Math.max(0, heartsRef.current - 1);
+    heartsRef.current = left;
+    setHearts(left);
+    const id = ++heartImpactIdRef.current;
+    setHeartImpact({ id, index: left });
+    if (heartImpactTimeoutRef.current) clearTimeout(heartImpactTimeoutRef.current);
+    heartImpactTimeoutRef.current = setTimeout(() => {
+      setHeartImpact((current) => (current?.id === id ? null : current));
+      heartImpactTimeoutRef.current = null;
+    }, 650);
+    if (left === 0) setTimeout(() => finish('lose'), 450);
+  }
+
+  function removeArrow(id: string) {
+    const next = withoutArrow(arrowsRef.current, id);
+    arrowsRef.current = next;
+    setArrows(next);
+    setHintId(null);
+    if (next.length === 0) finish('win');
+  }
+
+  function armEraser() {
+    if (eraserArmed) {
+      setEraserArmed(false);
+      return;
+    }
+    if (erasers > 0 || onBuyEraser()) setEraserArmed(true);
+  }
+
+  function eraseArrow(id: string) {
+    if (!onUseEraser()) return false;
+    setEraserArmed(false);
+    removeArrow(id);
+    return true;
+  }
+
   const board = (
-    <View style={{ width: level.cols * cell, height: level.rows * cell }}>
+    <View style={{ width: level.cols * cell, height: level.rows * cell, position: 'relative' }}>
       <Board
         level={level}
         arrows={arrows}
         cellSize={cell}
+        bare
+        animateArrowsOnLoad
         hintId={hintId}
-        disabled={ended.current}
-        onClear={(id) => {
-          const next = withoutArrow(arrowsRef.current, id);
+        disabled={gameEnded}
+        eraserArmed={eraserArmed}
+        onErase={eraseArrow}
+        lockMissesDuringFeedback
+        onClear={removeArrow}
+        onHammerImpact={(id) => {
+          const next = arrowsRef.current.map((arrow) =>
+            arrow.id === id ? { ...arrow, frozen: false } : arrow,
+          );
           arrowsRef.current = next;
           setArrows(next);
-          setHintId(null);
-          if (next.length === 0) finish('win');
         }}
         onMiss={() => {
-          setHearts((current) => {
-            const left = Math.max(0, current - 1);
-            if (left === 0) setTimeout(() => finish('lose'), 0);
-            return left;
-          });
+          breakHeart();
         }}
       />
+      {heartImpact ? <HeartBreakImpact key={heartImpact.id} /> : null}
       {head ? <TapFinger x={head.c * cell} y={head.r * cell} cell={cell} /> : null}
     </View>
   );
@@ -2484,10 +2839,20 @@ function Game({
           <View style={{ gap: 8 }}>
             <Text style={{ color: palette.mute, fontWeight: '800' }}>{daily ? 'Daily puzzle' : 'Solo'}</Text>
             <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 40 }}>{daily ? 'Today' : levelNumber}</Text>
-            <Text style={{ color: palette.acc, fontSize: 22, fontWeight: '800', letterSpacing: 2 }}>
-              {'♥'.repeat(hearts)}
-              <Text style={{ color: palette.mute }}>{'♡'.repeat(Math.max(0, 3 - hearts))}</Text>
-            </Text>
+            {timerEnabled ? (
+              <>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Text style={{ color: '#2563EB', backgroundColor: '#DBEAFE', alignSelf: 'flex-start', overflow: 'hidden', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 5, fontSize: 22, fontWeight: '800' }}>
+                    {secondsLeft}s
+                  </Text>
+                  <TimerHandHint />
+                </View>
+                <Text style={{ color: palette.mute, fontWeight: '700', lineHeight: 20 }}>
+                  Beat the clock! Clear the board before time’s up!
+                </Text>
+              </>
+            ) : null}
+            <HeartMeter hearts={hearts} impact={heartImpact} filledColor={palette.acc} emptyColor={palette.mute} size={22} />
             <Text style={{ color: palette.mute, fontWeight: '700', lineHeight: 20 }}>
               Tap an arrow when its path is clear. A blocked tap costs a heart.
             </Text>
@@ -2502,7 +2867,14 @@ function Game({
           </View>
         </View>
         <View style={[desk.gameStage, { backgroundColor: palette.paper, borderColor: palette.soft, overflow: 'hidden' }]} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
-          <BoardZoom cellSize={cell}>{board}</BoardZoom>
+          <BoardZoom
+            cellSize={cell}
+            fitScreen={levelNumber !== 13 || daily}
+            openPlayable={levelNumber === 13 && !daily}
+            showZoomHint={levelNumber === 13 && !daily}
+          >
+            {board}
+          </BoardZoom>
         </View>
         {leave}
       </View>
@@ -2517,17 +2889,44 @@ function Game({
         </Pressable>
         <View style={{ alignItems: 'center' }}>
           <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>{daily ? '📅' : levelNumber}</Text>
+          {timerEnabled && levelNumber !== 5 ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+              <Text style={{ color: '#2563EB', backgroundColor: '#DBEAFE', overflow: 'hidden', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2, fontWeight: '800' }}>
+                {secondsLeft}s
+              </Text>
+              <TimerHandHint />
+            </View>
+          ) : null}
         </View>
-        <Text style={{ color: palette.acc, fontSize: 20, fontWeight: '800', letterSpacing: 2 }}>
-          {'♥'.repeat(hearts)}
-          <Text style={{ color: palette.mute }}>{'♡'.repeat(Math.max(0, 3 - hearts))}</Text>
-        </Text>
+        <HeartMeter hearts={hearts} impact={heartImpact} filledColor={palette.acc} emptyColor={palette.mute} size={20} />
       </View>
+      {timerEnabled ? (
+        <View style={{ alignItems: 'center', gap: 4 }}>
+          <Text style={{ color: '#2563EB', backgroundColor: '#EFF6FF', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7, textAlign: 'center', fontSize: 12, fontWeight: '700' }}>
+            Beat the clock! Clear the board before time’s up!
+          </Text>
+          {levelNumber === 5 ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+              <Text style={{ color: '#16161A', fontSize: 24, fontWeight: '900', textAlign: 'center' }}>
+                {secondsLeft}s
+              </Text>
+              <TimerHandHint />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       <View
         style={[styles.stage, { overflow: 'hidden' }]}
         onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
       >
-        <BoardZoom cellSize={cell}>{board}</BoardZoom>
+        <BoardZoom
+          cellSize={cell}
+          fitScreen={levelNumber !== 13 || daily}
+          openPlayable={levelNumber === 13 && !daily}
+          showZoomHint={levelNumber === 13 && !daily}
+        >
+          {board}
+        </BoardZoom>
       </View>
       <View style={styles.foot}>
         <View style={[styles.meter, { flex: 1, backgroundColor: palette.soft }]}>
@@ -2539,9 +2938,155 @@ function Game({
             <Text style={styles.badgeText}>{hints}</Text>
           </View>
         </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={eraserArmed ? 'Cancel eraser' : erasers > 0 ? `Eraser, ${erasers} left` : `Buy eraser for ${ERASER_PRICE} coins`}
+          onPress={armEraser}
+          disabled={gameEnded || arrows.length === 0}
+          style={[styles.hintb, { backgroundColor: eraserArmed ? '#DBEAFE' : palette.soft, borderWidth: eraserArmed ? 2 : 0, borderColor: '#2563EB' }]}
+        >
+          <Text style={{ fontSize: 21 }}>{eraserArmed ? '✕' : '🧽'}</Text>
+          <View style={[styles.hintCount, { backgroundColor: eraserArmed ? '#2563EB' : palette.acc }]}>
+            <Text style={styles.badgeText}>{eraserArmed ? '✓' : erasers > 0 ? erasers : ERASER_PRICE}</Text>
+          </View>
+        </Pressable>
       </View>
       {leave}
     </View>
+  );
+}
+
+function HeartMeter({
+  hearts,
+  impact,
+  filledColor,
+  emptyColor,
+  size,
+}: {
+  hearts: number;
+  impact: { id: number; index: number } | null;
+  filledColor: string;
+  emptyColor: string;
+  size: number;
+}) {
+  const [motion] = useState(() => new Animated.Value(0));
+  const impactId = impact?.id;
+
+  useEffect(() => {
+    if (impactId == null) return;
+    motion.setValue(0);
+    const animation = Animated.sequence([
+      Animated.timing(motion, { toValue: 1, duration: 90, useNativeDriver: true }),
+      Animated.timing(motion, { toValue: -1, duration: 90, useNativeDriver: true }),
+      Animated.timing(motion, { toValue: 0.65, duration: 80, useNativeDriver: true }),
+      Animated.timing(motion, { toValue: 0, duration: 100, useNativeDriver: true }),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [impactId, motion]);
+
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      {Array.from({ length: 3 }, (_, index) => {
+        const isImpact = impact?.index === index;
+        return (
+          <Animated.Text
+            key={index}
+            style={{
+              color: isImpact ? colors.accent : index < hearts ? filledColor : emptyColor,
+              fontSize: size,
+              fontWeight: '800',
+              letterSpacing: 2,
+              ...(isImpact
+                ? {
+                    transform: [
+                      { translateX: motion.interpolate({ inputRange: [-1, 1], outputRange: [-5, 5] }) },
+                      { scale: motion.interpolate({ inputRange: [-1, 0, 1], outputRange: [0.9, 1, 1.15] }) },
+                    ],
+                  }
+                : {}),
+            }}
+          >
+            {isImpact ? '💔' : index < hearts ? '♥' : '♡'}
+          </Animated.Text>
+        );
+      })}
+    </View>
+  );
+}
+
+function HeartBreakImpact() {
+  const [scale] = useState(() => new Animated.Value(0.55));
+  const [opacity] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    const animation = Animated.parallel([
+      Animated.sequence([
+        Animated.timing(scale, { toValue: 1.15, duration: 150, useNativeDriver: nativeDriver }),
+        Animated.timing(scale, { toValue: 1, duration: 100, useNativeDriver: nativeDriver }),
+      ]),
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 1, duration: 90, useNativeDriver: nativeDriver }),
+        Animated.delay(220),
+        Animated.timing(opacity, { toValue: 0, duration: 240, useNativeDriver: nativeDriver }),
+      ]),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [opacity, scale]);
+
+  return (
+    <View pointerEvents="none" style={{ ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', zIndex: 10 }}>
+      <Animated.Text
+        accessibilityLabel="Heart broken"
+        style={{
+          opacity,
+          fontSize: 76,
+          textShadowColor: 'rgba(0,0,0,0.28)',
+          textShadowRadius: 8,
+          textShadowOffset: { width: 0, height: 3 },
+          transform: [{ scale }],
+        }}
+      >
+        💔
+      </Animated.Text>
+    </View>
+  );
+}
+
+function TimerHandHint() {
+  const [opacity] = useState(() => new Animated.Value(1));
+  const [nudge] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    const point = Animated.loop(
+      Animated.sequence([
+        Animated.timing(nudge, { toValue: -5, duration: 240, useNativeDriver: nativeDriver }),
+        Animated.timing(nudge, { toValue: 3, duration: 240, useNativeDriver: nativeDriver }),
+        Animated.timing(nudge, { toValue: 0, duration: 180, useNativeDriver: nativeDriver }),
+        Animated.delay(260),
+      ]),
+      { iterations: 3 },
+    );
+    point.start(({ finished }) => {
+      if (finished) {
+        Animated.timing(opacity, { toValue: 0, duration: 450, useNativeDriver: nativeDriver }).start();
+      }
+    });
+    return () => point.stop();
+  }, [nudge, opacity]);
+
+  return (
+    <Animated.Text
+      accessibilityLabel="Timer challenge"
+      style={{
+        opacity,
+        fontSize: 25,
+        transform: [{ translateX: nudge }],
+      }}
+    >
+      👈
+    </Animated.Text>
   );
 }
 

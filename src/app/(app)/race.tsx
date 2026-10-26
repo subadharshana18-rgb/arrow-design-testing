@@ -7,7 +7,7 @@ import { playSfx } from '../../audio/sfx';
 import { LeaveConfirm } from '../../components/LeaveConfirm';
 import { SharedDuel } from '../../components/SharedDuel';
 import { TopBar } from '../../components/ui';
-import { makeDuelLevel } from '../../game/generate';
+import { makeQuickDuelLevel } from '../../game/quickDuel';
 import { withRockets } from '../../game/rocket';
 import { colors, type WinReason } from '../../theme';
 
@@ -17,15 +17,14 @@ const EMOJI = { 1: '🚀', 2: '🐯' } as const;
 export default function RaceScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const [round, setRound] = useState(0);
   const [winner, setWinner] = useState<1 | 2 | null>(null);
   const [reason, setReason] = useState<WinReason | null>(null);
   const [startedAt, setStartedAt] = useState(() => Date.now());
   const [finishSeconds, setFinishSeconds] = useState<number | null>(null);
   const [leaveAsk, setLeaveAsk] = useState(false);
+  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1_000_000_000));
 
-  const seed = useMemo(() => Math.floor(Math.random() * 1_000_000_000), [round]);
-  const packed = useMemo(() => withRockets(makeDuelLevel(seed), 1), [seed]);
+  const packed = useMemo(() => withRockets(makeQuickDuelLevel(seed), 1), [seed]);
 
   useEffect(() => {
     playSfx('start');
@@ -36,7 +35,7 @@ export default function RaceScreen() {
     setReason(null);
     setFinishSeconds(null);
     setStartedAt(Date.now());
-    setRound((value) => value + 1);
+    setSeed(Math.floor(Math.random() * 1_000_000_000));
   }
 
   function win(player: 1 | 2, why: WinReason) {
@@ -87,6 +86,7 @@ export default function RaceScreen() {
             setReason(null);
             setFinishSeconds(null);
             setStartedAt(Date.now());
+            setSeed(Math.floor(Math.random() * 1_000_000_000));
           }}
         />
       </View>

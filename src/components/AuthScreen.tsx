@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowMark } from './ArrowMark';
 
 import { AUTH_MESSAGES } from '../auth/accounts';
+import { SOLO_LEVEL_COUNT } from '../game/generate';
 import { GOOGLE_APP_RETURN, GOOGLE_WEB_CLIENT_ID, googleDiscovery, googleRedirectUri } from '../auth/google';
 import { useSession } from '../auth/session';
 import { apiBase } from '../net/server';
@@ -134,7 +135,7 @@ export function AuthScreen({
             </Text>
           </View>
           <View style={styles.asideRow}>
-            {['500 levels', 'Daily puzzle', 'Two players'].map((item) => (
+            {[`${SOLO_LEVEL_COUNT} levels`, 'Daily puzzle', 'Two players'].map((item) => (
               <View key={item} style={styles.asidePill}>
                 <Text style={styles.asidePillText}>{item}</Text>
               </View>

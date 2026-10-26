@@ -9,6 +9,7 @@ type Props = {
   width: number;
   height: number;
   color: string;
+  frozen?: boolean;
   /** How far the arrow has slid forward along its path, in pixels. */
   travel?: number;
 };
@@ -70,12 +71,12 @@ function flowedPoints(arrow: Arrow, cell: number, travel: number): Point[] {
   return slice.length >= 2 ? slice : points.slice(0, 2);
 }
 
-function draw(points: Point[], angle: number, cell: number, color: string) {
+function draw(points: Point[], angle: number, cell: number, color: string, frozen = false) {
   const end = points[points.length - 1];
-  const tipX = end.x + Math.cos(angle) * cell * 0.34;
-  const tipY = end.y + Math.sin(angle) * cell * 0.34;
-  const headLen = cell * 0.4;
-  const headW = cell * 0.34;
+  const tipX = end.x + Math.cos(angle) * cell * 0.5;
+  const tipY = end.y + Math.sin(angle) * cell * 0.5;
+  const headLen = cell * 0.62;
+  const headW = cell * 0.28;
   const baseX = tipX - Math.cos(angle) * headLen;
   const baseY = tipY - Math.sin(angle) * headLen;
   const leftX = baseX + Math.cos(angle + Math.PI / 2) * (headW / 2);
@@ -84,10 +85,12 @@ function draw(points: Point[], angle: number, cell: number, color: string) {
   const rightY = baseY + Math.sin(angle - Math.PI / 2) * (headW / 2);
   const shaft = points.slice();
   shaft[shaft.length - 1] = { x: baseX, y: baseY };
-  const hiX = tipX + (leftX - tipX) * 0.38;
-  const hiY = tipY + (leftY - tipY) * 0.38;
-  const hiBaseX = tipX - Math.cos(angle) * headLen * 0.28 + Math.cos(angle + Math.PI / 2) * headW * 0.04;
-  const hiBaseY = tipY - Math.sin(angle) * headLen * 0.28 + Math.sin(angle + Math.PI / 2) * headW * 0.04;
+  const hiX = tipX + (leftX - tipX) * 0.22;
+  const hiY = tipY + (leftY - tipY) * 0.22;
+  const hiBaseX = tipX - Math.cos(angle) * headLen * 0.2 + Math.cos(angle + Math.PI / 2) * headW * 0.02;
+  const hiBaseY = tipY - Math.sin(angle) * headLen * 0.2 + Math.sin(angle + Math.PI / 2) * headW * 0.02;
+
+  const shaftW = Math.max(2.25, cell * 0.19);
 
   const xs = [tipX, leftX, rightX, ...shaft.map((point) => point.x)];
   const ys = [tipY, leftY, rightY, ...shaft.map((point) => point.y)];
@@ -103,28 +106,42 @@ function draw(points: Point[], angle: number, cell: number, color: string) {
   const hi = local({ x: hiX, y: hiY });
   const hiBase = local({ x: hiBaseX, y: hiBaseY });
   const d = moved.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
+  const headPoints = `${tip.x},${tip.y} ${left.x},${left.y} ${right.x},${right.y}`;
 
   return (
     <Svg width={maxX - minX} height={maxY - minY} style={{ position: 'absolute', left: minX, top: minY, overflow: 'visible' }}>
       <Path
         d={d}
         stroke={color}
-        strokeWidth={Math.max(1.25, cell * 0.12)}
-        strokeLinecap="butt"
-        strokeLinejoin="miter"
+        strokeWidth={shaftW}
+        strokeOpacity={0.88}
+        strokeLinecap="round"
+        strokeLinejoin="round"
         fill="none"
       />
-      <Polygon points={`${tip.x},${tip.y} ${left.x},${left.y} ${right.x},${right.y}`} fill={color} />
-      <Polygon points={`${tip.x},${tip.y} ${hi.x},${hi.y} ${hiBase.x},${hiBase.y}`} fill="rgba(255,255,255,0.55)" />
+      {frozen ? (
+        <Path
+          d={d}
+          stroke="#E8FAFF"
+          strokeWidth={Math.max(1, shaftW * 0.3)}
+          strokeOpacity={0.82}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      ) : null}
+      <Polygon points={headPoints} fill={color} fillOpacity={0.92} />
+      {frozen ? <Polygon points={headPoints} fill="#E8FAFF" fillOpacity={0.72} /> : null}
+      <Polygon points={`${tip.x},${tip.y} ${hi.x},${hi.y} ${hiBase.x},${hiBase.y}`} fill="rgba(255,255,255,0.35)" />
     </Svg>
   );
 }
 
-export function ArrowGlyph({ arrow, cell, color, travel = 0 }: Props) {
+export function ArrowGlyph({ arrow, cell, color, frozen = false, travel = 0 }: Props) {
   const step = DELTA[arrow.dir];
   const angle = Math.atan2(step.r, step.c);
   if (travel > 0) {
-    return draw(flowedPoints(arrow, cell, travel), angle, cell, color);
+    return draw(flowedPoints(arrow, cell, travel), angle, cell, color, frozen);
   }
 
   const head = center(arrow.cells[arrow.cells.length - 1], cell);
@@ -135,5 +152,5 @@ export function ArrowGlyph({ arrow, cell, color, travel = 0 }: Props) {
       y: head.y - step.r * cell * 0.2,
     });
   }
-  return draw(points, angle, cell, color);
+  return draw(points, angle, cell, color, frozen);
 }

@@ -21,12 +21,28 @@ function publicAppUrl() {
   return FALLBACK_ORIGIN;
 }
 
-/** Phone builds use the public site. The website uses its own address, and local web development uses port 3011. */
+function webApiOverride() {
+  return originOf(process.env.EXPO_PUBLIC_API_URL) ?? originOf(process.env.EXPO_PUBLIC_APP_URL);
+}
+
+/**
+ * Socket/API origin.
+ * - Native builds: `app.json` extra `apiUrl` (or fallback production host).
+ * - Web on the same host as the API: current page origin.
+ * - Web on a static host (CDN) while API lives on the game server: `apiUrl` from config.
+ * - Local web dev: port 3011 unless `EXPO_PUBLIC_API_URL` points elsewhere.
+ */
 export function apiBase() {
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
     const host = window.location.hostname;
-    if (host === 'localhost' || host === '127.0.0.1') return `http://${host}:3011`;
-    return window.location.origin;
+    const configured = publicAppUrl();
+    if (host === 'localhost' || host === '127.0.0.1') {
+      const override = webApiOverride();
+      return override || `http://${host}:3011`;
+    }
+    const pageOrigin = window.location.origin;
+    if (configured && configured !== pageOrigin) return configured;
+    return pageOrigin;
   }
   return publicAppUrl();
 }

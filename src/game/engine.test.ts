@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { canExit, occupancy, solve, withoutArrow } from './engine';
+import { canExit, firstExitBlocker, freeArrows, occupancy, solve, withoutArrow } from './engine';
+import { DUEL_SHAPE_COUNT, DUEL_SHAPE_NAMES } from './duelShapes';
 import { generateLevel, makeDuelLevel, makeLevel, makeLevelFromSeed, SOLO_LEVEL_COUNT } from './generate';
 import { withRockets } from './rocket';
 
@@ -21,8 +22,19 @@ for (let levelNumber = 1; levelNumber <= 24; levelNumber += 1) {
     assert.ok(level.rows <= 6, `level ${levelNumber} should stay easy`);
     assert.equal(level.surface, undefined, `level ${levelNumber} keeps the paper grid`);
     assert.ok(
-      level.arrows.every((arrow) => arrow.cells.length >= 2),
-      `level ${levelNumber} has an arrow shorter than 2 boxes`,
+      level.arrows.every((arrow) => arrow.cells.length >= 3),
+      `level ${levelNumber} has an arrow shorter than 3 boxes`,
+    );
+    assert.ok(
+      level.arrows.every((arrow) =>
+        arrow.cells.some((cell, index) => {
+          if (index < 2) return false;
+          const previous = arrow.cells[index - 1];
+          const before = arrow.cells[index - 2];
+          return cell.r - previous.r !== previous.r - before.r || cell.c - previous.c !== previous.c - before.c;
+        }),
+      ),
+      `level ${levelNumber} should use winding arrow paths`,
     );
   }
 }
@@ -47,16 +59,60 @@ for (let levelNumber = 6; levelNumber <= 40; levelNumber += 1) {
     }),
     `level ${levelNumber} should bend like multiplayer`,
   );
+  assert.equal(
+    level.arrows.some((arrow) => arrow.hammer || arrow.frozen),
+    levelNumber >= 10 && levelNumber % 5 === 0,
+    `level ${levelNumber} power-up placement`,
+  );
   previousArrows = level.arrows.length;
   previousRows = level.rows;
 }
 assert.equal(makeLevel(40).rows, 40);
 assertPlayable('level 40', makeLevel(40));
+
+for (let levelNumber = 10; levelNumber <= 40; levelNumber += 5) {
+  const level = makeLevel(levelNumber);
+  const hammer = level.arrows.find((arrow) => arrow.hammer);
+  const ice = level.arrows.find((arrow) => arrow.frozen);
+  assert.ok(hammer, `level ${levelNumber} should have a hammer arrow`);
+  assert.ok(ice, `level ${levelNumber} should have an ice arrow`);
+  assert.equal(hammer!.hammerTargetId, ice!.id, `level ${levelNumber} hammer should target its ice arrow`);
+  const hammerBlocker = firstExitBlocker(hammer!, level.arrows, level.rows, level.cols);
+  assert.ok(hammerBlocker, `level ${levelNumber} hammer should require a clear lane`);
+  assert.notEqual(hammerBlocker!.id, ice!.id, `level ${levelNumber} ice must not block its hammer`);
+  assert.ok(!hammerBlocker!.frozen, `level ${levelNumber} hammer lane blocker should be a normal arrow`);
+  const free = freeArrows(level);
+  assert.ok(!free.some((arrow) => arrow.id === hammer!.id), `level ${levelNumber} hammer should not start free`);
+  assert.ok(!free.some((arrow) => arrow.id === ice!.id), `level ${levelNumber} ice should remain frozen`);
+  const order = solve(level);
+  assert.ok(order, `level ${levelNumber} with power-ups should be solvable`);
+  assert.ok(
+    order!.indexOf(hammerBlocker!.id) < order!.indexOf(hammer!.id),
+    `level ${levelNumber} normal blocker should clear before the hammer`,
+  );
+  assert.ok(order!.indexOf(hammer!.id) < order!.indexOf(ice!.id), `level ${levelNumber} hammer should thaw ice first`);
+}
+
+const hammerLane = {
+  rows: 2,
+  cols: 4,
+  arrows: [
+    { id: 'hammer', dir: 'right' as const, cells: [{ r: 0, c: 0 }], hammer: true, hammerTargetId: 'ice' },
+    { id: 'normal', dir: 'down' as const, cells: [{ r: 0, c: 1 }] },
+    { id: 'ice', dir: 'left' as const, cells: [{ r: 1, c: 3 }], frozen: true },
+  ],
+};
+assert.equal(firstExitBlocker(hammerLane.arrows[0], hammerLane.arrows, 2, 4)?.id, 'normal');
+assert.ok(!freeArrows(hammerLane).some((arrow) => arrow.id === 'hammer'), 'normal arrows must block the hammer');
+const clearHammerLane = { ...hammerLane, arrows: [hammerLane.arrows[0], hammerLane.arrows[2]] };
+assert.ok(freeArrows(clearHammerLane).some((arrow) => arrow.id === 'hammer'), 'hammer can exit when its lane is clear');
+assert.ok(solve(clearHammerLane)?.includes('ice'), 'hammer exit must unlock its separate ice target');
+
 const last = makeLevel(SOLO_LEVEL_COUNT);
 assert.equal(last.rows, 40);
 assert.notDeepEqual(last, makeLevel(40));
 assert.deepEqual(makeLevel(SOLO_LEVEL_COUNT), last);
-assertPlayable('level 500', last);
+assertPlayable(`level ${SOLO_LEVEL_COUNT}`, last);
 
 for (const difficulty of ['easy', 'medium', 'hard'] as const) {
   const level = makeLevelFromSeed(20260925, difficulty);
@@ -69,11 +125,11 @@ assertPlayable('custom', custom);
 
 for (const seed of [1, 25, 20260925]) {
   const duel = makeDuelLevel(seed);
-  assert.equal(duel.arrows.length, 60, `duel ${seed} arrow count`);
-  assert.equal(duel.arrows.filter((arrow) => arrow.owner === 1).length, 30, `duel ${seed} black`);
-  assert.equal(duel.arrows.filter((arrow) => arrow.owner === 2).length, 30, `duel ${seed} red`);
+  assert.equal(duel.arrows.length, 50, `duel ${seed} arrow count`);
+  assert.equal(duel.arrows.filter((arrow) => arrow.owner === 1).length, 25, `duel ${seed} black`);
+  assert.equal(duel.arrows.filter((arrow) => arrow.owner === 2).length, 25, `duel ${seed} red`);
   assert.ok(
-    duel.arrows.every((arrow) => arrow.cells.length >= 4),
+    duel.arrows.every((arrow) => arrow.cells.length >= 5),
     `duel ${seed} arrow length`,
   );
   const bent = duel.arrows.filter((arrow) => {
@@ -85,13 +141,20 @@ for (const seed of [1, 25, 20260925]) {
     }
     return false;
   });
-  assert.ok(bent.length >= 30, `duel ${seed} should bend like a maze`);
+  assert.ok(bent.length >= 25, `duel ${seed} should bend like a maze`);
   const area = duel.mask?.length ?? duel.rows * duel.cols;
   const filled = occupancy(duel.arrows).size / area;
   assert.ok(duel.shape, `duel ${seed} should have a shape`);
+  const maskSet = duel.mask ? new Set(duel.mask) : null;
   assert.ok(
-    duel.arrows.every((arrow) => arrow.cells.every((cell) => duel.mask?.includes(`${cell.r},${cell.c}`))),
-    `duel ${seed} arrow left the shape`,
+    duel.arrows.every((arrow) =>
+      arrow.cells.every((cell) => {
+        if (cell.r < 0 || cell.c < 0 || cell.r >= duel.rows || cell.c >= duel.cols) return false;
+        if (maskSet) return maskSet.has(`${cell.r},${cell.c}`);
+        return true;
+      }),
+    ),
+    `duel ${seed} arrow left the board`,
   );
   assert.ok(filled >= 0.55, `duel ${seed} should fill the shape (${filled})`);
   assert.deepEqual(makeDuelLevel(seed), duel, `duel ${seed} is not stable`);
@@ -130,5 +193,8 @@ for (const seed of [1, 25, 20260925]) {
   );
   assert.ok(solve(three.level), `rockets ${seed} unsolvable`);
 }
+
+assert.equal(DUEL_SHAPE_COUNT, 50);
+assert.equal(DUEL_SHAPE_NAMES.length, DUEL_SHAPE_COUNT);
 
 console.log('engine tests passed');

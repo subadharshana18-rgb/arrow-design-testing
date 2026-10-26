@@ -10,6 +10,7 @@ type Props = {
   cardColor?: string;
   inkColor?: string;
   softColor?: string;
+  detail?: string;
   onLeave: () => void;
   onCancel: () => void;
 };
@@ -20,6 +21,7 @@ export function LeaveConfirm({
   cardColor = colors.card,
   inkColor = colors.ink,
   softColor = colors.line,
+  detail,
   onLeave,
   onCancel,
 }: Props) {
@@ -33,6 +35,7 @@ export function LeaveConfirm({
     <View style={styles.veil} pointerEvents="box-none">
       <View style={[styles.card, { backgroundColor: cardColor }]}>
         <Text style={[styles.title, { color: inkColor }]}>Are you sure you want to leave?</Text>
+        {detail ? <Text style={[styles.detail, { color: inkColor }]}>{detail}</Text> : null}
         <SfxPressable accessibilityRole="button" sfx="click" onPress={onLeave} style={[styles.cta, { backgroundColor: colors.accent }]}>
           <Text style={styles.leaveText}>Leave</Text>
         </SfxPressable>
@@ -68,6 +71,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 20,
     textAlign: 'center',
+  },
+  detail: {
+    fontWeight: '700',
+    fontSize: 14,
+    textAlign: 'center',
+    opacity: 0.75,
   },
   cta: {
     minHeight: 52,

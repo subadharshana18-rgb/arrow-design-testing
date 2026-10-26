@@ -30,9 +30,43 @@ export function canExit(arrow: Arrow, occupied: Set<string>, rows: number, cols:
   return true;
 }
 
+function indexArrows(arrows: Arrow[]): Map<string, Arrow> {
+  const index = new Map<string, Arrow>();
+  for (const arrow of arrows) {
+    for (const cell of arrow.cells) index.set(`${cell.r},${cell.c}`, arrow);
+  }
+  return index;
+}
+
+function firstExitBlockerFromIndex(
+  arrow: Arrow,
+  arrowIndex: Map<string, Arrow>,
+  rows: number,
+  cols: number,
+): Arrow | null {
+  const head = arrow.cells[arrow.cells.length - 1];
+  const step = DELTA[arrow.dir];
+  let r = head.r + step.r;
+  let c = head.c + step.c;
+  while (r >= 0 && c >= 0 && r < rows && c < cols) {
+    const blocker = arrowIndex.get(`${r},${c}`);
+    if (blocker && blocker.id !== arrow.id) return blocker;
+    r += step.r;
+    c += step.c;
+  }
+  return null;
+}
+
+/** The closest arrow in front of this arrow's head, if any. */
+export function firstExitBlocker(arrow: Arrow, arrows: Arrow[], rows: number, cols: number): Arrow | null {
+  return firstExitBlockerFromIndex(arrow, indexArrows(arrows), rows, cols);
+}
+
 export function freeArrows(level: Pick<Level, 'rows' | 'cols' | 'arrows'>): Arrow[] {
   const occupied = occupancy(level.arrows);
-  return level.arrows.filter((arrow) => canExit(arrow, occupied, level.rows, level.cols));
+  return level.arrows.filter(
+    (arrow) => !arrow.frozen && canExit(arrow, occupied, level.rows, level.cols),
+  );
 }
 
 export function withoutArrow(arrows: Arrow[], id: string): Arrow[] {
@@ -40,7 +74,7 @@ export function withoutArrow(arrows: Arrow[], id: string): Arrow[] {
 }
 
 /**
- * Removing an arrow only opens paths, so any legal clear order finishes the board.
+ * Removing arrows opens paths; hammer hits also thaw their first frozen blocker.
  * Returns the removal order, or null if a generated board is somehow blocked.
  */
 export function solve(level: Level): string[] | null {
@@ -48,10 +82,15 @@ export function solve(level: Level): string[] | null {
   const order: string[] = [];
   while (arrows.length > 0) {
     const occupied = occupancy(arrows);
-    const next = arrows.find((arrow) => canExit(arrow, occupied, level.rows, level.cols));
+    const next = arrows.find(
+      (arrow) => !arrow.frozen && canExit(arrow, occupied, level.rows, level.cols),
+    );
     if (!next) return null;
     order.push(next.id);
-    arrows = withoutArrow(arrows, next.id);
+    const targetId = next.hammerTargetId;
+    arrows = withoutArrow(arrows, next.id).map((arrow) =>
+      targetId === arrow.id ? { ...arrow, frozen: false } : arrow,
+    );
   }
   return order;
 }

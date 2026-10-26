@@ -1,5 +1,6 @@
-import { canExit, cellsForArrow, occupancy, solve } from './engine';
-import { puzzleShape, SHAPE_COLS, SHAPE_ROWS } from './shapes';
+import { canExit, cellsForArrow, firstExitBlocker, occupancy, solve } from './engine';
+import { DUEL_SHAPE_COUNT, duelShapeFromIndex } from './duelShapes';
+import { SHAPE_COLS, SHAPE_ROWS } from './shapes';
 import { Arrow, Cell, DELTA, Difficulty, Dir, Level } from './types';
 
 const DIRS: Dir[] = ['up', 'down', 'left', 'right'];
@@ -23,7 +24,7 @@ export function seedForLevel(levelNumber: number): number {
 
 const SOLO_MAX_ROWS = 40;
 /** Playable solo levels. The level list ends with a coming-soon note after this. */
-export const SOLO_LEVEL_COUNT = 500;
+export const SOLO_LEVEL_COUNT = 1000;
 const SOLO_SURFACES = ['#DCE7F5', '#F6E3D4', '#DDEEE4', '#F6DDE3', '#E6E0F4'] as const;
 
 /** Rows grow from 12 at level 6 to 40 at level 40, and never pass 40. */
@@ -109,9 +110,92 @@ export function makeLevel(levelNumber: number): Level {
   const n = Math.max(1, Math.floor(levelNumber));
   if (n <= 5) {
     const config = levelConfig(n);
-    return generateLevel(seedForLevel(n), config.rows, config.cols, config.fill, config.maxLen, 2);
+    return makeIntroSoloLevel(n, config);
   }
-  return makeTightSoloLevel(n);
+  const level = makeTightSoloLevel(n);
+  return n >= 10 && n % 5 === 0 ? addHammerAndIce(level) : level;
+}
+
+function addHammerAndIce(level: Level): Level {
+  const order = solve(level);
+  if (!order) throw new Error(`Could not solve hammer milestone level seed ${level.seed}`);
+  const orderIndex = new Map(order.map((id, index) => [id, index]));
+  let best: { hammer: Arrow; ice: Arrow; score: number } | null = null;
+
+  for (const hammer of level.arrows) {
+    const blocker = firstExitBlocker(hammer, level.arrows, level.rows, level.cols);
+    const hammerStep = orderIndex.get(hammer.id);
+    const blockerStep = blocker && orderIndex.get(blocker.id);
+    if (!blocker || blocker.frozen || hammerStep == null || blockerStep == null || blockerStep >= hammerStep) continue;
+
+    for (const ice of level.arrows) {
+      const iceStep = orderIndex.get(ice.id);
+      if (
+        ice.id === hammer.id ||
+        ice.id === blocker.id ||
+        iceStep == null ||
+        iceStep <= hammerStep ||
+        liesInExitLane(hammer, ice, level.rows, level.cols)
+      ) {
+        continue;
+      }
+      const score = hammerStep * 2 + iceStep;
+      if (!best || score > best.score) best = { hammer, ice, score };
+    }
+  }
+
+  if (!best) {
+    throw new Error(`Could not place a solvable, blocked hammer and separate ice arrow for level seed ${level.seed}`);
+  }
+  return {
+    ...level,
+    arrows: level.arrows.map((arrow) => {
+      if (arrow.id === best.hammer.id) return { ...arrow, hammer: true, hammerTargetId: best.ice.id };
+      if (arrow.id === best.ice.id) return { ...arrow, frozen: true };
+      return arrow;
+    }),
+  };
+}
+
+function liesInExitLane(arrow: Arrow, target: Arrow, rows: number, cols: number): boolean {
+  const head = arrow.cells[arrow.cells.length - 1];
+  const step = DELTA[arrow.dir];
+  const targetCells = new Set(target.cells.map((cell) => `${cell.r},${cell.c}`));
+  let r = head.r + step.r;
+  let c = head.c + step.c;
+  while (r >= 0 && c >= 0 && r < rows && c < cols) {
+    if (targetCells.has(`${r},${c}`)) return true;
+    r += step.r;
+    c += step.c;
+  }
+  return false;
+}
+
+function makeIntroSoloLevel(
+  levelNumber: number,
+  config: { rows: number; cols: number; fill: number; maxLen: number },
+): Level {
+  const seed = seedForLevel(levelNumber);
+  const count = Math.max(4, Math.ceil((config.rows * config.cols * config.fill) / 3));
+  for (let extra = 0; extra < 64; extra += 1) {
+    const level = generateSnakeLevel((seed + extra) >>> 0, config.rows, config.cols, count, 3, config.maxLen + 1);
+    if (level.arrows.length !== count) continue;
+    lengthenToFill(level);
+    if (!level.arrows.every(arrowHasTurn)) continue;
+    const order = solve(level);
+    if (!order || order.length !== count) continue;
+    return { ...level, seed };
+  }
+  throw new Error(`Could not generate winding arrows for level ${levelNumber}`);
+}
+
+function arrowHasTurn(arrow: Arrow): boolean {
+  return arrow.cells.some((cell, index) => {
+    if (index < 2) return false;
+    const previous = arrow.cells[index - 1];
+    const before = arrow.cells[index - 2];
+    return cell.r - previous.r !== previous.r - before.r || cell.c - previous.c !== previous.c - before.c;
+  });
 }
 
 /** Winding arrows, like a multiplayer board, with a rising count and at most 40 rows. */
@@ -141,7 +225,7 @@ export function countFilled(level: Level): number {
   return occupancy(level.arrows).size;
 }
 
-export const DUEL_PER_PLAYER = 30;
+export const DUEL_PER_PLAYER = 25;
 export const DUEL_ARROW_COUNT = DUEL_PER_PLAYER * 2;
 
 function keyOf(cell: Cell): string {
@@ -303,29 +387,42 @@ function lengthenToFill(level: Level, mask?: Set<string>): void {
   }
 }
 
-/** One shared board of 60 arrows, 30 each. A legal clear order is black, red, black, red. */
+/** One shared board of 50 arrows, 25 each. A legal clear order is black, red, black, red. */
 export function makeDuelLevel(seed: number): Level {
-  const shape = puzzleShape(seed >>> 0);
-  let best = 0;
-  for (let extra = 0; extra < 400; extra += 1) {
-    const level = generateSnakeLevel((seed + extra) >>> 0, shape.rows, shape.cols, DUEL_ARROW_COUNT, 4, 6, shape.mask);
-    if (level.arrows.length > best) best = level.arrows.length;
-    if (level.arrows.length !== DUEL_ARROW_COUNT) continue;
-    lengthenToFill(level, shape.mask);
-    const order = solve(level);
-    if (!order || order.length !== DUEL_ARROW_COUNT) continue;
-    const stepOf = new Map(order.map((id, index) => [id, index]));
-    return {
-      ...level,
-      seed: seed >>> 0,
-      shape: shape.name,
-      mask: [...shape.mask],
-      arrows: level.arrows.map((arrow) => ({
-        ...arrow,
-        owner: (stepOf.get(arrow.id)! % 2 === 0 ? 1 : 2) as 1 | 2,
-      })),
-    };
+  const base = seed >>> 0;
+  const start = base % DUEL_SHAPE_COUNT;
+  let lastBest = 0;
+  let lastShape = 'Rectangle';
+
+  for (let offset = 0; offset < DUEL_SHAPE_COUNT; offset += 1) {
+    const shape = duelShapeFromIndex(start + offset);
+    lastShape = shape.name;
+    let best = 0;
+    const maxExtra = offset === 0 ? 1200 : 400;
+    for (let extra = 0; extra < maxExtra; extra += 1) {
+      const level = generateSnakeLevel((base + extra) >>> 0, shape.rows, shape.cols, DUEL_ARROW_COUNT, 5, 10, shape.mask);
+      if (level.arrows.length > best) best = level.arrows.length;
+      if (extra === 280 && best < DUEL_ARROW_COUNT - 4) break;
+      if (level.arrows.length !== DUEL_ARROW_COUNT) continue;
+      lengthenToFill(level, shape.mask);
+      const order = solve(level);
+      if (!order || order.length !== DUEL_ARROW_COUNT) continue;
+      const stepOf = new Map(order.map((id, index) => [id, index]));
+      return {
+        ...level,
+        seed: base,
+        shape: shape.name,
+        mask: [...shape.mask],
+        arrows: level.arrows.map((arrow) => ({
+          ...arrow,
+          owner: (stepOf.get(arrow.id)! % 2 === 0 ? 1 : 2) as 1 | 2,
+        })),
+      };
+    }
+    lastBest = Math.max(lastBest, best);
   }
 
-  throw new Error(`Could not place ${DUEL_ARROW_COUNT} arrows for seed ${seed} (best ${best}, ${shape.name} ${shape.mask.size})`);
+  throw new Error(
+    `Could not place ${DUEL_ARROW_COUNT} arrows for seed ${seed} (best ${lastBest}, last shape ${lastShape})`,
+  );
 }

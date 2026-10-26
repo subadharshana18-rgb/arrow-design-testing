@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, PanResponder, Platform, View, type GestureResponderEvent } from 'react-native';
+import { Animated, Easing, PanResponder, Platform, Text, View, type GestureResponderEvent } from 'react-native';
 
 import { TARGET_SCREEN_CELL } from '../game/boardLayout';
 
@@ -36,6 +36,8 @@ export function BoardZoom({
   cellSize = 32,
   openPlayable = false,
   fitScreen = false,
+  duelOpening = false,
+  showZoomHint = false,
 }: {
   children: ReactNode;
   fill?: boolean;
@@ -45,6 +47,10 @@ export function BoardZoom({
   openPlayable?: boolean;
   /** Fit the whole board in the view (multiplayer). Pinch still zooms in. */
   fitScreen?: boolean;
+  /** Multiplayer: start slightly zoomed in for drama; pinch out to full fit. */
+  duelOpening?: boolean;
+  /** Briefly demonstrate the pinch-out gesture with animated fingers. */
+  showZoomHint?: boolean;
 }) {
   const scale = useRef(new Animated.Value(1)).current;
   const translateX = useRef(new Animated.Value(0)).current;
@@ -57,12 +63,17 @@ export function BoardZoom({
   const minScaleRef = useRef(1);
   const maxScaleRef = useRef(4);
   const [content, setContent] = useState<Size>({ w: 0, h: 0 });
+  const [gestureHintVisible, setGestureHintVisible] = useState(showZoomHint);
+  const [hintOpacity] = useState(() => new Animated.Value(1));
+  const [handSpread] = useState(() => new Animated.Value(0));
   const cellSizeRef = useRef(cellSize);
   const openPlayableRef = useRef(openPlayable);
   const fitScreenRef = useRef(fitScreen);
+  const duelOpeningRef = useRef(duelOpening);
   cellSizeRef.current = cellSize;
   openPlayableRef.current = openPlayable;
   fitScreenRef.current = fitScreen;
+  duelOpeningRef.current = duelOpening;
 
   function limits(view: Size, board: Size, cell: number) {
     const fit = fitScaleOf(view, board);
@@ -74,6 +85,9 @@ export function BoardZoom({
 
   function openingScale(view: Size, board: Size, cell: number) {
     const { fit, minScale, maxScale, playable } = limits(view, board, cell);
+    if (duelOpeningRef.current) {
+      return Math.min(maxScale, Math.max(minScale, fit * 1.18, playable * 0.92));
+    }
     if (fitScreenRef.current) {
       // Multiplayer: always show the full board; pinch-in only if the player wants detail.
       return Math.min(maxScale, Math.max(minScale, fit));
@@ -121,7 +135,47 @@ export function BoardZoom({
 
   useEffect(() => {
     resetToOpening();
-  }, [content.w, content.h, cellSize, openPlayable, fitScreen]);
+  }, [content.w, content.h, cellSize, openPlayable, fitScreen, duelOpening]);
+
+  useEffect(() => {
+    if (!showZoomHint || !gestureHintVisible) return;
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(handSpread, {
+          toValue: 1,
+          duration: 700,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(handSpread, {
+          toValue: 0,
+          duration: 700,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    animation.start();
+    const timeout = setTimeout(() => {
+      animation.stop();
+      Animated.timing(hintOpacity, {
+        toValue: 0,
+        duration: 400,
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) setGestureHintVisible(false);
+      });
+    }, 2000);
+    return () => {
+      clearTimeout(timeout);
+      animation.stop();
+    };
+  }, [showZoomHint, gestureHintVisible, handSpread, hintOpacity]);
+
+  function dismissGestureHint() {
+    if (!gestureHintVisible) return;
+    setGestureHintVisible(false);
+  }
 
   const responder = useRef(
     PanResponder.create({
@@ -145,6 +199,7 @@ export function BoardZoom({
       },
       onPanResponderMove: (event, gesture) => {
         if (event.nativeEvent.touches.length >= 2) {
+          dismissGestureHint();
           const dist = pinchDistance(event);
           if (startRef.current.dist > 0 && dist > 0) {
             apply(startRef.current.scale * (dist / startRef.current.dist), startRef.current.x, startRef.current.y);
@@ -211,6 +266,73 @@ export function BoardZoom({
       >
         {children}
       </Animated.View>
+      {showZoomHint && gestureHintVisible ? (
+        <Animated.View pointerEvents="none" style={[styles.zoomHint, { opacity: hintOpacity }]}>
+          <Text style={styles.zoomHintLabel}>Pinch in to zoom out</Text>
+          <View style={styles.handsRow}>
+            <Animated.View
+              style={{
+                transform: [
+                  {
+                    translateX: handSpread.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [-27, -5],
+                    }),
+                  },
+                ],
+              }}
+            >
+              <Text style={styles.handIcon}>🤏</Text>
+            </Animated.View>
+            <Animated.View
+              style={{
+                transform: [
+                  {
+                    translateX: handSpread.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [27, 5],
+                    }),
+                  },
+                  { scaleX: -1 },
+                ],
+              }}
+            >
+              <Text style={styles.handIcon}>🤏</Text>
+            </Animated.View>
+          </View>
+        </Animated.View>
+      ) : null}
     </View>
   );
 }
+
+const styles = {
+  zoomHint: {
+    position: 'absolute' as const,
+    alignSelf: 'center' as const,
+    top: '42%' as const,
+    alignItems: 'center' as const,
+    gap: 2,
+  },
+  zoomHintLabel: {
+    color: '#242424',
+    fontSize: 13,
+    fontWeight: '700' as const,
+    textAlign: 'center' as const,
+    textShadowColor: 'rgba(255,255,255,0.95)',
+    textShadowRadius: 4,
+    textShadowOffset: { width: 0, height: 1 },
+  },
+  handsRow: {
+    height: 38,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  handIcon: {
+    fontSize: 28,
+    textShadowColor: 'rgba(255,255,255,0.9)',
+    textShadowRadius: 3,
+    textShadowOffset: { width: 0, height: 1 },
+  },
+};

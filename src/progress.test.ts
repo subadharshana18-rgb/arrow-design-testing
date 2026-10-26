@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 
-import { applyDailyLogin, applyGameClear, claimDailyGift, coinBalance, grantSignupCoins, resetProgress, settleMatchEntry, settleMatchPayout, type Progress } from './progress';
+import { applyDailyLogin, applyGameClear, buyEraser, claimDailyGift, coinBalance, consumeEraser, grantSignupCoins, resetProgress, settleMatchEntry, settleMatchPayout, type Progress } from './progress';
 
 function fresh(): Progress {
   return {
     lv: 1,
     hints: 3,
+    erasers: 3,
     coins: 120,
     streak: 1,
     loginOn: '',
@@ -59,8 +60,19 @@ assert.equal(playedOnly.streakOn, '');
 
 resetProgress();
 assert.equal(coinBalance(), 0);
+assert.equal(consumeEraser(), true);
+assert.equal(consumeEraser(), true);
+assert.equal(consumeEraser(), true);
+assert.equal(consumeEraser(), false);
+assert.equal(buyEraser(), false);
 grantSignupCoins('ada');
 assert.equal(coinBalance(), 500);
+assert.equal(buyEraser(), true);
+assert.equal(coinBalance(), 470);
+assert.equal(consumeEraser(), true);
+assert.equal(buyEraser(), true);
+assert.equal(coinBalance(), 440);
+resetProgress();
 grantSignupCoins('ada');
 assert.equal(coinBalance(), 500);
 assert.equal(settleMatchEntry('room:1'), 'spent');

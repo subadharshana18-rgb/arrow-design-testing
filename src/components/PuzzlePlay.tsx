@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { playableCellSize } from '../game/boardLayout';
 import { freeArrows, withoutArrow } from '../game/engine';
@@ -89,6 +89,14 @@ export function PuzzlePlay({
     setHintId(null);
   }
 
+  function breakIce(id: string) {
+    const next = arrowsRef.current.map((arrow) =>
+      arrow.id === id ? { ...arrow, frozen: false } : arrow,
+    );
+    arrowsRef.current = next;
+    setArrows(next);
+  }
+
   function undo() {
     if (!allowUndo || busy || history.length === 0) return;
     const previous = history[history.length - 1];
@@ -119,18 +127,29 @@ export function PuzzlePlay({
       <Text style={styles.meta}>
         {cleared}/{total} cleared · {moves} {moves === 1 ? 'move' : 'moves'}
       </Text>
-      <View style={[styles.boardWrap, { width: stageW, height: stageH }]}>
-        <BoardZoom cellSize={cellSize}>
-          <Board
-            level={level}
-            arrows={arrows}
-            cellSize={cellSize}
-            hintId={hintId}
-            disabled={disabled || won}
-            onClear={clearArrow}
-            onBusyChange={setBusy}
-          />
-        </BoardZoom>
+      {level.shape ? (
+        <View style={styles.shapeChip}>
+          <Text style={styles.shapeChipText}>{level.shape}</Text>
+        </View>
+      ) : null}
+      <View style={[styles.boardOuter, { width: stageW + 20, height: stageH + 20 }]}>
+        <View style={[styles.boardPedestal, { width: stageW + 20, height: stageH + 20 }]}>
+          <View style={[styles.boardWrap, { width: stageW, height: stageH }]}>
+            <BoardZoom cellSize={cellSize} showZoomHint>
+              <Board
+                level={level}
+                arrows={arrows}
+                cellSize={cellSize}
+                arena={!level.mask}
+                hintId={hintId}
+                disabled={disabled || won}
+                onClear={clearArrow}
+                onHammerImpact={breakIce}
+                onBusyChange={setBusy}
+              />
+            </BoardZoom>
+          </View>
+        </View>
       </View>
       <View style={styles.actions}>
         {allowHint ? (
@@ -165,9 +184,44 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
-  boardWrap: {
+  boardOuter: {
     alignSelf: 'center',
+  },
+  boardPedestal: {
+    padding: 10,
+    borderRadius: 24,
+    backgroundColor: '#1C1C24',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 8 },
+        shadowRadius: 16,
+        shadowOpacity: 0.22,
+      },
+      android: { elevation: 6 },
+      default: {},
+    }),
+  },
+  boardWrap: {
     overflow: 'hidden',
+    borderRadius: 12,
+  },
+  shapeChip: {
+    alignSelf: 'center',
+    backgroundColor: '#E8F0FF',
+    borderWidth: 1,
+    borderColor: '#B8D4FF',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 99,
+  },
+  shapeChipText: {
+    color: '#1E4FD6',
+    fontWeight: '800',
+    fontSize: 13,
+    letterSpacing: 0.3,
   },
   actions: {
     flexDirection: 'row',

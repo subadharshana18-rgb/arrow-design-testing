@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,18 +13,15 @@ export default function SoloScreen() {
   const params = useLocalSearchParams<{ level?: string }>();
   const levelNumber = Math.min(SOLO_LEVEL_COUNT, Math.max(1, Number(params.level || 1) || 1));
   const level = useMemo(() => makeLevel(levelNumber), [levelNumber]);
-  const [cleared, setCleared] = useState(false);
-
-  useEffect(() => {
-    setCleared(false);
-  }, [levelNumber]);
+  const [clearedLevel, setClearedLevel] = useState<number | null>(null);
+  const cleared = clearedLevel === levelNumber;
 
   return (
     <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.column}>
         <TopBar title={`Level ${levelNumber}`} onBack={() => router.back()} />
         <Text style={styles.kicker}>Practice</Text>
-        <PuzzlePlay level={level} allowHint allowUndo accent={colors.accent} onWin={() => setCleared(true)} />
+        <PuzzlePlay level={level} allowHint allowUndo accent={colors.accent} onWin={() => setClearedLevel(levelNumber)} />
         {cleared ? <Text style={styles.cleared}>Level clear.</Text> : null}
         <View style={styles.next}>
           {levelNumber >= SOLO_LEVEL_COUNT ? (

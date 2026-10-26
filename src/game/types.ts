@@ -10,6 +10,11 @@ export type Arrow = {
   id: string;
   dir: Dir;
   cells: Cell[];
+  /** A shielded ice arrow cannot be launched until a hammer hits its shield. */
+  frozen?: boolean;
+  /** A hammer arrow breaks its assigned ice shield after it exits the board. */
+  hammer?: boolean;
+  hammerTargetId?: string;
   /** Set on a shared two-player board. 1 is black, 2 is red. */
   owner?: 1 | 2;
 };

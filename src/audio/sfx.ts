@@ -2,16 +2,16 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 
 import { readProgress } from '../progress';
 
-export type SfxName = 'click' | 'option' | 'move' | 'bump' | 'popup' | 'start' | 'splash';
+export type SfxName = 'click' | 'option' | 'move' | 'bump' | 'heartBreak' | 'popup' | 'start';
 
 const SOURCES: Record<SfxName, number> = {
   click: require('../../assets/sfx/click.wav'),
   option: require('../../assets/sfx/option.wav'),
   move: require('../../assets/sfx/move.wav'),
   bump: require('../../assets/sfx/bump.wav'),
+  heartBreak: require('../../assets/sfx/heart-break.wav'),
   popup: require('../../assets/sfx/popup.wav'),
   start: require('../../assets/sfx/start.wav'),
-  splash: require('../../assets/sfx/splash.wav'),
 };
 
 const players = new Map<SfxName, AudioPlayer>();
@@ -38,7 +38,6 @@ function playerFor(name: SfxName) {
     player = createAudioPlayer(SOURCES[name], { downloadFirst: true });
     if (name === 'bump') player.volume = 1;
     else if (name === 'start') player.volume = 0.85;
-    else if (name === 'splash') player.volume = 0.75;
     else player.volume = 0.9;
     players.set(name, player);
   }
@@ -55,6 +54,23 @@ export function initSfx() {
     }
   })();
   return ready;
+}
+
+/** Arrow slide — your move vs opponent/bot (distinct SFX). */
+export function playArrowSlide(kind: 'self' | 'opponent') {
+  if (!readProgress().snd) return;
+  void (async () => {
+    try {
+      await initSfx();
+      const self = kind === 'self';
+      const player = playerFor(self ? 'move' : 'option');
+      player.volume = self ? 1 : 0.92;
+      await player.seekTo(0);
+      player.play();
+    } catch {
+      /* ignore */
+    }
+  })();
 }
 
 /** Classic arcade UI blips. Honours Settings → Sound. */

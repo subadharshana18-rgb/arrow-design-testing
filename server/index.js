@@ -657,9 +657,12 @@ function blankRoom(code, host, extra) {
 }
 
 const matchQueue = new Map();
-const BOT_NAMES = ['Aria', 'Noah', 'Mina', 'Leo', 'Priya', 'Owen', 'Sasha', 'Kai', 'Jules', 'Remy', 'Nina', 'Theo'];
+const BOT_NAMES = [
+  'Saravanan', 'Liam', 'Arlo', 'Ravi', 'Milan', 'Soren', 'Malik', 'Mateo', 'Kiran', 'Rafael',
+  'Magnus', 'Callum', 'Xavier', 'Nikolai', 'Leandro', 'Giovanni', 'Santiago', 'Alistair', 'Leonardo', 'Benjamin',
+];
 const BOT_EMOJIS = ['🚀', '🐯', '👑', '🐸', '🦊', '🐼', '🦄', '🐺'];
-const BOT_WAIT_MS = 10000;
+const BOT_WAIT_MS = 9000;
 
 function leaveMatchQueue(socketId) {
   const waiting = matchQueue.get(socketId);
@@ -736,6 +739,12 @@ io.on('connection', (socket) => {
 
   socket.on('queue', ({ name, emoji, coins }) => {
     if (accountBlocked(socket)) return;
+    const existingRoom = roomOf(socket.id);
+    if (existingRoom) {
+      socket.join(existingRoom.code);
+      socket.emit('room', publicRoom(existingRoom));
+      return;
+    }
     if (!hasEntryCoins(coins)) {
       socket.emit('error_msg', 'You need 50 coins to play online.');
       return;
@@ -745,6 +754,27 @@ io.on('connection', (socket) => {
   });
 
   socket.on('queue-leave', () => leaveMatchQueue(socket.id));
+
+  socket.on('leave-match', () => {
+    const room = roomOf(socket.id);
+    if (!room) return;
+    const seat = seatOf(room, socket.id);
+    if (seat == null) return;
+    const index = room.players.findIndex((player) => player.id === socket.id);
+    if (index >= 0) room.players.splice(index, 1);
+    if (room.started && !room.winnerId) {
+      const remaining = room.players.find((player) => !player.bot);
+      if (remaining) finish(room, remaining.seat, 'leave');
+      else if (room.timer) clearTimeout(room.timer);
+      if (!remaining) rooms.delete(room.code);
+    } else if (room.players.length > 0) {
+      broadcast(room);
+    } else {
+      if (room.timer) clearTimeout(room.timer);
+      rooms.delete(room.code);
+    }
+    socket.leave(room.code);
+  });
 
   socket.on('create', ({ name, emoji, mode, moveSeconds, coins }) => {
     if (accountBlocked(socket)) return;
@@ -1005,6 +1035,14 @@ io.on('connection', (socket) => {
     for (const [code, room] of rooms) {
       const index = room.players.findIndex((player) => player.id === socket.id);
       if (index === -1) continue;
+      if (room.winnerId) {
+        room.players.splice(index, 1);
+        if (room.players.length === 0) {
+          if (room.timer) clearTimeout(room.timer);
+          rooms.delete(code);
+        }
+        continue;
+      }
       const name = room.players[index].name;
       room.players.splice(index, 1);
       if (!room.players.some((player) => !player.bot)) {
