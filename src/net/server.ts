@@ -21,8 +21,9 @@ function publicAppUrl() {
   return FALLBACK_ORIGIN;
 }
 
+/** Only explicit API override — not EXPO_PUBLIC_APP_URL (site URL ≠ game socket on localhost). */
 function webApiOverride() {
-  return originOf(process.env.EXPO_PUBLIC_API_URL) ?? originOf(process.env.EXPO_PUBLIC_APP_URL);
+  return originOf(process.env.EXPO_PUBLIC_API_URL);
 }
 
 /**
@@ -50,7 +51,7 @@ export function apiBase() {
 /** Shared Socket.IO options that work on Android APKs behind HTTPS proxies. */
 export const SOCKET_OPTIONS = {
   path: '/socket.io',
-  transports: ['polling', 'websocket'] as const,
+  transports: ['polling', 'websocket'] as ('polling' | 'websocket')[],
   upgrade: true,
   forceNew: true,
   timeout: 12_000,

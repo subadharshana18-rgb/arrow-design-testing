@@ -25,7 +25,117 @@ export function seedForLevel(levelNumber: number): number {
 const SOLO_MAX_ROWS = 40;
 /** Playable solo levels. The level list ends with a coming-soon note after this. */
 export const SOLO_LEVEL_COUNT = 1000;
-const SOLO_SURFACES = ['#DCE7F5', '#F6E3D4', '#DDEEE4', '#F6DDE3', '#E6E0F4'] as const;
+export type SoloThemeId = 'meadow' | 'forest' | 'winter' | 'desert' | 'ocean';
+
+export type SoloTheme = {
+  id: SoloThemeId;
+  label: string;
+  emoji: string;
+  tagline: string;
+  /** Level range shown in UI (inclusive). */
+  fromLevel: number;
+  toLevel: number;
+  surfaces: readonly string[];
+  /** Play area behind the board. */
+  stage: string;
+  /** Header banner + progress accent. */
+  accent: string;
+  accentInk: string;
+  /** Frame around the puzzle grid. */
+  frame: string;
+  /** Faint repeating decor at top of stage. */
+  decor: string;
+};
+
+const SOLO_THEMES: Record<SoloThemeId, SoloTheme> = {
+  meadow: {
+    id: 'meadow',
+    label: 'Meadow',
+    emoji: '🌾',
+    tagline: 'Soft fields & gentle puzzles',
+    fromLevel: 1,
+    toLevel: 29,
+    surfaces: ['#FFF8E8', '#F5EDD8', '#EEF6E4', '#F8EDE8', '#E8F0FA'],
+    stage: '#C9D8A8',
+    accent: '#5C8A3C',
+    accentInk: '#FFFDF8',
+    frame: '#3D5C2E',
+    decor: '🌾 🌼 🦋',
+  },
+  forest: {
+    id: 'forest',
+    label: 'Forest',
+    emoji: '🌲',
+    tagline: 'Deep woods & thicker boards',
+    fromLevel: 30,
+    toLevel: 59,
+    surfaces: ['#DFF0D8', '#C8E6C0', '#B8DDB0', '#A8D4A0', '#E2F0D4'],
+    stage: '#6B9B6B',
+    accent: '#2D6A4F',
+    accentInk: '#F0FFF4',
+    frame: '#1B4332',
+    decor: '🌲 🌿 🍃',
+  },
+  winter: {
+    id: 'winter',
+    label: 'Winter',
+    emoji: '❄️',
+    tagline: 'Frost, ice arrows & chill',
+    fromLevel: 60,
+    toLevel: 89,
+    surfaces: ['#F0F8FF', '#E3F2FD', '#D6EBFA', '#E8F4FC', '#DCEEF8'],
+    stage: '#8BB8D9',
+    accent: '#1E6091',
+    accentInk: '#F8FCFF',
+    frame: '#184E77',
+    decor: '❄️ ⛄ 🧊',
+  },
+  desert: {
+    id: 'desert',
+    label: 'Desert',
+    emoji: '🏜️',
+    tagline: 'Sun-baked grids & heat',
+    fromLevel: 90,
+    toLevel: 119,
+    surfaces: ['#FFF3D6', '#F5E6C8', '#EBD4A8', '#F0DFB8', '#F8E8C8'],
+    stage: '#D4A574',
+    accent: '#C1440E',
+    accentInk: '#FFF8F0',
+    frame: '#8B4513',
+    decor: '🏜️ 🌵 ☀️',
+  },
+  ocean: {
+    id: 'ocean',
+    label: 'Ocean',
+    emoji: '🌊',
+    tagline: 'Tidal twists & deep dives',
+    fromLevel: 120,
+    toLevel: SOLO_LEVEL_COUNT,
+    surfaces: ['#D8F0FF', '#C5E3F6', '#B8DCF0', '#A8D4EC', '#E0F4FF'],
+    stage: '#5BA4C9',
+    accent: '#0077B6',
+    accentInk: '#F0FAFF',
+    frame: '#023E8A',
+    decor: '🌊 🐚 🐠',
+  },
+};
+
+/** Every 10 levels from 15: 15, 25, 35… — large board, 60 arrows. */
+export function soloIsBossLevel(levelNumber: number): boolean {
+  const n = Math.floor(levelNumber);
+  return n >= 15 && n % 10 === 5;
+}
+
+export const SOLO_BOSS_ARROW_COUNT = 60;
+
+export function soloThemeForLevel(levelNumber: number): SoloTheme {
+  const n = Math.max(1, Math.floor(levelNumber));
+  if (n < 30) return SOLO_THEMES.meadow;
+  if (n < 60) return SOLO_THEMES.forest;
+  if (n < 90) return SOLO_THEMES.winter;
+  if (n < 120) return SOLO_THEMES.desert;
+  return SOLO_THEMES.ocean;
+}
 
 /** Rows grow from 12 at level 6 to 40 at level 40, and never pass 40. */
 export function soloRows(levelNumber: number): number {
@@ -46,8 +156,9 @@ export function soloArrowCount(levelNumber: number): number {
 }
 
 export function soloSurface(levelNumber: number): string {
+  const theme = soloThemeForLevel(levelNumber);
   const step = Math.max(0, Math.floor(levelNumber) - 6);
-  return SOLO_SURFACES[step % SOLO_SURFACES.length];
+  return theme.surfaces[step % theme.surfaces.length];
 }
 
 export function levelConfig(levelNumber: number): {
@@ -112,8 +223,47 @@ export function makeLevel(levelNumber: number): Level {
     const config = levelConfig(n);
     return makeIntroSoloLevel(n, config);
   }
+  if (soloIsBossLevel(n)) {
+    const level = makeBossSoloLevel(n);
+    return n >= 10 && n % 5 === 0 ? addHammerAndIce(level) : level;
+  }
   const level = makeTightSoloLevel(n);
   return n >= 10 && n % 5 === 0 ? addHammerAndIce(level) : level;
+}
+
+function dailyPuzzleSeed(date = new Date()): number {
+  const y = date.getFullYear();
+  const m = date.getMonth() + 1;
+  const d = date.getDate();
+  return Math.imul(y * 10_000 + m * 100 + d, 0x9e3779b1) >>> 0;
+}
+
+/** Calendar daily — larger board, more arrows, often hammer/ice. */
+export function makeDailyLevel(date = new Date()): Level {
+  const seed = dailyPuzzleSeed(date);
+  const rows = 38;
+  const cols = soloCols(rows);
+  const count = 44;
+  for (let extra = 0; extra < 64; extra += 1) {
+    const level = generateSnakeLevel((seed + extra) >>> 0, rows, cols, count, 5, 8);
+    if (level.arrows.length !== count) continue;
+    lengthenToFill(level);
+    const order = solve(level);
+    if (!order || order.length !== count) continue;
+    let finished: Level = {
+      ...level,
+      seed,
+      surface: soloSurface(50),
+      shape: 'Daily challenge',
+    };
+    try {
+      finished = addHammerAndIce(finished);
+    } catch {
+      /* still playable without power-ups */
+    }
+    return finished;
+  }
+  throw new Error(`Could not generate daily puzzle for seed ${seed}`);
 }
 
 function addHammerAndIce(level: Level): Level {
@@ -196,6 +346,39 @@ function arrowHasTurn(arrow: Arrow): boolean {
     const before = arrow.cells[index - 2];
     return cell.r - previous.r !== previous.r - before.r || cell.c - previous.c !== previous.c - before.c;
   });
+}
+
+function makeBossSoloLevel(levelNumber: number): Level {
+  const rows = SOLO_MAX_ROWS;
+  const cols = soloCols(rows);
+  const count = SOLO_BOSS_ARROW_COUNT;
+  const seed = seedForLevel(levelNumber);
+  let best: Level | null = null;
+  for (let extra = 0; extra < 56; extra += 1) {
+    const level = generateSnakeLevel((seed + extra) >>> 0, rows, cols, count, 5, 9);
+    if (!best || level.arrows.length > best.arrows.length) best = level;
+    if (level.arrows.length !== count) continue;
+    lengthenToFill(level);
+    const order = solve(level);
+    if (!order || order.length !== count) continue;
+    const theme = soloThemeForLevel(levelNumber);
+    return {
+      ...level,
+      seed,
+      surface: soloSurface(levelNumber),
+      shape: `${theme.emoji} Mega board`,
+    };
+  }
+  if (best && best.arrows.length >= count - 6) {
+    lengthenToFill(best);
+    return {
+      ...best,
+      seed,
+      surface: soloSurface(levelNumber),
+      shape: `${soloThemeForLevel(levelNumber).emoji} Mega board`,
+    };
+  }
+  throw new Error(`Could not generate boss solo level ${levelNumber}`);
 }
 
 /** Winding arrows, like a multiplayer board, with a rising count and at most 40 rows. */

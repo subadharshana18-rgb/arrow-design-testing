@@ -39,8 +39,14 @@ export function useOnlineMatchPurse(
     }
     const finished = room.winnerId != null || room.winReason === 'draw';
     if (!finished) return;
-    const result: MatchResult =
-      room.winReason === 'draw' ? 'draw' : room.winnerId === myId ? 'win' : 'lose';
+    const timedOut = room.winReason === 'draw' && room.winnerId == null;
+    const result: MatchResult = timedOut
+      ? 'lose'
+      : room.winReason === 'draw'
+        ? 'draw'
+        : room.winnerId === myId
+          ? 'win'
+          : 'lose';
     if (!settleMatchPayout(key, result)) return;
     recordGameClear();
     onResultRef.current?.(result);

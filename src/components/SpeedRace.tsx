@@ -1,0 +1,669 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { playSfx } from '../audio/sfx';
+import { useSession } from '../auth/session';
+import { makeQuickDuelLevel } from '../game/quickDuel';
+import {
+  chooseSpeedRaceBotMove,
+  makeSpeedRaceBotPlan,
+  RACE_LIMIT_MS,
+  RACE_LIMIT_SECONDS,
+  RACE_QUEUE_SECONDS,
+  type SpeedRaceBotPlan,
+} from '../game/speedRace';
+import { matchResultLabel, useOnlineMatchPurse } from '../game/matchPurse';
+import { colors, type Seat, type WinReason } from '../theme';
+import { canAffordMatch, coinBalance } from '../progress';
+import { apiBase, SOCKET_OPTIONS } from '../net/server';
+import { Board } from './Board';
+import { BoardZoom } from './BoardZoom';
+import { SfxPressable as Pressable } from './SfxPressable';
+import { io, type Socket } from 'socket.io-client';
+
+type RacePlayer = { id: string; name: string; emoji: string; seat: Seat; bot?: boolean };
+
+type RaceRoom = {
+  code: string;
+  seed: number;
+  mode: 'race';
+  started: boolean;
+  winnerId: string | null;
+  winReason: WinReason | null;
+  raceStartAt: number;
+  raceRemoved: Record<Seat, string[]>;
+  players: RacePlayer[];
+};
+
+const OPPONENT_MILESTONES = [10, 20, 30, 40, 50];
+
+/** Opponent may be server-driven or local fallback — never show as a bot in UI. */
+function isAutomatedOpponent(player: RacePlayer | undefined) {
+  if (!player) return false;
+  return Boolean(player.bot) || player.id.startsWith('bot:');
+}
+
+/** Server only stores human race moves; keep client-simulated bot progress when a room update arrives. */
+function mergeRaceRoomFromServer(next: RaceRoom, prev: RaceRoom | null, mySocketId: string | undefined): RaceRoom {
+  if (!prev || prev.code !== next.code || !mySocketId) return next;
+  const mySeat = next.players.find((player) => player.id === mySocketId)?.seat;
+  if (mySeat == null) return next;
+  const opponent = next.players.find((player) => player.seat !== mySeat);
+  if (!opponent || !isAutomatedOpponent(opponent)) return next;
+  const seat = opponent.seat;
+  const localRemoved = prev.raceRemoved[seat] ?? [];
+  const serverRemoved = next.raceRemoved[seat] ?? [];
+  const keepLocalBot =
+    localRemoved.length > serverRemoved.length ||
+    (prev.winnerId && prev.winnerId === opponent.id && !next.winnerId);
+  if (!keepLocalBot) return next;
+  return {
+    ...next,
+    raceRemoved: { ...next.raceRemoved, [seat]: localRemoved },
+    winnerId: prev.winnerId ?? next.winnerId,
+    winReason: prev.winReason ?? next.winReason,
+  };
+}
+
+function RacerProfile({
+  emoji,
+  name,
+  cleared,
+  total,
+  selected,
+  onPress,
+  palette,
+}: {
+  emoji: string;
+  name: string;
+  cleared: number;
+  total: number;
+  selected: boolean;
+  onPress: () => void;
+  palette: { card: string; ink: string; mute: string; soft: string; acc: string };
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, ${cleared} of ${total} arrows cleared`}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.racerCard, { backgroundColor: palette.card, borderColor: selected ? palette.acc : palette.soft }]}
+    >
+      <View style={[styles.racerAvatar, { backgroundColor: palette.soft }]}>
+        <Text style={styles.racerEmoji}>{emoji}</Text>
+      </View>
+      <View style={styles.racerMeta}>
+        <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 14 }} numberOfLines={1}>{name}</Text>
+        <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 13 }}>{cleared}/{total}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+export function SpeedRace({
+  palette,
+  onBack,
+}: {
+  palette: { paper: string; ink: string; mute: string; soft: string; acc: string; card: string };
+  onBack: () => void;
+}) {
+  const { width, height } = useWindowDimensions();
+  const { user } = useSession();
+  const playerName = user?.name || 'Player';
+  const playerNameRef = useRef(playerName);
+  playerNameRef.current = playerName;
+  const hasEntryCoins = canAffordMatch(coinBalance());
+  const socketRef = useRef<Socket | null>(null);
+  const roomRef = useRef<RaceRoom | null>(null);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchAttemptRef = useRef(0);
+  const [room, setRoom] = useState<RaceRoom | null>(null);
+  const [myId, setMyId] = useState('');
+  const [searching, setSearching] = useState(hasEntryCoins);
+  const searchingRef = useRef(searching);
+  searchingRef.current = searching;
+  const [secondsLeft, setSecondsLeft] = useState(RACE_QUEUE_SECONDS);
+  const [serverReachable, setServerReachable] = useState(false);
+  const [inQueue, setInQueue] = useState(false);
+  const serverConnectedRef = useRef(false);
+  const [now, setNow] = useState(0);
+  const [note, setNote] = useState(hasEntryCoins ? '' : 'You need 50 coins to play online.');
+  const [attempt, setAttempt] = useState(0);
+  const [watchingOpponent, setWatchingOpponent] = useState(false);
+  const [rivalFeed, setRivalFeed] = useState<{ emoji: string; name: string; count: number } | null>(null);
+  const [boardAlert, setBoardAlert] = useState(false);
+  const opponentMilestonesRef = useRef<Set<number>>(new Set());
+  const rivalFeedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const boardAlertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const boardAlertPulse = useRef(new Animated.Value(0)).current;
+  const raceBotPlanRef = useRef<SpeedRaceBotPlan | null>(null);
+
+  useOnlineMatchPurse(
+    room,
+    myId,
+    () => {
+      setNote('You need 50 coins to play online.');
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+      setRoom(null);
+    },
+    (result) => {
+      if (room?.winReason === 'draw' && !room.winnerId) {
+        setNote('Time ran out — no coins');
+        return;
+      }
+      setNote(matchResultLabel(result));
+    },
+  );
+
+  const seed = room?.seed;
+  const level = useMemo(() => (seed == null ? null : makeQuickDuelLevel(seed)), [seed]);
+  const myPlayer = room?.players.find((player) => player.id === myId);
+  const mySeat: Seat = myPlayer?.seat ?? 1;
+  const opponent = room?.players.find((player) => player.seat !== mySeat);
+  const myRemoved = room?.raceRemoved[mySeat] ?? [];
+  const opponentRemoved = room?.raceRemoved[mySeat === 1 ? 2 : 1] ?? [];
+  const boardRemoved = watchingOpponent ? opponentRemoved : myRemoved;
+  const progressRemoved = watchingOpponent ? opponentRemoved : myRemoved;
+  const myLabel = myPlayer?.name?.trim() || playerName;
+  const myEmoji = myPlayer?.emoji || '🚀';
+  const startIn = room ? Math.max(0, Math.ceil((room.raceStartAt - now) / 1000)) : 0;
+  const raceDeadline = room ? room.raceStartAt + RACE_LIMIT_MS : 0;
+  const raceSecondsLeft = room && startIn <= 0 ? Math.max(0, Math.ceil((raceDeadline - now) / 1000)) : RACE_LIMIT_SECONDS;
+  const raceTimedOut = Boolean(room?.started && !room.winnerId && room.winReason === 'draw');
+  const winner = room?.players.find((player) => player.id === room.winnerId);
+  const raceOver = Boolean(winner || raceTimedOut);
+  const liveOpponent = Boolean(opponent && !isAutomatedOpponent(opponent));
+  const cellSize = Math.max(10, Math.min(24, (width - 28) / (level?.cols ?? 1), (height - 230) / (level?.rows ?? 1)));
+
+  const resultPopup = useMemo(() => {
+    if (!room?.started) return null;
+    if (winner) {
+      if (winner.id === myId) {
+        return { title: 'You win!', detail: 'You cleared the board first.', won: true };
+      }
+      return { title: 'You lose', detail: `${winner.name} finished before you.`, won: false };
+    }
+    if (raceTimedOut) {
+      return { title: "Time's up!", detail: 'You both lose — nobody cleared in 60 seconds.', won: false };
+    }
+    return null;
+  }, [myId, raceTimedOut, room?.started, winner]);
+
+  const endedKeyRef = useRef('');
+  useEffect(() => {
+    if (!resultPopup) return;
+    const key = `${room?.code}:${room?.seed}:${resultPopup.title}`;
+    if (endedKeyRef.current === key) return;
+    endedKeyRef.current = key;
+    playSfx(resultPopup.won ? 'popup' : 'heartBreak');
+  }, [resultPopup, room?.code, room?.seed]);
+
+  useEffect(() => {
+    roomRef.current = room;
+  }, [room]);
+
+  useEffect(() => {
+    opponentMilestonesRef.current = new Set();
+    setRivalFeed(null);
+    setBoardAlert(false);
+    if (room?.started) raceBotPlanRef.current = makeSpeedRaceBotPlan();
+  }, [room?.code, room?.seed, room?.started]);
+
+  function flashRaceAlert() {
+    setBoardAlert(true);
+    playSfx('heartBreak');
+    boardAlertPulse.setValue(0);
+    Animated.sequence([
+      Animated.timing(boardAlertPulse, { toValue: 1, duration: 90, useNativeDriver: true }),
+      Animated.timing(boardAlertPulse, { toValue: 0.72, duration: 350, useNativeDriver: true }),
+      Animated.timing(boardAlertPulse, { toValue: 0.35, duration: 280, useNativeDriver: true }),
+      Animated.timing(boardAlertPulse, { toValue: 0, duration: 550, useNativeDriver: true }),
+    ]).start(() => setBoardAlert(false));
+    if (boardAlertTimerRef.current) clearTimeout(boardAlertTimerRef.current);
+    boardAlertTimerRef.current = setTimeout(() => setBoardAlert(false), 1800);
+  }
+
+  useEffect(() => {
+    if (!opponent || !level || raceOver || startIn > 0) return;
+    const count = opponentRemoved.length;
+    let newest: number | null = null;
+    for (const milestone of OPPONENT_MILESTONES) {
+      if (count < milestone) continue;
+      if (opponentMilestonesRef.current.has(milestone)) continue;
+      opponentMilestonesRef.current.add(milestone);
+      newest = milestone;
+    }
+    if (newest == null) return;
+    const name = opponent.name?.trim() || 'Opponent';
+    setRivalFeed({ emoji: opponent.emoji || '👤', name, count: newest });
+    flashRaceAlert();
+    if (rivalFeedTimerRef.current) clearTimeout(rivalFeedTimerRef.current);
+    rivalFeedTimerRef.current = setTimeout(() => setRivalFeed(null), 2400);
+  }, [level, opponent, opponentRemoved.length, raceOver, startIn]);
+
+  useEffect(
+    () => () => {
+      if (rivalFeedTimerRef.current) clearTimeout(rivalFeedTimerRef.current);
+      if (boardAlertTimerRef.current) clearTimeout(boardAlertTimerRef.current);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!canAffordMatch(coinBalance())) return;
+    const attemptId = ++searchAttemptRef.current;
+    const socket = io(apiBase(), SOCKET_OPTIONS);
+    socketRef.current = socket;
+
+    const startOfflineFallback = () => {
+      if (searchAttemptRef.current !== attemptId || roomRef.current?.started) return;
+      if (serverConnectedRef.current) return;
+      setSearching(false);
+      setInQueue(false);
+      setNote(
+        Platform.OS === 'web'
+          ? `No game server at ${apiBase()}. Run npm run server in another terminal, then Try again.`
+          : 'Cannot reach the game server. Check your connection and try again.',
+      );
+      socket.disconnect();
+      if (socketRef.current === socket) socketRef.current = null;
+    };
+
+    const applyRoom = (next: RaceRoom) => {
+      if (next?.mode !== 'race' || !next.started) return;
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+      const merged = mergeRaceRoomFromServer(next, roomRef.current, socket.id);
+      roomRef.current = merged;
+      setRoom(merged);
+      if (socket.id) setMyId(socket.id);
+      setNow(Date.now());
+      setSearching(false);
+      setInQueue(false);
+      setSecondsLeft(0);
+      const vsHuman = next.players.some(
+        (player) => player.id !== socket.id && !isAutomatedOpponent(player),
+      );
+      setNote(vsHuman ? 'Live player connected!' : '');
+    };
+
+    searchTimerRef.current = setTimeout(startOfflineFallback, RACE_QUEUE_SECONDS * 1000 + 4000);
+    const countdown = setInterval(() => {
+      setSecondsLeft((value) => Math.max(0, value - 1));
+      setNow(Date.now());
+    }, 1000);
+
+    const joinQueue = () => {
+      socket.emit('race-queue', {
+        name: playerNameRef.current,
+        emoji: '🚀',
+        coins: coinBalance(),
+      });
+    };
+
+    socket.on('connect', () => {
+      serverConnectedRef.current = true;
+      setServerReachable(true);
+      setMyId(socket.id ?? '');
+      setNote('');
+      joinQueue();
+    });
+    socket.on('queue', () => {
+      setInQueue(true);
+      setSecondsLeft(RACE_QUEUE_SECONDS);
+      setNote('Waiting for another real player…');
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    });
+    socket.on('room', applyRoom);
+    socket.on('connect_error', () => {
+      setServerReachable(false);
+      setNote(Platform.OS === 'web' ? `Connecting to ${apiBase()}…` : 'Connecting…');
+    });
+    socket.on('disconnect', () => {
+      serverConnectedRef.current = false;
+      setServerReachable(false);
+    });
+    socket.on('error_msg', (message: string) => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      setSearching(false);
+      setInQueue(false);
+      setNote(message);
+    });
+    socket.on('race_move_rejected', (message: string) => {
+      setNote(message || 'Move was not accepted. Please try again.');
+      socket.emit('race-state');
+    });
+
+    return () => {
+      clearInterval(countdown);
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      const liveOnline =
+        roomRef.current?.started &&
+        roomRef.current.mode === 'race' &&
+        !roomRef.current.code.startsWith('LOCAL-');
+      if (liveOnline) return;
+      if (searchingRef.current) {
+        socket.emit('race-queue-leave');
+      }
+      socket.off('room', applyRoom);
+      socket.disconnect();
+      if (socketRef.current === socket) socketRef.current = null;
+    };
+  }, [attempt]);
+
+  useEffect(() => {
+    if (!room?.started || raceOver) return;
+    const timer = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(timer);
+  }, [raceOver, room?.started]);
+
+  useEffect(() => {
+    if (!room?.started || raceOver || startIn > 0) return;
+    if (now < raceDeadline) return;
+    setRoom((current) => {
+      if (!current || current.winnerId || current.winReason === 'draw') return current;
+      const ended = { ...current, winnerId: null, winReason: 'draw' as const };
+      roomRef.current = ended;
+      return ended;
+    });
+  }, [now, raceDeadline, raceOver, room?.started, startIn]);
+
+  const botCleared = opponentRemoved.length;
+
+  useEffect(() => {
+    if (!room || !level || !room.started || raceOver || startIn > 0) return;
+    const deadline = room.raceStartAt + RACE_LIMIT_MS;
+    const auto = room.players.find((player) => player.seat !== mySeat && isAutomatedOpponent(player));
+    if (!auto) return;
+    const autoRemoved = room.raceRemoved[auto.seat];
+    const plan = raceBotPlanRef.current ?? makeSpeedRaceBotPlan();
+    raceBotPlanRef.current = plan;
+    const turn = chooseSpeedRaceBotMove(level, autoRemoved, {
+      plan,
+      humanCleared: myRemoved.length,
+    });
+    if (!turn) return;
+    const botSeat = auto.seat;
+    const timer = setTimeout(() => {
+      if (Date.now() >= deadline) return;
+      setRoom((current) => {
+        if (!current || current.winnerId) return current;
+        const racer = current.players.find((player) => player.seat === botSeat);
+        if (!racer || !isAutomatedOpponent(racer)) return current;
+        const currentRemoved = current.raceRemoved[botSeat];
+        if (currentRemoved.includes(turn.id)) return current;
+        const nextRemoved = [...currentRemoved, turn.id];
+        const nextRaceRemoved = { ...current.raceRemoved, [botSeat]: nextRemoved };
+        const nextRoom =
+          nextRemoved.length === level.arrows.length
+            ? { ...current, raceRemoved: nextRaceRemoved, winnerId: racer.id, winReason: 'clear' as const }
+            : { ...current, raceRemoved: nextRaceRemoved };
+        roomRef.current = nextRoom;
+        return nextRoom;
+      });
+    }, turn.thinkMs);
+    return () => clearTimeout(timer);
+  }, [botCleared, level, myRemoved.length, mySeat, raceOver, room?.code, room?.raceStartAt, room?.started, startIn]);
+
+  function clearArrow(id: string) {
+    const current = roomRef.current;
+    if (!current || current.winnerId || current.winReason === 'draw' || startIn > 0) return false;
+    const tick = now > 0 ? now : Date.now();
+    if (tick >= current.raceStartAt + RACE_LIMIT_MS) return false;
+    const removed = current.raceRemoved[mySeat];
+    if (removed.includes(id)) return false;
+    const nextRemoved = [...removed, id];
+    const nextRaceRemoved = { ...current.raceRemoved, [mySeat]: nextRemoved };
+    const onlineHuman =
+      Boolean(socketRef.current?.connected) &&
+      !current.players.some((player) => player.seat !== mySeat && isAutomatedOpponent(player));
+    const next: RaceRoom = nextRemoved.length === (level?.arrows.length ?? 0)
+      ? { ...current, raceRemoved: nextRaceRemoved, winnerId: myId, winReason: 'clear' }
+      : { ...current, raceRemoved: nextRaceRemoved };
+    roomRef.current = next;
+    setRoom(next);
+    if (onlineHuman) socketRef.current?.emit('race-launch', { id });
+    return true;
+  }
+
+  function stopAndBack() {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    socketRef.current?.emit('race-queue-leave');
+    if (roomRef.current?.started && !roomRef.current.winnerId) socketRef.current?.emit('leave-match');
+    socketRef.current?.disconnect();
+    socketRef.current = null;
+    onBack();
+  }
+
+  function raceAgain() {
+    if (!canAffordMatch()) {
+      setSearching(false);
+      setNote('You need 50 coins to play online.');
+      return;
+    }
+    socketRef.current?.emit('race-queue-leave');
+    socketRef.current?.disconnect();
+    socketRef.current = null;
+    roomRef.current = null;
+    setRoom(null);
+    setMyId('');
+    endedKeyRef.current = '';
+    opponentMilestonesRef.current = new Set();
+    setRivalFeed(null);
+    setBoardAlert(false);
+    setWatchingOpponent(false);
+    setNow(Date.now());
+    serverConnectedRef.current = false;
+    setServerReachable(false);
+    setInQueue(false);
+    setSearching(true);
+    setSecondsLeft(RACE_QUEUE_SECONDS);
+    setNote('');
+    setAttempt((value) => value + 1);
+  }
+
+  const raceHud = Boolean(room && level && !searching);
+
+  return (
+    <View style={[styles.root, { backgroundColor: palette.paper }]}>
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" onPress={stopAndBack} style={[styles.back, { backgroundColor: palette.soft }]}>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>←</Text>
+        </Pressable>
+        <Text style={[styles.title, { color: palette.ink }]} numberOfLines={1}>
+          {resultPopup ? resultPopup.title : '⚡ Speed Race'}
+        </Text>
+        <View style={styles.back} />
+      </View>
+      {searching ? (
+        <View style={styles.center}>
+          <Text style={[styles.headline, { color: palette.ink }]}>Finding a real player…</Text>
+          <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
+            {serverReachable
+              ? inQueue
+                ? `In queue on ${apiBase()} · ${secondsLeft}s`
+                : `Connecting to ${apiBase()}…`
+              : `Game server: ${apiBase()}`}
+          </Text>
+          {note ? <Text style={{ color: palette.acc, fontWeight: '700', textAlign: 'center' }}>{note}</Text> : null}
+          <Pressable accessibilityRole="button" onPress={stopAndBack} style={[styles.action, { backgroundColor: palette.soft }]}>
+            <Text style={{ color: palette.ink, fontWeight: '800' }}>Cancel</Text>
+          </Pressable>
+        </View>
+      ) : room && level ? (
+        <>
+          <View style={styles.racers}>
+            <RacerProfile
+              emoji={myEmoji}
+              name={myLabel}
+              cleared={myRemoved.length}
+              total={level.arrows.length}
+              selected={!watchingOpponent}
+              onPress={() => setWatchingOpponent(false)}
+              palette={palette}
+            />
+            <Text style={{ color: palette.acc, fontWeight: '900', fontSize: 18 }}>VS</Text>
+            <RacerProfile
+              emoji={opponent?.emoji || '👤'}
+              name={opponent?.name?.trim() || 'Racer'}
+              cleared={opponentRemoved.length}
+              total={level.arrows.length}
+              selected={watchingOpponent}
+              onPress={() => setWatchingOpponent(true)}
+              palette={palette}
+            />
+          </View>
+          <View style={[styles.progressTrack, { backgroundColor: palette.soft }]}>
+            <View
+              style={[
+                styles.progressMine,
+                {
+                  width: `${100 * progressRemoved.length / level.arrows.length}%`,
+                  backgroundColor: watchingOpponent ? palette.ink : palette.acc,
+                },
+              ]}
+            />
+          </View>
+          <Text style={[styles.status, { color: raceSecondsLeft <= 10 && !raceOver ? palette.acc : palette.mute }]}>
+            {raceOver
+              ? resultPopup?.detail
+              : startIn > 0
+                ? `Get ready · ${startIn}${liveOpponent ? ' · live match' : ''}`
+                : `${raceSecondsLeft}s left · clear all ${level.arrows.length} arrows${liveOpponent ? ' · live' : ''}`}
+          </Text>
+          {note ? <Text style={[styles.status, { color: palette.acc }]}>{note}</Text> : null}
+          <Text style={[styles.boardLabel, { color: palette.mute }]}>
+            {watchingOpponent
+              ? `${opponent?.emoji || '👤'} ${opponent?.name || 'Racer'} — view only`
+              : `${myEmoji} Your board — tap to play`}
+          </Text>
+          <View style={styles.boardStage}>
+            <BoardZoom cellSize={cellSize} fitScreen>
+              <View style={{ width: level.cols * cellSize, height: level.rows * cellSize }}>
+                <Board
+                  level={level}
+                  arrows={level.arrows.filter((arrow) => !boardRemoved.includes(arrow.id))}
+                  cellSize={cellSize}
+                  bare
+                  disabled={Boolean(raceOver || startIn > 0 || watchingOpponent || raceSecondsLeft <= 0)}
+                  colorFor={() => colors.ink}
+                  onClear={clearArrow}
+                  onMiss={() => {}}
+                  departPace="slow"
+                  touchBoost={1.25}
+                  tapSlop={36}
+                />
+              </View>
+            </BoardZoom>
+          </View>
+          <Modal visible={Boolean(resultPopup)} transparent animationType="fade">
+            <View style={styles.resultVeil}>
+              <View style={[styles.resultCard, { backgroundColor: palette.card }]}>
+                <Text style={[styles.resultTitle, { color: palette.ink }]}>{resultPopup?.title}</Text>
+                <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center', lineHeight: 20 }}>
+                  {resultPopup?.detail}
+                </Text>
+                {note ? <Text style={{ color: palette.acc, fontWeight: '800', textAlign: 'center' }}>{note}</Text> : null}
+                <View style={styles.resultActions}>
+                  <Pressable accessibilityRole="button" onPress={raceAgain} style={[styles.action, { backgroundColor: palette.ink }]}>
+                    <Text style={{ color: palette.paper, fontWeight: '800' }}>Race again</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" onPress={stopAndBack} style={[styles.action, { backgroundColor: palette.soft }]}>
+                    <Text style={{ color: palette.ink, fontWeight: '800' }}>Done</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          </Modal>
+        </>
+      ) : (
+        <View style={styles.center}>
+          <Text style={[styles.headline, { color: palette.ink }]}>{note || 'Race could not start'}</Text>
+          <Pressable accessibilityRole="button" onPress={raceAgain} style={[styles.action, { backgroundColor: palette.ink }]}>
+            <Text style={{ color: palette.paper, fontWeight: '800' }}>Try again</Text>
+          </Pressable>
+        </View>
+      )}
+      {raceHud && boardAlert ? (
+        <Animated.View pointerEvents="none" style={[styles.raceAlertFlash, { opacity: boardAlertPulse }]} />
+      ) : null}
+      {raceHud && rivalFeed ? (
+        <View style={[styles.rivalFeed, { backgroundColor: palette.ink }]} pointerEvents="none">
+          <Text style={styles.rivalFeedEmoji}>{rivalFeed.emoji}</Text>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.rivalFeedTitle} numberOfLines={1}>{rivalFeed.name}</Text>
+            <Text style={styles.rivalFeedSub}>Completed {rivalFeed.count} arrows!</Text>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 12, position: 'relative' },
+  raceAlertFlash: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#C41E3A',
+    zIndex: 40,
+  },
+  header: { flexDirection: 'row', minHeight: 44, alignItems: 'center', justifyContent: 'space-between' },
+  back: { width: 44, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 18 },
+  title: { flex: 1, textAlign: 'center', fontWeight: '900', fontSize: 19 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  headline: { textAlign: 'center', fontWeight: '900', fontSize: 22 },
+  action: { minHeight: 48, borderRadius: 18, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center' },
+  racers: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8 },
+  racerCard: {
+    flex: 1,
+    minHeight: 58,
+    borderWidth: 2,
+    borderRadius: 16,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  racerAvatar: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  racerEmoji: { fontSize: 22 },
+  racerMeta: { flex: 1, minWidth: 0, gap: 2 },
+  progressTrack: { height: 7, borderRadius: 99, overflow: 'hidden', marginTop: 8 },
+  progressMine: { height: '100%', borderRadius: 99 },
+  status: { textAlign: 'center', fontWeight: '800', minHeight: 20, marginTop: 5 },
+  boardLabel: { textAlign: 'center', fontWeight: '800', marginTop: 4 },
+  boardStage: { flex: 1, minHeight: 180, overflow: 'hidden', marginTop: 4 },
+  rivalFeed: {
+    position: 'absolute',
+    top: 52,
+    left: 14,
+    right: 14,
+    zIndex: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+      android: { elevation: 6 },
+      default: {},
+    }),
+  },
+  rivalFeedEmoji: { fontSize: 26 },
+  rivalFeedTitle: { color: '#FFFDF8', fontWeight: '900', fontSize: 15 },
+  rivalFeedSub: { color: 'rgba(255,253,248,0.92)', fontWeight: '800', fontSize: 13, marginTop: 1 },
+  resultVeil: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  resultCard: { borderRadius: 24, padding: 24, width: '100%', maxWidth: 340, gap: 12, alignItems: 'center' },
+  resultTitle: { fontSize: 26, fontWeight: '900', textAlign: 'center' },
+  resultActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
+});

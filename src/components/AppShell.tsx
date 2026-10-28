@@ -29,7 +29,15 @@ import {
 } from '../game/duelClock';
 import { resolveBotTurnState as resolveBotDuelTurn } from '../game/botDuel';
 import { freeArrows, withoutArrow } from '../game/engine';
-import { makeLevel, SOLO_LEVEL_COUNT } from '../game/generate';
+import {
+  makeDailyLevel,
+  makeLevel,
+  soloIsBossLevel,
+  soloThemeForLevel,
+  type SoloTheme,
+  SOLO_BOSS_ARROW_COUNT,
+  SOLO_LEVEL_COUNT,
+} from '../game/generate';
 import { makeQuickDuelLevel } from '../game/quickDuel';
 import type { Arrow, Level } from '../game/types';
 import { buyEraser, canAffordMatch, claimDailyGift, coinBalance, consumeEraser, DAILY_GIFT_COINS, ERASER_PRICE, MATCH_ENTRY_COINS, patchProgress, readProgress, recordDailyLogin, recordGameClear, todayKey, useProgress, type ThemeName } from '../progress';
@@ -42,10 +50,11 @@ import { BoardZoom } from './BoardZoom';
 import { LeaveConfirm } from './LeaveConfirm';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { SharedDuel } from './SharedDuel';
+import { SpeedRace } from './SpeedRace';
 import { io, type Socket } from 'socket.io-client';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
 
-type ScreenName = 'home' | 'levels' | 'daily' | 'shop' | 'settings' | 'game' | 'duel';
+type ScreenName = 'home' | 'levels' | 'daily' | 'shop' | 'settings' | 'game' | 'multiplayer' | 'duel' | 'race';
 
 /** Native driver is unavailable on web — avoid the RCTAnimation warning. */
 const nativeDriver = Platform.OS !== 'web';
@@ -187,7 +196,7 @@ export function AppShell() {
       Animated.spring(pill, { toValue: index, useNativeDriver: nativeDriver, speed: 16, bounciness: 8 }).start();
     }
     Animated.spring(navY, {
-      toValue: screen === 'game' || screen === 'duel' ? 140 : 0,
+      toValue: screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? 140 : 0,
       useNativeDriver: nativeDriver,
       speed: 14,
       bounciness: 4,
@@ -252,8 +261,8 @@ export function AppShell() {
       showToast(`Reach level ${TWO_PLAYER_LEVEL} to play together`);
       return;
     }
-    setPrev(screen === 'duel' ? prev : screen);
-    go('duel', 1);
+    setPrev(screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? prev : screen);
+    go('multiplayer', 1);
   }
 
   const slot = navW > 0 ? (navW - 14) / TABS.length : 0;
@@ -335,7 +344,38 @@ export function AppShell() {
           onLose={() => setSheet('lose')}
         />
       ) : null}
-      {screen === 'duel' ? <Duel palette={palette} onBack={() => go(prev === 'duel' ? 'home' : prev, -1)} /> : null}
+      {screen === 'multiplayer' ? (
+        <View style={[styles.pad, { flex: 1, justifyContent: 'center' }]}>
+          <View style={styles.bar}>
+            <Pressable accessibilityRole="button" onPress={() => go(prev, -1)} style={[styles.chip, { backgroundColor: palette.soft }]}>
+              <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
+            </Pressable>
+            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22, flex: 1, textAlign: 'center' }}>Multiplayer</Text>
+            <View style={{ width: 44 }} />
+          </View>
+          <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center', marginBottom: 18 }}>
+            Choose how you want to compete
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => go('race', 1)}
+            style={[styles.cta, { backgroundColor: palette.acc, marginBottom: 12 }]}
+          >
+            <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ Speed Race</Text>
+            <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Clear your own board as fast as you can</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => go('duel', 1)}
+            style={[styles.cta, { backgroundColor: palette.ink }]}
+          >
+            <Text style={[styles.ctaText, { color: palette.paper }]}>⚔️ 1v1 Battle</Text>
+            <Text style={{ color: palette.paper, fontWeight: '600', marginTop: 4 }}>Take turns on one shared board</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {screen === 'duel' ? <Duel palette={palette} onBack={() => go(prev, -1)} /> : null}
+      {screen === 'race' ? <SpeedRace palette={palette} onBack={() => go(prev, -1)} /> : null}
     </>
   );
 
@@ -434,7 +474,7 @@ export function AppShell() {
         <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>{stage}</Animated.View>
 
         <Animated.View
-          pointerEvents={sheet || screen === 'game' || screen === 'duel' ? 'none' : 'auto'}
+          pointerEvents={sheet || screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? 'none' : 'auto'}
           style={[styles.nav, { backgroundColor: palette.card, borderColor: palette.soft, transform: [{ translateY: navY }] }]}
           onLayout={(event) => setNavW(event.nativeEvent.layout.width)}
         >
@@ -826,14 +866,14 @@ function Home({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Two players"
+            accessibilityLabel="Multiplayer"
             onPress={onRace}
             style={[desk.wideCard, { backgroundColor: twoPlayer ? palette.acc : palette.card, borderColor: palette.soft }]}
           >
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={{ color: twoPlayer ? '#fff' : palette.ink, fontWeight: '800', fontSize: 18 }}>Two players</Text>
+              <Text style={{ color: twoPlayer ? '#fff' : palette.ink, fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
               <Text style={{ color: twoPlayer ? 'rgba(255,255,255,0.85)' : palette.mute, fontWeight: '700' }}>
-                {twoPlayer ? 'Share a code and race' : `Unlocks at level ${TWO_PLAYER_LEVEL}`}
+                {twoPlayer ? 'Speed Race or 1v1 Battle' : `Unlocks at level ${TWO_PLAYER_LEVEL}`}
               </Text>
             </View>
             <Text style={{ color: twoPlayer ? '#fff' : palette.ink, fontWeight: '800', fontSize: 22 }}>{twoPlayer ? 'Play' : 'Locked'}</Text>
@@ -884,7 +924,7 @@ function Home({
               <Text style={styles.tileMark}>📅</Text>
               {done ? <Text style={{ color: palette.ink, fontWeight: '800' }}>✓</Text> : <View style={[styles.dot, { backgroundColor: palette.acc }]} />}
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Two players" onPress={onRace} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft, opacity: twoPlayer ? 1 : 0.5 }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Multiplayer" onPress={onRace} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft, opacity: twoPlayer ? 1 : 0.5 }]}>
               <Text style={styles.tileMark}>👥</Text>
               <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>{twoPlayer ? '2' : TWO_PLAYER_LEVEL}</Text>
             </Pressable>
@@ -932,8 +972,16 @@ function Levels({
         const level = start + index;
         const state: 'done' | 'cur' | 'lock' =
           freePlay || finished || level < progress.lv ? 'done' : level === reached ? 'cur' : 'lock';
+        const themeStart = SOLO_THEME_MILESTONES.includes(level);
+        const zoneTheme = soloThemeForLevel(level);
         return (
           <View key={level} style={{ alignItems: 'center', gap: 14 }}>
+            {themeStart ? (
+              <View style={[styles.themeZoneChip, { backgroundColor: zoneTheme.accent }]}>
+                <Text style={{ fontSize: 18 }}>{zoneTheme.emoji}</Text>
+                <Text style={{ color: zoneTheme.accentInk, fontWeight: '900', fontSize: 13 }}>{zoneTheme.label}</Text>
+              </View>
+            ) : null}
             <LevelNode
               level={level}
               state={state}
@@ -2615,6 +2663,42 @@ function TapFinger({ x, y, cell }: { x: number; y: number; cell: number }) {
   );
 }
 
+const SOLO_THEME_MILESTONES = [30, 60, 90, 120];
+
+function SoloThemeBanner({ theme, compact }: { theme: SoloTheme; compact?: boolean }) {
+  return (
+    <View
+      style={[
+        styles.themeBanner,
+        {
+          backgroundColor: theme.accent,
+          paddingVertical: compact ? 8 : 10,
+          paddingHorizontal: compact ? 12 : 14,
+        },
+      ]}
+    >
+      <Text style={{ fontSize: compact ? 26 : 32 }}>{theme.emoji}</Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={[styles.themeBannerTitle, { color: theme.accentInk }]}>{theme.label} world</Text>
+        <Text style={[styles.themeBannerSub, { color: theme.accentInk }]} numberOfLines={1}>
+          {theme.tagline} · Lv {theme.fromLevel}–{theme.toLevel}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function SoloStageShell({ theme, children }: { theme: SoloTheme; children: ReactNode }) {
+  return (
+    <View style={[styles.themeStage, { backgroundColor: theme.stage }]}>
+      <Text style={[styles.themeDecor, { color: theme.frame }]} pointerEvents="none">
+        {theme.decor}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
 function Game({
   palette,
   wide,
@@ -2644,7 +2728,13 @@ function Game({
   onWin: (heartsLeft: number) => void;
   onLose: () => void;
 }) {
-  const level = useMemo(() => makeLevel(daily ? 9 : levelNumber), [daily, levelNumber]);
+  const level = useMemo(() => (daily ? makeDailyLevel() : makeLevel(levelNumber)), [daily, levelNumber]);
+  const soloTheme = useMemo(
+    () => soloThemeForLevel(daily ? 50 : levelNumber),
+    [daily, levelNumber],
+  );
+  const bossLevel = !daily && soloIsBossLevel(levelNumber);
+  const bigBoard = daily || bossLevel || level.rows >= 32;
   const [arrows, setArrows] = useState<Arrow[]>(level.arrows);
   const [hearts, setHearts] = useState(3);
   const [heartImpact, setHeartImpact] = useState<{ id: number; index: number } | null>(null);
@@ -2653,11 +2743,16 @@ function Game({
   const [hintId, setHintId] = useState<string | null>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [leaveAsk, setLeaveAsk] = useState(false);
+  const [progressCheer, setProgressCheer] = useState<number | null>(null);
+  const progressMilestonesRef = useRef<Set<number>>(new Set());
+  const cheerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timerEnabled = !daily && (
     levelNumber === 5 ||
+    bossLevel ||
     (levelNumber >= 14 && levelNumber % 7 === 0)
   );
-  const timerDurationSeconds = timerEnabled && levelNumber >= 14 && level.arrows.length >= 30 ? 60 : 30;
+  const timerDurationSeconds =
+    bossLevel || (timerEnabled && levelNumber >= 14 && level.arrows.length >= 30) ? 90 : 30;
   const [secondsLeft, setSecondsLeft] = useState(30);
   const startedAt = useRef(0);
   const ended = useRef(false);
@@ -2686,6 +2781,9 @@ function Game({
     setHeartImpact(null);
     setHintId(null);
     setLeaveAsk(false);
+    setProgressCheer(null);
+    progressMilestonesRef.current = new Set();
+    if (cheerTimerRef.current) clearTimeout(cheerTimerRef.current);
     ended.current = false;
     startedAt.current = Date.now();
     setSecondsLeft(timerDurationSeconds);
@@ -2709,6 +2807,36 @@ function Game({
   const total = level.arrows.length;
   const cleared = total - arrows.length;
   const cell = playableCellSize(box.w || (wide ? 640 : 320), box.h || 420, level.cols, level.rows, wide ? 92 : 56);
+
+  useEffect(() => {
+    if (ended.current || total === 0) return;
+    const pct = Math.floor((cleared / total) * 100);
+    for (const milestone of [25, 50, 75]) {
+      if (pct < milestone || progressMilestonesRef.current.has(milestone)) continue;
+      progressMilestonesRef.current.add(milestone);
+      setProgressCheer(milestone);
+      playSfx('popup');
+      if (cheerTimerRef.current) clearTimeout(cheerTimerRef.current);
+      cheerTimerRef.current = setTimeout(() => setProgressCheer(null), 1400);
+      break;
+    }
+  }, [cleared, total]);
+
+  useEffect(
+    () => () => {
+      if (cheerTimerRef.current) clearTimeout(cheerTimerRef.current);
+    },
+    [],
+  );
+
+  const cheerCopy =
+    progressCheer === 25
+      ? { title: '25% cleared!', detail: 'Strong start — keep going!' }
+      : progressCheer === 50
+        ? { title: 'Halfway there!', detail: 'You are past the midpoint.' }
+        : progressCheer === 75
+          ? { title: '75% done!', detail: 'Almost at the finish line!' }
+          : null;
   const teach = levelNumber === 1 && !daily && arrows.length > 0;
   const guide = teach ? freeArrows({ rows: level.rows, cols: level.cols, arrows })[0] : undefined;
   const head = guide?.cells[guide.cells.length - 1];
@@ -2789,7 +2917,17 @@ function Game({
   }
 
   const board = (
-    <View style={{ width: level.cols * cell, height: level.rows * cell, position: 'relative' }}>
+    <View style={[styles.themeBoardFrame, { backgroundColor: soloTheme.frame, borderColor: soloTheme.accent }]}>
+      <View
+        style={{
+          width: level.cols * cell,
+          height: level.rows * cell,
+          position: 'relative',
+          backgroundColor: level.surface ?? palette.paper,
+          borderRadius: 6,
+          overflow: 'hidden',
+        }}
+      >
       <Board
         level={level}
         arrows={arrows}
@@ -2815,6 +2953,7 @@ function Game({
       />
       {heartImpact ? <HeartBreakImpact key={heartImpact.id} /> : null}
       {head ? <TapFinger x={head.c * cell} y={head.r * cell} cell={cell} /> : null}
+      </View>
     </View>
   );
 
@@ -2839,6 +2978,14 @@ function Game({
           <View style={{ gap: 8 }}>
             <Text style={{ color: palette.mute, fontWeight: '800' }}>{daily ? 'Daily puzzle' : 'Solo'}</Text>
             <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 40 }}>{daily ? 'Today' : levelNumber}</Text>
+            {daily ? (
+              <Text style={{ color: palette.mute, fontWeight: '800' }}>🔥 Hard mode</Text>
+            ) : (
+              <SoloThemeBanner theme={soloTheme} />
+            )}
+            {bossLevel ? (
+              <Text style={{ color: palette.mute, fontWeight: '800' }}>Mega board · {SOLO_BOSS_ARROW_COUNT} arrows</Text>
+            ) : null}
             {timerEnabled ? (
               <>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -2859,22 +3006,40 @@ function Game({
           </View>
           <View style={{ gap: 16 }}>
             <View style={[styles.meter, { backgroundColor: palette.soft }]}>
-              <View style={[styles.meterFill, { backgroundColor: palette.ink, width: `${total === 0 ? 0 : (cleared / total) * 100}%` }]} />
+              <View
+                style={[
+                  styles.meterFill,
+                  { backgroundColor: soloTheme.accent, width: `${total === 0 ? 0 : (cleared / total) * 100}%` },
+                ]}
+              />
             </View>
             <Pressable accessibilityRole="button" onPress={pressHint} style={[styles.cta, { backgroundColor: palette.ink, flexDirection: 'row', gap: 8 }]}>
               <Text style={[styles.ctaText, { color: palette.paper }]}>Hint · {hints}</Text>
             </Pressable>
           </View>
         </View>
-        <View style={[desk.gameStage, { backgroundColor: palette.paper, borderColor: palette.soft, overflow: 'hidden' }]} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
-          <BoardZoom
-            cellSize={cell}
-            fitScreen={levelNumber !== 13 || daily}
-            openPlayable={levelNumber === 13 && !daily}
-            showZoomHint={levelNumber === 13 && !daily}
-          >
-            {board}
-          </BoardZoom>
+        <View
+          style={[desk.gameStage, { borderColor: soloTheme.frame, overflow: 'hidden' }]}
+          onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
+        >
+          <SoloStageShell theme={soloTheme}>
+            <BoardZoom
+              cellSize={cell}
+              fitScreen={bigBoard || levelNumber !== 13 || daily}
+              openPlayable={!bigBoard && levelNumber === 13 && !daily}
+              showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
+            >
+              {board}
+            </BoardZoom>
+          </SoloStageShell>
+          {cheerCopy ? (
+            <View style={styles.progressCheer} pointerEvents="none">
+              <View style={[styles.progressCheerCard, { backgroundColor: palette.card }]}>
+                <Text style={[styles.progressCheerTitle, { color: palette.ink }]}>{cheerCopy.title}</Text>
+                <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>{cheerCopy.detail}</Text>
+              </View>
+            </View>
+          ) : null}
         </View>
         {leave}
       </View>
@@ -2887,8 +3052,8 @@ function Game({
         <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
           <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
         </Pressable>
-        <View style={{ alignItems: 'center' }}>
-          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>{daily ? '📅' : levelNumber}</Text>
+        <View style={{ alignItems: 'center', flex: 1, paddingHorizontal: 6 }}>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>{daily ? '📅 Daily' : `Level ${levelNumber}`}</Text>
           {timerEnabled && levelNumber !== 5 ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
               <Text style={{ color: '#2563EB', backgroundColor: '#DBEAFE', overflow: 'hidden', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2, fontWeight: '800' }}>
@@ -2915,22 +3080,46 @@ function Game({
           ) : null}
         </View>
       ) : null}
+      {!daily ? <SoloThemeBanner theme={soloTheme} compact /> : (
+        <View style={[styles.themeBanner, { backgroundColor: '#C1440E' }]}>
+          <Text style={{ fontSize: 26 }}>🔥</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.themeBannerTitle, { color: '#FFF8F0' }]}>Hard daily</Text>
+            <Text style={[styles.themeBannerSub, { color: '#FFF8F0' }]}>Big board · extra challenge</Text>
+          </View>
+        </View>
+      )}
       <View
-        style={[styles.stage, { overflow: 'hidden' }]}
+        style={[styles.stage, { overflow: 'hidden', borderRadius: 16, borderWidth: 2, borderColor: soloTheme.frame }]}
         onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
       >
-        <BoardZoom
-          cellSize={cell}
-          fitScreen={levelNumber !== 13 || daily}
-          openPlayable={levelNumber === 13 && !daily}
-          showZoomHint={levelNumber === 13 && !daily}
-        >
-          {board}
-        </BoardZoom>
+        <SoloStageShell theme={soloTheme}>
+          <BoardZoom
+            cellSize={cell}
+            fitScreen={bigBoard || levelNumber !== 13 || daily}
+            openPlayable={!bigBoard && levelNumber === 13 && !daily}
+            showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
+          >
+            {board}
+          </BoardZoom>
+        </SoloStageShell>
+        {cheerCopy ? (
+          <View style={styles.progressCheer} pointerEvents="none">
+            <View style={[styles.progressCheerCard, { backgroundColor: palette.card }]}>
+              <Text style={[styles.progressCheerTitle, { color: palette.ink }]}>{cheerCopy.title}</Text>
+              <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>{cheerCopy.detail}</Text>
+            </View>
+          </View>
+        ) : null}
       </View>
       <View style={styles.foot}>
         <View style={[styles.meter, { flex: 1, backgroundColor: palette.soft }]}>
-          <View style={[styles.meterFill, { backgroundColor: palette.ink, width: `${total === 0 ? 0 : (cleared / total) * 100}%` }]} />
+          <View
+            style={[
+              styles.meterFill,
+              { backgroundColor: daily ? '#C1440E' : soloTheme.accent, width: `${total === 0 ? 0 : (cleared / total) * 100}%` },
+            ]}
+          />
         </View>
         <Pressable accessibilityRole="button" onPress={pressHint} style={[styles.hintb, { backgroundColor: palette.soft }]}>
           <Text style={{ fontSize: 22 }}>💡</Text>
@@ -3180,6 +3369,67 @@ const styles = StyleSheet.create({
   tg: { width: 52, height: 30, borderRadius: 99, justifyContent: 'center' },
   knob: { width: 24, height: 24, borderRadius: 12, marginLeft: 3 },
   stage: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 0 },
+  progressCheer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    paddingTop: 8,
+    paddingHorizontal: 16,
+    zIndex: 20,
+  },
+  progressCheerCard: {
+    borderRadius: 16,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    width: '100%',
+    maxWidth: 360,
+    alignItems: 'center',
+    gap: 2,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
+      android: { elevation: 4 },
+      default: {},
+    }),
+  },
+  progressCheerTitle: { fontSize: 20, fontWeight: '900', textAlign: 'center' },
+  themeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 16,
+    alignSelf: 'stretch',
+  },
+  themeBannerTitle: { fontWeight: '900', fontSize: 16 },
+  themeBannerSub: { fontWeight: '700', fontSize: 11, opacity: 0.92, marginTop: 2 },
+  themeStage: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', minHeight: 0 },
+  themeDecor: {
+    position: 'absolute',
+    top: 6,
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    fontSize: 22,
+    letterSpacing: 6,
+    opacity: 0.35,
+    fontWeight: '800',
+  },
+  themeBoardFrame: {
+    padding: 6,
+    borderRadius: 12,
+    borderWidth: 2,
+  },
+  themeZoneChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 99,
+    marginBottom: 4,
+  },
   foot: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 10 },
   hintb: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
   hintCount: { position: 'absolute', top: -2, right: -2, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },

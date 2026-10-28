@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { canExit, firstExitBlocker, freeArrows, occupancy, solve, withoutArrow } from './engine';
 import { DUEL_SHAPE_COUNT, DUEL_SHAPE_NAMES } from './duelShapes';
-import { generateLevel, makeDuelLevel, makeLevel, makeLevelFromSeed, SOLO_LEVEL_COUNT } from './generate';
+import {
+  generateLevel,
+  makeDailyLevel,
+  makeDuelLevel,
+  makeLevel,
+  makeLevelFromSeed,
+  SOLO_BOSS_ARROW_COUNT,
+  soloIsBossLevel,
+  SOLO_LEVEL_COUNT,
+} from './generate';
 import { withRockets } from './rocket';
 
 function assertPlayable(label: string, level: ReturnType<typeof makeLevel>) {
@@ -44,8 +53,13 @@ let previousRows = 0;
 for (let levelNumber = 6; levelNumber <= 40; levelNumber += 1) {
   const level = makeLevel(levelNumber);
   assert.ok(level.rows <= 40, `level ${levelNumber} rows ${level.rows}`);
-  assert.ok(level.rows >= previousRows, `level ${levelNumber} rows shrank`);
-  assert.ok(level.arrows.length > previousArrows, `level ${levelNumber} arrow count ${level.arrows.length}`);
+  if (soloIsBossLevel(levelNumber)) {
+    assert.equal(level.rows, 40, `level ${levelNumber} boss rows`);
+    assert.equal(level.arrows.length, SOLO_BOSS_ARROW_COUNT, `level ${levelNumber} boss arrow count`);
+  } else if (!soloIsBossLevel(levelNumber - 1)) {
+    assert.ok(level.rows >= previousRows, `level ${levelNumber} rows shrank`);
+    assert.ok(level.arrows.length > previousArrows, `level ${levelNumber} arrow count ${level.arrows.length}`);
+  }
   assert.ok(level.surface, `level ${levelNumber} background`);
   assert.ok(
     level.arrows.some((arrow) => {
@@ -122,6 +136,11 @@ for (const difficulty of ['easy', 'medium', 'hard'] as const) {
 
 const custom = generateLevel(7, 6, 6, 0.6, 4);
 assertPlayable('custom', custom);
+
+const daily = makeDailyLevel(new Date(2026, 9, 25));
+assertPlayable('daily', daily);
+assert.ok(daily.arrows.length >= 40, 'daily should be a large puzzle');
+assert.deepEqual(makeDailyLevel(new Date(2026, 9, 25)), daily, 'daily is stable per date');
 
 for (const seed of [1, 25, 20260925]) {
   const duel = makeDuelLevel(seed);
