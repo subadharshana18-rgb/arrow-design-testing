@@ -7,6 +7,7 @@ import type { Arrow, Level } from '../game/types';
 import { colors } from '../theme';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
+import { GameStageIntro, useStageIntroArrows } from './GameStageIntro';
 import { Button, ProgressBar } from './ui';
 
 type Props = {
@@ -48,6 +49,7 @@ export function PuzzlePlay({
   onWinRef.current = onWin;
 
   const levelKey = `${level.seed}:${level.rows}:${level.cols}:${level.arrows.map((arrow) => arrow.id).join(',')}`;
+  const introArrowsReady = useStageIntroArrows(levelKey);
   const [trackedKey, setTrackedKey] = useState(levelKey);
   if (trackedKey !== levelKey) {
     setTrackedKey(levelKey);
@@ -135,19 +137,22 @@ export function PuzzlePlay({
       <View style={[styles.boardOuter, { width: stageW + 20, height: stageH + 20 }]}>
         <View style={[styles.boardPedestal, { width: stageW + 20, height: stageH + 20 }]}>
           <View style={[styles.boardWrap, { width: stageW, height: stageH }]}>
-            <BoardZoom cellSize={cellSize} showZoomHint>
-              <Board
-                level={level}
-                arrows={arrows}
-                cellSize={cellSize}
-                arena={!level.mask}
-                hintId={hintId}
-                disabled={disabled || won}
-                onClear={clearArrow}
-                onHammerImpact={breakIce}
-                onBusyChange={setBusy}
-              />
-            </BoardZoom>
+            <GameStageIntro introKey={levelKey} style={{ flex: 1, width: '100%', height: '100%' }}>
+              <BoardZoom cellSize={cellSize} showZoomHint>
+                <Board
+                  level={level}
+                  arrows={arrows}
+                  cellSize={cellSize}
+                  arena={!level.mask}
+                  hintId={hintId}
+                  disabled={disabled || won}
+                  animateArrowsOnLoad={introArrowsReady}
+                  onClear={clearArrow}
+                  onHammerImpact={breakIce}
+                  onBusyChange={setBusy}
+                />
+              </BoardZoom>
+            </GameStageIntro>
           </View>
         </View>
       </View>

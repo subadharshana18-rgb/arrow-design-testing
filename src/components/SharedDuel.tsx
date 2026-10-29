@@ -6,9 +6,10 @@ import { playSfx } from '../audio/sfx';
 import { duelCellSize } from '../game/boardLayout';
 import { canExit, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
-import { colors, REACTIONS, type Seat, type WinReason } from '../theme';
+import { colors, REACTIONS, type Seat, type WinReason, MULTIPLAYER_HEARTS } from '../theme';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
+import { GameStageIntro, useStageIntroArrows } from './GameStageIntro';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { Button } from './ui';
 
@@ -33,6 +34,8 @@ type Props = {
     deadline: number | null;
   };
   reaction?: { seat: Seat; emoji: string; nonce: number } | null;
+  /** Player 1 / neutral arrow stroke (defaults to theme ink). */
+  arrowInk?: string;
   onLaunch?: (id: string, info: { rocket: boolean; ownedLeft: number }) => void;
   onMiss?: () => void;
   /** Fired when the move clock hits zero (heart loss; turn stays until a launch). */
@@ -47,9 +50,11 @@ type Props = {
   commitLaunchAfterSlide?: boolean;
   /** After slide animations end on your turn, restart the move clock (full moveSeconds). */
   onResetMoveClock?: () => void;
+  /** Re-run the Amaze-style board open animation when this key changes. */
+  introKey?: string | number;
 };
 
-const START_HEARTS = 3;
+const START_HEARTS = MULTIPLAYER_HEARTS;
 
 function isRocket(arrow: Arrow, rocketIds: Set<string>): boolean {
   return rocketIds.has(arrow.id) || arrow.owner == null;
@@ -73,6 +78,7 @@ export function SharedDuel({
   you,
   sync,
   reaction,
+  arrowInk = colors.ink,
   onLaunch,
   onMiss,
   onTurnTimeout,
@@ -84,6 +90,7 @@ export function SharedDuel({
   newPuzzleLabel = 'New puzzle',
   commitLaunchAfterSlide = false,
   onResetMoveClock,
+  introKey,
 }: Props) {
   const { width, height } = useWindowDimensions();
   const rocketSet = useMemo(() => new Set(rocketIds), [rocketIds]);
@@ -552,6 +559,9 @@ export function SharedDuel({
         ? 'YOUR TURN'
         : `${names[displayTurn]}'s turn`;
 
+  const boardIntroKey = introKey ?? level.seed;
+  const introArrowsReady = useStageIntroArrows(boardIntroKey);
+
   const boardStage = (
     <View
       style={[styles.boardWrap, compactDuel && styles.boardWrapDuel]}
@@ -565,27 +575,32 @@ export function SharedDuel({
           <Text style={styles.flashText}>{flash}</Text>
         </View>
       ) : null}
-      <BoardZoom cellSize={cellSize} fill fitScreen>
-        <Board
-          level={level}
-          arrows={arrows}
-          cellSize={cellSize}
-          viewerSeat={you}
+      <GameStageIntro introKey={boardIntroKey} style={styles.boardIntro}>
+        <BoardZoom cellSize={cellSize} fill fitScreen>
+          <Board
+            level={level}
+            arrows={arrows}
+            cellSize={cellSize}
+            viewerSeat={you}
+            animateArrowsOnLoad={introArrowsReady}
           disabled={Boolean(disabled || inputLocked || finished)}
+          lockMissesDuringFeedback
           activeOwner={activeTurn}
           departPace="slow"
           arena={!level.mask}
           bare={online}
           touchBoost={1.25}
           tapSlop={36}
-          colorFor={(arrow) => (isRocket(arrow, rocketSet) ? colors.rocket : arrow.owner === 2 ? colors.red : colors.ink)}
+          colorFor={(arrow) => (isRocket(arrow, rocketSet) ? colors.rocket : arrow.owner === 2 ? colors.red : arrowInk)}
           onClear={(id) => clearArrow(id)}
+          clearOnTap={sync ? 'start' : 'end'}
           onMiss={miss}
           releaseId={releaseId}
           onReleased={arrowReleased}
           onBusyChange={handleBoardBusy}
         />
-      </BoardZoom>
+        </BoardZoom>
+      </GameStageIntro>
     </View>
   );
 
@@ -1280,6 +1295,11 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  boardIntro: {
+    flex: 1,
+    width: '100%',
+    minHeight: 0,
   },
   arenaDuel: {
     gap: 4,

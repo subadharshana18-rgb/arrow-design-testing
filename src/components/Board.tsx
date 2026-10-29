@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { playArrowSlide, playSfx } from '../audio/sfx';
+import { ARROW_LAYER_POP_MS, layerRevealDelays } from '../game/arrowReveal';
 import { canExit, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { colors } from '../theme';
@@ -57,6 +58,8 @@ type Props = {
   viewerSeat?: 1 | 2;
   /** Stagger arrow appearance when a solo puzzle first opens. */
   animateArrowsOnLoad?: boolean;
+  /** When to commit `onClear` / `onErase` — `end` keeps the slide-out visible (solo). Sync duel uses `start`. */
+  clearOnTap?: 'start' | 'end';
 };
 
 type WaterMotion = {
@@ -70,34 +73,40 @@ type WaterMotion = {
 function ArrowArrival({
   children,
   enabled,
-  index,
+  delayMs,
 }: {
   children: ReactNode;
   enabled: boolean;
-  index: number;
+  delayMs: number;
 }) {
-  const [progress] = useState(() => new Animated.Value(enabled ? 0 : 1));
-  const [delay] = useState(() => Math.min(index * 12, 420));
+  const [progress] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      progress.setValue(1);
+      return;
+    }
+    progress.setValue(0);
     const animation = Animated.timing(progress, {
       toValue: 1,
-      delay,
-      duration: 300,
-      easing: Easing.out(Easing.quad),
+      delay: delayMs,
+      duration: ARROW_LAYER_POP_MS,
+      easing: Easing.out(Easing.back(1.35)),
       useNativeDriver: nativeDriver,
     });
     animation.start();
     return () => animation.stop();
-  }, [delay, enabled, progress]);
+  }, [delayMs, enabled, progress]);
 
   return (
     <Animated.View
       pointerEvents="none"
       style={{
         opacity: progress,
-        transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
+        transform: [
+          { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.28, 1] }) },
+          { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) },
+        ],
       }}
     >
       {children}
@@ -129,6 +138,7 @@ export function Board({
   viewerSeat,
   lockMissesDuringFeedback = false,
   animateArrowsOnLoad = false,
+  clearOnTap = 'end',
 }: Props) {
   const [leaving, setLeaving] = useState<Arrow | null>(null);
   const [departure, setDeparture] = useState({ distance: 0, duration: 0 });
@@ -271,6 +281,7 @@ export function Board({
   const mask = level.mask;
   const surface = level.surface;
   const line = surface ? 'rgba(22,22,26,0.1)' : '#E3DDD2';
+  const revealDelays = useMemo(() => layerRevealDelays(level.arrows, level), [level]);
   const resting = arrows.filter((arrow) => arrow.id !== leaving?.id);
 
   function paint(arrow: Arrow) {
@@ -326,25 +337,48 @@ export function Board({
       }
     }
 
-    const accepted = eraserArmed ? onErase?.(id) : onClear(id);
-    if (accepted === false) return;
-
     slideSound(arrow);
     const snapshot = arrow;
     arrowsRef.current = withoutArrow(current, id);
     leavingIdRef.current = id;
     localDepartRef.current = true;
-    depart(snapshot, () => {
-      localDepartRef.current = false;
-      if (leavingIdRef.current === id) leavingIdRef.current = null;
-      onReleasedRef.current?.(id);
-      const next = pendingRemoteReleaseRef.current ?? releaseIdRef.current;
-      if (next && next !== id) {
-        pendingRemoteReleaseRef.current = null;
-        tryRemoteRelease(next);
-      }
-    }, !eraserArmed && arrow.hammer ? arrow.hammerTargetId : undefined);
 
+    const commitClear = () => {
+      if (eraserArmed) onErase?.(id);
+      else onClear(id);
+    };
+
+    if (clearOnTap === 'start') {
+      if (eraserArmed) {
+        if (onErase?.(id) === false) {
+          arrowsRef.current = current;
+          leavingIdRef.current = null;
+          localDepartRef.current = false;
+          return;
+        }
+      } else if (onClear(id) === false) {
+        arrowsRef.current = current;
+        leavingIdRef.current = null;
+        localDepartRef.current = false;
+        return;
+      }
+    }
+
+    depart(
+      snapshot,
+      () => {
+        localDepartRef.current = false;
+        if (leavingIdRef.current === id) leavingIdRef.current = null;
+        if (clearOnTap === 'end') commitClear();
+        onReleasedRef.current?.(id);
+        const next = pendingRemoteReleaseRef.current ?? releaseIdRef.current;
+        if (next && next !== id) {
+          pendingRemoteReleaseRef.current = null;
+          tryRemoteRelease(next);
+        }
+      },
+      !eraserArmed && arrow.hammer ? arrow.hammerTargetId : undefined,
+    );
   }
 
   const touchStart = useRef({ x: 0, y: 0, moved: false, handled: false });
@@ -545,7 +579,7 @@ export function Board({
             )),
           )}
 
-      {resting.map((arrow, index) => {
+      {resting.map((arrow) => {
         const color = paint(arrow);
         let dx = 0;
         let dy = 0;
@@ -594,7 +628,7 @@ export function Board({
               ],
             }}
           >
-            <ArrowArrival enabled={animateArrowsOnLoad} index={index}>
+            <ArrowArrival enabled={animateArrowsOnLoad} delayMs={revealDelays.get(arrow.id) ?? 0}>
               <ArrowGlyph
                 arrow={arrow}
                 cell={cellSize}
@@ -646,10 +680,8 @@ export function Board({
               },
             }
           : {
-              onStartShouldSetResponder: () => !disabled,
-              onMoveShouldSetResponder: () => false,
-              onResponderTerminationRequest: () => touchStart.current.moved,
-              onResponderGrant: (event: GestureResponderEvent) => {
+              onTouchStart: (event: GestureResponderEvent) => {
+                if (disabled || event.nativeEvent.touches.length > 1) return;
                 touchStart.current = {
                   x: event.nativeEvent.locationX,
                   y: event.nativeEvent.locationY,
@@ -657,13 +689,22 @@ export function Board({
                   handled: false,
                 };
               },
-              onResponderMove: (event: GestureResponderEvent) => {
+              onTouchMove: (event: GestureResponderEvent) => {
+                if (event.nativeEvent.touches.length >= 2) {
+                  touchStart.current.moved = true;
+                  return;
+                }
                 const dx = event.nativeEvent.locationX - touchStart.current.x;
                 const dy = event.nativeEvent.locationY - touchStart.current.y;
-                if (event.nativeEvent.touches.length >= 2 || Math.hypot(dx, dy) > tapSlop) touchStart.current.moved = true;
+                if (Math.hypot(dx, dy) > tapSlop) touchStart.current.moved = true;
               },
-              onResponderRelease: () => pressAt(touchStart.current.x, touchStart.current.y),
-              onResponderTerminate: () => pressAt(touchStart.current.x, touchStart.current.y),
+              onTouchEnd: (event: GestureResponderEvent) => {
+                if (event.nativeEvent.touches.length > 0) return;
+                pressAt(touchStart.current.x, touchStart.current.y);
+              },
+              onTouchCancel: () => {
+                touchStart.current.moved = true;
+              },
             })}
       />
 

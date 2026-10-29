@@ -6,6 +6,8 @@ const { openDatabase, saveDatabase } = require('./db');
 const { registerAdmin, bootstrapAdmins, sendMail, smtpReady } = require('./admin');
 const { createRaceBoard, raceMoveIsLegal } = require('./raceBoard');
 
+const MULTIPLAYER_HEARTS = 5;
+
 const app = express();
 app.use(cors());
 app.use(express.json());
@@ -498,7 +500,7 @@ function freshBoard(room) {
   room.winnerId = null;
   room.winReason = null;
   room.turn = 1;
-  room.hearts = { 1: 3, 2: 3 };
+  room.hearts = { 1: MULTIPLAYER_HEARTS, 2: MULTIPLAYER_HEARTS };
   room.blasts = { 1: 0, 2: 0 };
   room.removed = [];
   room.rocketIds = [];
@@ -615,7 +617,7 @@ function beginDuel(room) {
   room.rocketIds = [];
   room.started = true;
   room.turn = 1;
-  room.hearts = { 1: 3, 2: 3 };
+  room.hearts = { 1: MULTIPLAYER_HEARTS, 2: MULTIPLAYER_HEARTS };
   room.blasts = { 1: 0, 2: 0 };
   room.removed = [];
   room.reaction = null;
@@ -641,7 +643,7 @@ function punish(room, seat, passTurn) {
   if (!room.started || room.winnerId) return;
   room.hearts[seat] = Math.max(0, (room.hearts[seat] ?? 0) - 1);
   if (room.hearts[seat] <= 0) {
-    // All 3 hearts gone → this seat fails; opponent wins.
+    // All hearts gone → this seat fails; opponent wins.
     finish(room, otherSeat(seat), 'hearts');
     return;
   }
@@ -665,7 +667,7 @@ function blankRoom(code, host, extra) {
     hostId: host.id,
     turn: 1,
     turnDeadline: null,
-    hearts: { 1: 3, 2: 3 },
+    hearts: { 1: MULTIPLAYER_HEARTS, 2: MULTIPLAYER_HEARTS },
     blasts: { 1: 0, 2: 0 },
     removed: [],
     rocketIds: [],
@@ -1010,7 +1012,7 @@ io.on('connection', (socket) => {
       room.winnerId = null;
       room.winReason = null;
       room.turn = 1;
-      room.hearts = { 1: 3, 2: 3 };
+      room.hearts = { 1: MULTIPLAYER_HEARTS, 2: MULTIPLAYER_HEARTS };
       room.blasts = { 1: 0, 2: 0 };
       room.removed = [];
       room.reaction = null;
@@ -1029,7 +1031,7 @@ io.on('connection', (socket) => {
     room.winnerId = null;
     room.winReason = null;
     room.turn = 1;
-    room.hearts = { 1: 3, 2: 3 };
+    room.hearts = { 1: MULTIPLAYER_HEARTS, 2: MULTIPLAYER_HEARTS };
     room.blasts = { 1: 0, 2: 0 };
     room.removed = [];
     room.reaction = null;

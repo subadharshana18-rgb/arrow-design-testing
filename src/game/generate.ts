@@ -120,13 +120,22 @@ const SOLO_THEMES: Record<SoloThemeId, SoloTheme> = {
   },
 };
 
-/** Every 10 levels from 15: 15, 25, 35… — large board, 60 arrows. */
+/** Every 8 levels: 8, 16, 24, 32… — full-size board, 60 arrows (hard spike). */
 export function soloIsBossLevel(levelNumber: number): boolean {
   const n = Math.floor(levelNumber);
-  return n >= 15 && n % 10 === 5;
+  return n >= 8 && n % 8 === 0;
 }
 
 export const SOLO_BOSS_ARROW_COUNT = 60;
+
+/** Beat-the-clock limit from how many arrows are on the board (solo timed levels). */
+export function soloBeatClockSeconds(arrowCount: number): number {
+  const n = Math.max(0, Math.floor(arrowCount));
+  if (n > 50) return 200;
+  if (n >= 50) return 120;
+  if (n >= 30) return 90;
+  return 30;
+}
 
 export function soloThemeForLevel(levelNumber: number): SoloTheme {
   const n = Math.max(1, Math.floor(levelNumber));

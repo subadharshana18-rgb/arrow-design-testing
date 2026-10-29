@@ -8,6 +8,7 @@ import {
   makeLevel,
   makeLevelFromSeed,
   SOLO_BOSS_ARROW_COUNT,
+  soloBeatClockSeconds,
   soloIsBossLevel,
   SOLO_LEVEL_COUNT,
 } from './generate';
@@ -215,5 +216,11 @@ for (const seed of [1, 25, 20260925]) {
 
 assert.equal(DUEL_SHAPE_COUNT, 50);
 assert.equal(DUEL_SHAPE_NAMES.length, DUEL_SHAPE_COUNT);
+
+assert.equal(soloBeatClockSeconds(29), 30);
+assert.equal(soloBeatClockSeconds(30), 90);
+assert.equal(soloBeatClockSeconds(50), 120);
+assert.equal(soloBeatClockSeconds(51), 200);
+assert.equal(soloBeatClockSeconds(SOLO_BOSS_ARROW_COUNT), 200);
 
 console.log('engine tests passed');

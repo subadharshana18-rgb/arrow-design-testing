@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, Text, View } from 'react-native';
 
 import { playSfx } from '../audio/sfx';
 import { colors } from '../theme';
@@ -29,36 +29,31 @@ export function LeaveConfirm({
     if (visible) playSfx('popup');
   }, [visible]);
 
-  if (!visible) return null;
-
   return (
-    <View style={styles.veil} pointerEvents="box-none">
-      <View style={[styles.card, { backgroundColor: cardColor }]}>
-        <Text style={[styles.title, { color: inkColor }]}>Are you sure you want to leave?</Text>
-        {detail ? <Text style={[styles.detail, { color: inkColor }]}>{detail}</Text> : null}
-        <SfxPressable accessibilityRole="button" sfx="click" onPress={onLeave} style={[styles.cta, { backgroundColor: colors.accent }]}>
-          <Text style={styles.leaveText}>Leave</Text>
-        </SfxPressable>
-        <SfxPressable accessibilityRole="button" sfx="option" onPress={onCancel} style={[styles.cta, { backgroundColor: softColor }]}>
-          <Text style={[styles.cancelText, { color: inkColor }]}>Cancel</Text>
-        </SfxPressable>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <View style={styles.veil}>
+        <View style={[styles.card, { backgroundColor: cardColor }]}>
+          <Text style={[styles.title, { color: inkColor }]}>Are you sure you want to leave?</Text>
+          {detail ? <Text style={[styles.detail, { color: inkColor }]}>{detail}</Text> : null}
+          <SfxPressable accessibilityRole="button" sfx="click" onPress={onLeave} style={[styles.cta, { backgroundColor: colors.accent }]}>
+            <Text style={styles.leaveText}>Leave</Text>
+          </SfxPressable>
+          <SfxPressable accessibilityRole="button" sfx="option" onPress={onCancel} style={[styles.cta, { backgroundColor: softColor }]}>
+            <Text style={[styles.cancelText, { color: inkColor }]}>Cancel</Text>
+          </SfxPressable>
+        </View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   veil: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
+    flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
-    zIndex: 30,
   },
   card: {
     width: '100%',

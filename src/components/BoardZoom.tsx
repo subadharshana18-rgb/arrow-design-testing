@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, Platform, Text, View, type GestureResponderEvent } from 'react-native';
+import {
+  Animated,
+  Easing,
+  PanResponder,
+  Platform,
+  Text,
+  View,
+  type GestureResponderEvent,
+  type NativeTouchEvent,
+} from 'react-native';
 
 import { TARGET_SCREEN_CELL } from '../game/boardLayout';
 
@@ -24,6 +33,20 @@ function clampPan(x: number, y: number, scale: number, view: Size, content: Size
     x: Math.min(maxX, Math.max(-maxX, x)),
     y: Math.min(maxY, Math.max(-maxY, y)),
   };
+}
+
+const PAN_SLOP = 6;
+
+function touchPairDistance(touches: NativeTouchEvent[]) {
+  if (touches.length < 2) return 0;
+  const [a, b] = touches;
+  return Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY);
+}
+
+function shouldPanBoard(event: GestureResponderEvent, gesture: { dx: number; dy: number }, scale: number, minScale: number) {
+  if (event.nativeEvent.touches.length >= 2) return true;
+  if (scale <= minScale + 0.04) return false;
+  return Math.abs(gesture.dx) > PAN_SLOP || Math.abs(gesture.dy) > PAN_SLOP;
 }
 
 /**
@@ -70,6 +93,12 @@ export function BoardZoom({
   const openPlayableRef = useRef(openPlayable);
   const fitScreenRef = useRef(fitScreen);
   const duelOpeningRef = useRef(duelOpening);
+  const dragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({ active: false, lastX: 0, lastY: 0 });
+  const touchRef = useRef<
+    | { kind: 'idle' }
+    | { kind: 'pinch'; dist: number; scale: number; panX: number; panY: number }
+    | { kind: 'pan'; lastX: number; lastY: number; originX: number; originY: number }
+  >({ kind: 'idle' });
   cellSizeRef.current = cellSize;
   openPlayableRef.current = openPlayable;
   fitScreenRef.current = fitScreen;
@@ -179,14 +208,12 @@ export function BoardZoom({
 
   const responder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onStartShouldSetPanResponderCapture: () => false,
-      onMoveShouldSetPanResponder: (event, gesture) => {
-        if (event.nativeEvent.touches.length >= 2) return true;
-        if (scaleRef.current <= minScaleRef.current + 0.04) return false;
-        return Math.abs(gesture.dx) > 18 || Math.abs(gesture.dy) > 18;
-      },
-      onMoveShouldSetPanResponderCapture: (event) => event.nativeEvent.touches.length >= 2,
+      onStartShouldSetPanResponder: (event) => event.nativeEvent.touches.length >= 2,
+      onStartShouldSetPanResponderCapture: (event) => event.nativeEvent.touches.length >= 2,
+      onMoveShouldSetPanResponder: (event, gesture) =>
+        shouldPanBoard(event, gesture, scaleRef.current, minScaleRef.current),
+      onMoveShouldSetPanResponderCapture: (event, gesture) =>
+        shouldPanBoard(event, gesture, scaleRef.current, minScaleRef.current),
       onPanResponderTerminationRequest: () => true,
       onShouldBlockNativeResponder: () => false,
       onPanResponderGrant: (event) => {
@@ -234,12 +261,123 @@ export function BoardZoom({
     setContent((current) => (current.w === next.w && current.h === next.h ? current : next));
   }
 
+  function endTouchGesture() {
+    touchRef.current = { kind: 'idle' };
+    if (scaleRef.current < minScaleRef.current + 0.03) apply(minScaleRef.current, 0, 0);
+  }
+
+  function onTouchStart(event: { nativeEvent: { touches: NativeTouchEvent[] } }) {
+    const touches = event.nativeEvent.touches;
+    syncLimits();
+    if (touches.length >= 2) {
+      dismissGestureHint();
+      touchRef.current = {
+        kind: 'pinch',
+        dist: touchPairDistance(touches),
+        scale: scaleRef.current,
+        panX: panRef.current.x,
+        panY: panRef.current.y,
+      };
+      return;
+    }
+    if (touches.length === 1 && scaleRef.current > minScaleRef.current + 0.04) {
+      touchRef.current = {
+        kind: 'pan',
+        lastX: touches[0].pageX,
+        lastY: touches[0].pageY,
+        originX: panRef.current.x,
+        originY: panRef.current.y,
+      };
+    }
+  }
+
+  function onTouchMove(event: { nativeEvent: { touches: NativeTouchEvent[] }; preventDefault?: () => void }) {
+    const touches = event.nativeEvent.touches;
+    const session = touchRef.current;
+    if (session.kind === 'pinch' && touches.length >= 2) {
+      event.preventDefault?.();
+      dismissGestureHint();
+      const dist = touchPairDistance(touches);
+      if (session.dist > 0 && dist > 0) {
+        apply(session.scale * (dist / session.dist), session.panX, session.panY);
+      }
+      return;
+    }
+    if (session.kind === 'pan' && touches.length === 1) {
+      const dx = touches[0].pageX - session.lastX;
+      const dy = touches[0].pageY - session.lastY;
+      if (Math.abs(dx) > PAN_SLOP || Math.abs(dy) > PAN_SLOP) {
+        event.preventDefault?.();
+        dismissGestureHint();
+        apply(scaleRef.current, session.originX + (touches[0].pageX - session.lastX), session.originY + (touches[0].pageY - session.lastY));
+      }
+    }
+    if (touches.length >= 2 && session.kind !== 'pinch') {
+      onTouchStart(event);
+    }
+  }
+
+  const touchHandlers = {
+    onTouchStart,
+    onTouchMove,
+    onTouchEnd: endTouchGesture,
+    onTouchCancel: endTouchGesture,
+  };
+
   function onWheel(event: { preventDefault?: () => void; deltaY?: number; nativeEvent?: { deltaY?: number } }) {
     event.preventDefault?.();
     const delta = event.deltaY ?? event.nativeEvent?.deltaY ?? 0;
     if (!delta) return;
     apply(scaleRef.current * (delta > 0 ? 0.92 : 1.08), panRef.current.x, panRef.current.y);
   }
+
+  function canPanNow() {
+    syncLimits();
+    return scaleRef.current > minScaleRef.current + 0.04;
+  }
+
+  function onWebPointerDown(event: { button?: number; clientX?: number; clientY?: number; nativeEvent?: { button?: number; clientX?: number; clientY?: number } }) {
+    if (!canPanNow()) return;
+    const button = event.button ?? event.nativeEvent?.button ?? 0;
+    if (button !== 0) return;
+    dragRef.current = {
+      active: true,
+      lastX: event.clientX ?? event.nativeEvent?.clientX ?? 0,
+      lastY: event.clientY ?? event.nativeEvent?.clientY ?? 0,
+    };
+    dismissGestureHint();
+  }
+
+  function onWebPointerMove(event: { buttons?: number; clientX?: number; clientY?: number; nativeEvent?: { buttons?: number; clientX?: number; clientY?: number } }) {
+    if (!dragRef.current.active) return;
+    const buttons = event.buttons ?? event.nativeEvent?.buttons ?? 0;
+    if ((buttons & 1) === 0) {
+      dragRef.current.active = false;
+      return;
+    }
+    const x = event.clientX ?? event.nativeEvent?.clientX ?? 0;
+    const y = event.clientY ?? event.nativeEvent?.clientY ?? 0;
+    const dx = x - dragRef.current.lastX;
+    const dy = y - dragRef.current.lastY;
+    dragRef.current.lastX = x;
+    dragRef.current.lastY = y;
+    if (!dx && !dy) return;
+    apply(scaleRef.current, panRef.current.x + dx, panRef.current.y + dy);
+  }
+
+  function onWebPointerEnd() {
+    dragRef.current.active = false;
+  }
+
+  const webPanHandlers =
+    Platform.OS === 'web'
+      ? {
+          onMouseDown: onWebPointerDown,
+          onMouseMove: onWebPointerMove,
+          onMouseUp: onWebPointerEnd,
+          onMouseLeave: onWebPointerEnd,
+        }
+      : null;
 
   return (
     <View
@@ -258,11 +396,13 @@ export function BoardZoom({
       collapsable={false}
       onLayout={(event) => remember('view', event.nativeEvent.layout.width, event.nativeEvent.layout.height)}
       {...responder.panHandlers}
+      {...touchHandlers}
+      {...webPanHandlers}
       {...(Platform.OS === 'web' ? { onWheel } : null)}
     >
       <Animated.View
         onLayout={(event) => remember('content', event.nativeEvent.layout.width, event.nativeEvent.layout.height)}
-        style={{ transform: [{ translateX }, { translateY }, { scale }] }}
+        style={{ transform: [{ translateX }, { translateY }, { scale }], overflow: 'visible' as const }}
       >
         {children}
       </Animated.View>

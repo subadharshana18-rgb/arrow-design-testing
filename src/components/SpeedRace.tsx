@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, BackHandler, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { playSfx } from '../audio/sfx';
 import { useSession } from '../auth/session';
 import { makeQuickDuelLevel } from '../game/quickDuel';
@@ -12,11 +12,14 @@ import {
   type SpeedRaceBotPlan,
 } from '../game/speedRace';
 import { matchResultLabel, useOnlineMatchPurse } from '../game/matchPurse';
-import { colors, type Seat, type WinReason } from '../theme';
+import { MULTIPLAYER_HEARTS, type Seat, type WinReason } from '../theme';
 import { canAffordMatch, coinBalance } from '../progress';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
+import { GameChromeIntro, GameStageIntro, useStageIntroArrows } from './GameStageIntro';
+import { HeartBreakImpact, HeartMeter } from './HeartMeter';
+import { LeaveConfirm } from './LeaveConfirm';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { io, type Socket } from 'socket.io-client';
 
@@ -137,6 +140,12 @@ export function SpeedRace({
   const boardAlertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const boardAlertPulse = useRef(new Animated.Value(0)).current;
   const raceBotPlanRef = useRef<SpeedRaceBotPlan | null>(null);
+  const [leaveAsk, setLeaveAsk] = useState(false);
+  const [hearts, setHearts] = useState(MULTIPLAYER_HEARTS);
+  const [heartImpact, setHeartImpact] = useState<{ id: number; index: number } | null>(null);
+  const heartsRef = useRef(MULTIPLAYER_HEARTS);
+  const heartImpactIdRef = useRef(0);
+  const heartImpactTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useOnlineMatchPurse(
     room,
@@ -180,7 +189,13 @@ export function SpeedRace({
     if (!room?.started) return null;
     if (winner) {
       if (winner.id === myId) {
+        if (room.winReason === 'hearts') {
+          return { title: 'You win!', detail: 'Opponent ran out of hearts.', won: true };
+        }
         return { title: 'You win!', detail: 'You cleared the board first.', won: true };
+      }
+      if (room.winReason === 'hearts') {
+        return { title: 'You lose', detail: 'Out of hearts — blocked arrow taps.', won: false };
       }
       return { title: 'You lose', detail: `${winner.name} finished before you.`, won: false };
     }
@@ -207,7 +222,12 @@ export function SpeedRace({
     opponentMilestonesRef.current = new Set();
     setRivalFeed(null);
     setBoardAlert(false);
-    if (room?.started) raceBotPlanRef.current = makeSpeedRaceBotPlan();
+    if (room?.started) {
+      raceBotPlanRef.current = makeSpeedRaceBotPlan();
+      heartsRef.current = MULTIPLAYER_HEARTS;
+      setHearts(MULTIPLAYER_HEARTS);
+      setHeartImpact(null);
+    }
   }, [room?.code, room?.seed, room?.started]);
 
   function flashRaceAlert() {
@@ -407,6 +427,29 @@ export function SpeedRace({
     return () => clearTimeout(timer);
   }, [botCleared, level, myRemoved.length, mySeat, raceOver, room?.code, room?.raceStartAt, room?.started, startIn]);
 
+  function raceMiss() {
+    if (raceOver || startIn > 0 || watchingOpponent || !roomRef.current) return;
+    const left = Math.max(0, heartsRef.current - 1);
+    heartsRef.current = left;
+    setHearts(left);
+    const id = ++heartImpactIdRef.current;
+    setHeartImpact({ id, index: left });
+    if (heartImpactTimeoutRef.current) clearTimeout(heartImpactTimeoutRef.current);
+    heartImpactTimeoutRef.current = setTimeout(() => {
+      setHeartImpact((current) => (current?.id === id ? null : current));
+      heartImpactTimeoutRef.current = null;
+    }, 650);
+    if (left > 0) return;
+    const foe = roomRef.current.players.find((player) => player.id !== myId);
+    const next: RaceRoom = {
+      ...roomRef.current,
+      winnerId: foe?.id ?? null,
+      winReason: 'hearts',
+    };
+    roomRef.current = next;
+    setRoom(next);
+  }
+
   function clearArrow(id: string) {
     const current = roomRef.current;
     if (!current || current.winnerId || current.winReason === 'draw' || startIn > 0) return false;
@@ -437,6 +480,31 @@ export function SpeedRace({
     onBack();
   }
 
+  function requestBack() {
+    if (leaveAsk) {
+      setLeaveAsk(false);
+      return;
+    }
+    if (raceOver) {
+      stopAndBack();
+      return;
+    }
+    setLeaveAsk(true);
+  }
+
+  function confirmLeave() {
+    setLeaveAsk(false);
+    stopAndBack();
+  }
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      requestBack();
+      return true;
+    });
+    return () => sub.remove();
+  }, [leaveAsk, raceOver, searching, room?.started]);
+
   function raceAgain() {
     if (!canAffordMatch()) {
       setSearching(false);
@@ -465,17 +533,30 @@ export function SpeedRace({
   }
 
   const raceHud = Boolean(room && level && !searching);
+  const raceIntroKey = room && level ? `${room.code}-${room.seed}-${attempt}` : 'race';
+  const introArrowsReady = useStageIntroArrows(raceIntroKey);
 
   return (
     <View style={[styles.root, { backgroundColor: palette.paper }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={stopAndBack} style={[styles.back, { backgroundColor: palette.soft }]}>
+        <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.back, { backgroundColor: palette.soft }]}>
           <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>←</Text>
         </Pressable>
         <Text style={[styles.title, { color: palette.ink }]} numberOfLines={1}>
           {resultPopup ? resultPopup.title : '⚡ Speed Race'}
         </Text>
-        <View style={styles.back} />
+        {raceHud ? (
+          <HeartMeter
+            hearts={hearts}
+            maxHearts={MULTIPLAYER_HEARTS}
+            impact={heartImpact}
+            filledColor={palette.acc}
+            emptyColor={palette.mute}
+            size={17}
+          />
+        ) : (
+          <View style={styles.back} />
+        )}
       </View>
       {searching ? (
         <View style={styles.center}>
@@ -488,12 +569,13 @@ export function SpeedRace({
               : `Game server: ${apiBase()}`}
           </Text>
           {note ? <Text style={{ color: palette.acc, fontWeight: '700', textAlign: 'center' }}>{note}</Text> : null}
-          <Pressable accessibilityRole="button" onPress={stopAndBack} style={[styles.action, { backgroundColor: palette.soft }]}>
+          <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.action, { backgroundColor: palette.soft }]}>
             <Text style={{ color: palette.ink, fontWeight: '800' }}>Cancel</Text>
           </Pressable>
         </View>
       ) : room && level ? (
         <>
+          <GameChromeIntro introKey={raceIntroKey}>
           <View style={styles.racers}>
             <RacerProfile
               emoji={myEmoji}
@@ -539,7 +621,9 @@ export function SpeedRace({
               ? `${opponent?.emoji || '👤'} ${opponent?.name || 'Racer'} — view only`
               : `${myEmoji} Your board — tap to play`}
           </Text>
-          <View style={styles.boardStage}>
+          </GameChromeIntro>
+          <GameStageIntro introKey={raceIntroKey} style={styles.boardStage}>
+            {heartImpact ? <HeartBreakImpact key={heartImpact.id} /> : null}
             <BoardZoom cellSize={cellSize} fitScreen>
               <View style={{ width: level.cols * cellSize, height: level.rows * cellSize }}>
                 <Board
@@ -547,17 +631,19 @@ export function SpeedRace({
                   arrows={level.arrows.filter((arrow) => !boardRemoved.includes(arrow.id))}
                   cellSize={cellSize}
                   bare
-                  disabled={Boolean(raceOver || startIn > 0 || watchingOpponent || raceSecondsLeft <= 0)}
-                  colorFor={() => colors.ink}
+                  animateArrowsOnLoad={introArrowsReady}
+                  lockMissesDuringFeedback
+                  disabled={Boolean(raceOver || startIn > 0 || watchingOpponent || raceSecondsLeft <= 0 || hearts <= 0)}
+                  colorFor={() => palette.ink}
                   onClear={clearArrow}
-                  onMiss={() => {}}
+                  onMiss={raceMiss}
                   departPace="slow"
                   touchBoost={1.25}
                   tapSlop={36}
                 />
               </View>
             </BoardZoom>
-          </View>
+          </GameStageIntro>
           <Modal visible={Boolean(resultPopup)} transparent animationType="fade">
             <View style={styles.resultVeil}>
               <View style={[styles.resultCard, { backgroundColor: palette.card }]}>
@@ -598,6 +684,21 @@ export function SpeedRace({
           </View>
         </View>
       ) : null}
+      <LeaveConfirm
+        visible={leaveAsk}
+        cardColor={palette.card}
+        inkColor={palette.ink}
+        softColor={palette.soft}
+        detail={
+          searching
+            ? 'Stop searching for a Speed Race opponent.'
+            : room?.started
+              ? 'You will leave this race.'
+              : undefined
+        }
+        onLeave={confirmLeave}
+        onCancel={() => setLeaveAsk(false)}
+      />
     </View>
   );
 }

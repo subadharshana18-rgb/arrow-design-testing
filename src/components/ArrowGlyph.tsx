@@ -1,4 +1,4 @@
-import Svg, { Path, Polygon } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 
 import { DELTA } from '../game/types';
 import type { Arrow, Cell } from '../game/types';
@@ -10,11 +10,12 @@ type Props = {
   height: number;
   color: string;
   frozen?: boolean;
-  /** How far the arrow has slid forward along its path, in pixels. */
   travel?: number;
 };
 
 type Point = { x: number; y: number };
+
+const TAIL_STUB_RATIO = 0.35;
 
 function center(cellPos: Cell, size: number): Point {
   return {
@@ -27,14 +28,17 @@ function span(a: Point, b: Point) {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
 
-/** The part of the path from `start` to `end`, then continuing straight off the head. */
+function strokeWidth(cell: number) {
+  return Math.max(5.5, cell * 0.36);
+}
+
 function flowedPoints(arrow: Arrow, cell: number, travel: number): Point[] {
   const step = DELTA[arrow.dir];
   const points = arrow.cells.map((spot) => center(spot, cell));
   if (points.length === 1) {
     points.unshift({
-      x: points[0].x - step.c * cell * 0.2,
-      y: points[0].y - step.r * cell * 0.2,
+      x: points[0].x - step.c * cell * TAIL_STUB_RATIO,
+      y: points[0].y - step.r * cell * TAIL_STUB_RATIO,
     });
   }
   let length = 0;
@@ -71,86 +75,127 @@ function flowedPoints(arrow: Arrow, cell: number, travel: number): Point[] {
   return slice.length >= 2 ? slice : points.slice(0, 2);
 }
 
-function draw(points: Point[], angle: number, cell: number, color: string, frozen = false) {
-  const end = points[points.length - 1];
-  const tipX = end.x + Math.cos(angle) * cell * 0.5;
-  const tipY = end.y + Math.sin(angle) * cell * 0.5;
-  const headLen = cell * 0.62;
-  const headW = cell * 0.28;
-  const baseX = tipX - Math.cos(angle) * headLen;
-  const baseY = tipY - Math.sin(angle) * headLen;
-  const leftX = baseX + Math.cos(angle + Math.PI / 2) * (headW / 2);
-  const leftY = baseY + Math.sin(angle + Math.PI / 2) * (headW / 2);
-  const rightX = baseX + Math.cos(angle - Math.PI / 2) * (headW / 2);
-  const rightY = baseY + Math.sin(angle - Math.PI / 2) * (headW / 2);
-  const shaft = points.slice();
-  shaft[shaft.length - 1] = { x: baseX, y: baseY };
-  const hiX = tipX + (leftX - tipX) * 0.22;
-  const hiY = tipY + (leftY - tipY) * 0.22;
-  const hiBaseX = tipX - Math.cos(angle) * headLen * 0.2 + Math.cos(angle + Math.PI / 2) * headW * 0.02;
-  const hiBaseY = tipY - Math.sin(angle) * headLen * 0.2 + Math.sin(angle + Math.PI / 2) * headW * 0.02;
+function restingPoints(arrow: Arrow, cell: number): Point[] {
+  const step = DELTA[arrow.dir];
+  const points = arrow.cells.map((spot) => center(spot, cell));
+  if (points.length === 1) {
+    points.unshift({
+      x: points[0].x - step.c * cell * TAIL_STUB_RATIO,
+      y: points[0].y - step.r * cell * TAIL_STUB_RATIO,
+    });
+  }
+  return points;
+}
 
-  const shaftW = Math.max(2.25, cell * 0.19);
+function headAngle(arrow: Arrow, points: Point[]) {
+  const step = DELTA[arrow.dir];
+  if (points.length >= 2) {
+    const end = points[points.length - 1];
+    const prev = points[points.length - 2];
+    return Math.atan2(end.y - prev.y, end.x - prev.x);
+  }
+  return Math.atan2(step.r, step.c);
+}
 
-  const xs = [tipX, leftX, rightX, ...shaft.map((point) => point.x)];
-  const ys = [tipY, leftY, rightY, ...shaft.map((point) => point.y)];
-  const minX = Math.min(...xs) - cell;
-  const minY = Math.min(...ys) - cell;
-  const maxX = Math.max(...xs) + cell;
-  const maxY = Math.max(...ys) + cell;
-  const local = (point: Point) => ({ x: point.x - minX, y: point.y - minY });
-  const moved = shaft.map(local);
-  const tip = local({ x: tipX, y: tipY });
-  const left = local({ x: leftX, y: leftY });
-  const right = local({ x: rightX, y: rightY });
-  const hi = local({ x: hiX, y: hiY });
-  const hiBase = local({ x: hiBaseX, y: hiBaseY });
-  const d = moved.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
-  const headPoints = `${tip.x},${tip.y} ${left.x},${left.y} ${right.x},${right.y}`;
+/** Simple solid triangle — classic puzzle style. */
+function headTriangle(anchor: Point, angle: number, cell: number, shaftW: number): Point[] {
+  const tipLen = Math.max(shaftW * 1.05, cell * 0.44);
+  const halfBase = shaftW * 0.52;
+  const base = {
+    x: anchor.x - Math.cos(angle) * tipLen * 0.72,
+    y: anchor.y - Math.sin(angle) * tipLen * 0.72,
+  };
+  const tip = {
+    x: anchor.x + Math.cos(angle) * tipLen,
+    y: anchor.y + Math.sin(angle) * tipLen,
+  };
+  const left = {
+    x: base.x + Math.cos(angle + Math.PI / 2) * halfBase,
+    y: base.y + Math.sin(angle + Math.PI / 2) * halfBase,
+  };
+  const right = {
+    x: base.x + Math.cos(angle - Math.PI / 2) * halfBase,
+    y: base.y + Math.sin(angle - Math.PI / 2) * halfBase,
+  };
+  return [left, tip, right];
+}
+
+function polylinePath(points: Point[]) {
+  if (points.length < 2) return '';
+  return points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
+}
+
+function pathFromPoints(points: Point[]) {
+  return points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ') + ' Z';
+}
+
+function bounds(parts: Point[][], pad: number) {
+  const flat = parts.flat();
+  if (flat.length === 0) {
+    return { minX: 0, minY: 0, maxX: pad, maxY: pad, local: (p: Point) => p };
+  }
+  const xs = flat.map((p) => p.x);
+  const ys = flat.map((p) => p.y);
+  const minX = Math.min(...xs) - pad;
+  const minY = Math.min(...ys) - pad;
+  const maxX = Math.max(...xs) + pad;
+  const maxY = Math.max(...ys) + pad;
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    local: (p: Point) => ({ x: p.x - minX, y: p.y - minY }),
+  };
+}
+
+function localPath(d: string, local: (p: Point) => Point) {
+  return d.replace(/([ML])\s*([\d.-]+)\s+([\d.-]+)/g, (_, cmd, x, y) => {
+    const p = local({ x: Number(x), y: Number(y) });
+    return `${cmd} ${p.x} ${p.y}`;
+  });
+}
+
+function renderArrow(points: Point[], angle: number, cell: number, color: string, frozen: boolean) {
+  const shaftW = strokeWidth(cell);
+  const anchor = points[points.length - 1];
+  const head = headTriangle(anchor, angle, cell, shaftW);
+  const tipLen = Math.max(shaftW * 1.05, cell * 0.44);
+  const shaftEnd = {
+    x: anchor.x - Math.cos(angle) * tipLen * 0.72,
+    y: anchor.y - Math.sin(angle) * tipLen * 0.72,
+  };
+  const shaftPts = points.length >= 2 ? [...points.slice(0, -1), shaftEnd] : points;
+  const shaftD = polylinePath(shaftPts);
+
+  const fill = frozen ? '#6EC8E8' : color;
+  const { minX, minY, maxX, maxY, local } = bounds([head, shaftPts], cell * 0.65);
+  const headLocal = head.map(local);
+  const shaftLocal = localPath(shaftD, local);
 
   return (
-    <Svg width={maxX - minX} height={maxY - minY} style={{ position: 'absolute', left: minX, top: minY, overflow: 'visible' }}>
-      <Path
-        d={d}
-        stroke={color}
-        strokeWidth={shaftW}
-        strokeOpacity={0.88}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-      {frozen ? (
+    <Svg
+      width={maxX - minX}
+      height={maxY - minY}
+      style={{ position: 'absolute', left: minX, top: minY, overflow: 'visible' }}
+    >
+      {shaftLocal ? (
         <Path
-          d={d}
-          stroke="#E8FAFF"
-          strokeWidth={Math.max(1, shaftW * 0.3)}
-          strokeOpacity={0.82}
+          d={shaftLocal}
+          stroke={fill}
+          strokeWidth={shaftW}
           strokeLinecap="round"
           strokeLinejoin="round"
           fill="none"
         />
       ) : null}
-      <Polygon points={headPoints} fill={color} fillOpacity={0.92} />
-      {frozen ? <Polygon points={headPoints} fill="#E8FAFF" fillOpacity={0.72} /> : null}
-      <Polygon points={`${tip.x},${tip.y} ${hi.x},${hi.y} ${hiBase.x},${hiBase.y}`} fill="rgba(255,255,255,0.35)" />
+      <Path d={pathFromPoints(headLocal)} fill={fill} />
     </Svg>
   );
 }
 
 export function ArrowGlyph({ arrow, cell, color, frozen = false, travel = 0 }: Props) {
-  const step = DELTA[arrow.dir];
-  const angle = Math.atan2(step.r, step.c);
-  if (travel > 0) {
-    return draw(flowedPoints(arrow, cell, travel), angle, cell, color, frozen);
-  }
-
-  const head = center(arrow.cells[arrow.cells.length - 1], cell);
-  const points = arrow.cells.map((spot) => center(spot, cell));
-  if (points.length === 1) {
-    points.unshift({
-      x: head.x - step.c * cell * 0.2,
-      y: head.y - step.r * cell * 0.2,
-    });
-  }
-  return draw(points, angle, cell, color, frozen);
+  const points = travel > 0 ? flowedPoints(arrow, cell, travel) : restingPoints(arrow, cell);
+  const angle = headAngle(arrow, points);
+  return renderArrow(points, angle, cell, color, frozen);
 }

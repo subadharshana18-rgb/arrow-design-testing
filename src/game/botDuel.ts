@@ -2,6 +2,7 @@ import { chooseBotMove } from './bot';
 import { freeArrows } from './engine';
 import { makeQuickDuelLevel } from './quickDuel';
 import type { Seat, WinReason } from '../theme';
+import { MULTIPLAYER_HEARTS } from '../theme';
 
 export type BotDuelPlayer = {
   id: string;
@@ -52,7 +53,7 @@ export function makeBotDuelRoom(seed: number, humanId = 'local:human', botId = '
     turn: 1,
     turnDeadline: 60_000,
     moveSeconds,
-    hearts: { 1: 3, 2: 3 },
+    hearts: { 1: MULTIPLAYER_HEARTS, 2: MULTIPLAYER_HEARTS },
     blasts: { 1: 0, 2: 0 },
     removed: [],
     players: [
