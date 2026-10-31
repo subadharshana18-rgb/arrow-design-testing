@@ -7,7 +7,7 @@ import type { Arrow, Level } from '../game/types';
 import { colors } from '../theme';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
-import { GameStageIntro, useStageIntroArrows } from './GameStageIntro';
+import { GameStageIntro } from './GameStageIntro';
 import { Button, ProgressBar } from './ui';
 
 type Props = {
@@ -49,7 +49,6 @@ export function PuzzlePlay({
   onWinRef.current = onWin;
 
   const levelKey = `${level.seed}:${level.rows}:${level.cols}:${level.arrows.map((arrow) => arrow.id).join(',')}`;
-  const introArrowsReady = useStageIntroArrows(levelKey);
   const [trackedKey, setTrackedKey] = useState(levelKey);
   if (trackedKey !== levelKey) {
     setTrackedKey(levelKey);
@@ -146,7 +145,6 @@ export function PuzzlePlay({
                   arena={!level.mask}
                   hintId={hintId}
                   disabled={disabled || won}
-                  animateArrowsOnLoad={introArrowsReady}
                   onClear={clearArrow}
                   onHammerImpact={breakIce}
                   onBusyChange={setBusy}
@@ -210,7 +208,6 @@ const styles = StyleSheet.create({
     }),
   },
   boardWrap: {
-    overflow: 'hidden',
     borderRadius: 12,
   },
   shapeChip: {

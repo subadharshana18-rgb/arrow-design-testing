@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View, type ViewStyle } from 'react-native';
+import { ARROW_LAYER_POP_MS, maxLayerRevealDelay } from '../game/arrowReveal';
+import type { Arrow, Level } from '../game/types';
 
 const nativeDriver = Platform.OS !== 'web';
 
-/** Board zoom finishes ~here; outer arrow layers start after. */
+/** Start the depth reveal as the board zoom begins. */
 export const INTRO_ARROW_DELAY_MS = 720;
 /** HUD fade starts after fragments + board are visible. */
 export const INTRO_CHROME_DELAY_MS = 520;
@@ -134,7 +136,6 @@ export function GameStageIntro({
   pathAccent?: string;
 }) {
   const board = useRef(new Animated.Value(0)).current;
-  const veil = useRef(new Animated.Value(1)).current;
   const fragments = useRef(Array.from({ length: 26 }, () => new Animated.Value(0))).current;
   const layout = useMemo(
     () => fragmentLayout(typeof introKey === 'number' ? introKey : hashKey(introKey), 26),
@@ -143,16 +144,8 @@ export function GameStageIntro({
 
   useEffect(() => {
     board.setValue(0);
-    veil.setValue(1);
     fragments.forEach((value) => value.setValue(0));
     Animated.parallel([
-      Animated.timing(veil, {
-        toValue: 0,
-        delay: 120,
-        duration: 920,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: nativeDriver,
-      }),
       Animated.timing(board, {
         toValue: 1,
         delay: 200,
@@ -172,20 +165,10 @@ export function GameStageIntro({
         ),
       ),
     ]).start();
-  }, [board, fragments, introKey, veil]);
+  }, [board, fragments, introKey]);
 
   return (
     <View style={[styles.stage, style]}>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFillObject,
-          styles.veil,
-          {
-            opacity: veil.interpolate({ inputRange: [0, 1], outputRange: [0, 0.94] }),
-          },
-        ]}
-      />
       {layout.map((spec, index) => (
         <PathFragment
           key={`${introKey}-${index}`}
@@ -240,25 +223,24 @@ export function GameChromeIntro({ introKey, children, style }: { introKey: strin
   );
 }
 
-/** Delay arrow pop-in until the board zoom from {@link GameStageIntro} is underway. */
-export function useStageIntroArrows(introKey: string | number) {
-  const [ready, setReady] = useState(false);
+export function useStageIntroArrows(introKey: string | number, arrows: Arrow[], level: Level) {
+  const [readyKey, setReadyKey] = useState<string | number | null>(null);
+  const revealDuration = useMemo(
+    () => INTRO_ARROW_DELAY_MS + maxLayerRevealDelay(arrows, level) + ARROW_LAYER_POP_MS + 100,
+    [arrows, level],
+  );
+
   useEffect(() => {
-    setReady(false);
-    const timer = setTimeout(() => setReady(true), INTRO_ARROW_DELAY_MS);
+    const timer = setTimeout(() => setReadyKey(introKey), revealDuration);
     return () => clearTimeout(timer);
-  }, [introKey]);
-  return ready;
+  }, [introKey, revealDuration]);
+
+  return readyKey === introKey;
 }
 
 const styles = StyleSheet.create({
   stage: {
     flex: 1,
-    overflow: 'hidden',
     position: 'relative',
-  },
-  veil: {
-    backgroundColor: '#121820',
-    zIndex: 2,
   },
 });

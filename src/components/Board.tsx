@@ -11,6 +11,7 @@ const nativeDriver = Platform.OS !== 'web';
 /** Finger pad ~7–10mm; keep a floor so dense boards still catch near-miss taps. */
 const MIN_HIT_RADIUS = 24;
 const TAP_MOVE_SLOP = 28;
+const NO_CLEARED_ARROWS = new Set<string>();
 
 function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
   const dx = bx - ax;
@@ -50,13 +51,19 @@ type Props = {
   touchBoost?: number;
   /** Finger slop before a drag cancels the tap (multiplayer). */
   tapSlop?: number;
+  /** Only allow hits inside cells occupied by an arrow. */
+  strictArrowTouch?: boolean;
+  /** Skip the neighboring-arrow ripple when a Solo arrow starts exiting. */
+  tapRipple?: boolean;
   /** Cosmetic: rounded frame and shadow (solo featured boards). */
   arena?: boolean;
   /** Render arrows directly on the screen background without a board tile or grid. */
   bare?: boolean;
+  /** Render every arrow in black, including frozen arrows. */
+  monochrome?: boolean;
   /** Play distinct slide SFX for your arrows vs opponent/bot. */
   viewerSeat?: 1 | 2;
-  /** Stagger arrow appearance when a solo puzzle first opens. */
+  /** Reveal the initial board from its outer layers toward the center. */
   animateArrowsOnLoad?: boolean;
   /** When to commit `onClear` / `onErase` — `end` keeps the slide-out visible (solo). Sync duel uses `start`. */
   clearOnTap?: 'start' | 'end';
@@ -79,7 +86,7 @@ function ArrowArrival({
   enabled: boolean;
   delayMs: number;
 }) {
-  const [progress] = useState(() => new Animated.Value(1));
+  const [progress] = useState(() => new Animated.Value(enabled ? 0 : 1));
 
   useEffect(() => {
     if (!enabled) {
@@ -133,8 +140,11 @@ export function Board({
   departPace = 'normal',
   touchBoost = 1,
   tapSlop = TAP_MOVE_SLOP,
+  strictArrowTouch = false,
+  tapRipple = true,
   arena = false,
   bare = false,
+  monochrome = false,
   viewerSeat,
   lockMissesDuringFeedback = false,
   animateArrowsOnLoad = false,
@@ -143,9 +153,14 @@ export function Board({
   const [leaving, setLeaving] = useState<Arrow | null>(null);
   const [departure, setDeparture] = useState({ distance: 0, duration: 0 });
   const [waterMotion, setWaterMotion] = useState<WaterMotion | null>(null);
+  const [clearedArrowIds, setClearedArrowIds] = useState<{
+    stamp: string;
+    ids: Set<string>;
+  } | null>(null);
   const missActiveRef = useRef(false);
   const missTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arrowsRef = useRef(arrows);
+  const pendingTapIdsRef = useRef<string[]>([]);
   const tokenRef = useRef(0);
   const waterMotionTokenRef = useRef(0);
   const waterAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
@@ -166,6 +181,7 @@ export function Board({
     setStamp(levelStamp);
     setLeaving(null);
     setDeparture({ distance: 0, duration: 0 });
+    pendingTapIdsRef.current = [];
     tokenRef.current += 1;
   }
 
@@ -181,20 +197,27 @@ export function Board({
     // Slow pace: longer on-board crawl so multiplayer players can track which arrow moved.
     const exit = (Math.max(level.rows, level.cols) + 2) * cellSize;
     const total = Math.max(cellSize, body) + exit;
-    const speed = cellSize * 16;
+    const speed = cellSize * (slow ? 16 : clearOnTap === 'start' ? 40 : 16);
     const duration = slow
       ? Math.min(900, Math.max(420, (total / Math.max(speed, 1)) * 1000))
-      : Math.min(980, Math.max(320, (total / Math.max(speed, 1)) * 1000));
+      : clearOnTap === 'start'
+        ? Math.min(520, Math.max(150, (total / Math.max(speed, 1)) * 1000))
+        : Math.min(980, Math.max(320, (total / Math.max(speed, 1)) * 1000));
     animatingRef.current = true;
     setLeaving(arrow);
     setDeparture({ distance: total, duration });
     departureDoneRef.current = () => {
       if (tokenRef.current !== token) return;
       animatingRef.current = false;
-      setLeaving(null);
-      setDeparture({ distance: 0, duration: 0 });
       if (hammerTargetId) onHammerImpactRef.current?.(hammerTargetId);
       done();
+      if (tokenRef.current !== token) return;
+      setLeaving(null);
+      setDeparture({ distance: 0, duration: 0 });
+      if (clearOnTap === 'start' && pendingTapIdsRef.current.length > 0) {
+        const nextId = pendingTapIdsRef.current.shift();
+        if (nextId) tap(nextId);
+      }
     };
   }
 
@@ -212,6 +235,12 @@ export function Board({
     },
     [],
   );
+
+  useEffect(() => {
+    if (tapRipple) return;
+    waterAnimationRef.current?.stop();
+    waterAnimationRef.current = null;
+  }, [tapRipple]);
 
   const leavingIdRef = useRef<string | null>(null);
   /** True while a direct tap owns the slide-out (same path as solo levels). */
@@ -282,7 +311,8 @@ export function Board({
   const surface = level.surface;
   const line = surface ? 'rgba(22,22,26,0.1)' : '#E3DDD2';
   const revealDelays = useMemo(() => layerRevealDelays(level.arrows, level), [level]);
-  const resting = arrows.filter((arrow) => arrow.id !== leaving?.id);
+  const clearedIds = clearedArrowIds?.stamp === levelStamp ? clearedArrowIds.ids : NO_CLEARED_ARROWS;
+  const resting = arrows.filter((arrow) => arrow.id !== leaving?.id && !clearedIds.has(arrow.id));
 
   function paint(arrow: Arrow) {
     if (arrow.id === hintId) return colors.teal;
@@ -316,6 +346,12 @@ export function Board({
 
   function tap(id: string) {
     if (disabled || missActiveRef.current) return;
+    if (animatingRef.current) {
+      if (clearOnTap === 'start' && !pendingTapIdsRef.current.includes(id)) {
+        pendingTapIdsRef.current.push(id);
+      }
+      return;
+    }
     const current = arrowsRef.current;
     const arrow = current.find((item) => item.id === id);
     if (!arrow) return;
@@ -344,19 +380,19 @@ export function Board({
     localDepartRef.current = true;
 
     const commitClear = () => {
-      if (eraserArmed) onErase?.(id);
-      else onClear(id);
+      const result = eraserArmed ? onErase?.(id) : onClear(id);
+      if (result === false) return false;
+      setClearedArrowIds((current) => {
+        const ids = current?.stamp === levelStamp ? current.ids : NO_CLEARED_ARROWS;
+        const next = new Set(ids);
+        next.add(id);
+        return { stamp: levelStamp, ids: next };
+      });
+      return true;
     };
 
     if (clearOnTap === 'start') {
-      if (eraserArmed) {
-        if (onErase?.(id) === false) {
-          arrowsRef.current = current;
-          leavingIdRef.current = null;
-          localDepartRef.current = false;
-          return;
-        }
-      } else if (onClear(id) === false) {
+      if (!commitClear()) {
         arrowsRef.current = current;
         leavingIdRef.current = null;
         localDepartRef.current = false;
@@ -414,6 +450,8 @@ export function Board({
       }
       if (best) return best;
     }
+
+    if (strictArrowTouch) return null;
 
     const boost = Math.max(1, touchBoost);
     const pickRadius = Math.max(cellSize * 0.55 * boost, MIN_HIT_RADIUS * boost);
@@ -473,35 +511,34 @@ export function Board({
     lastPress.current = { t: now, x, y };
     touchStart.current.handled = true;
     const arrow = arrowAt(x, y);
-    if (!arrow) {
-      reject();
-      return;
-    }
+    if (!arrow) return;
 
-    waterAnimationRef.current?.stop();
-    const waterMotionToken = ++waterMotionTokenRef.current;
-    const head = arrow.cells[arrow.cells.length - 1];
-    const progress = new Animated.Value(0);
-    const motion: WaterMotion = {
-      arrowId: arrow.id,
-      x: head.c * cellSize + cellSize / 2,
-      y: head.r * cellSize + cellSize / 2,
-      radius: cellSize * 3,
-      progress,
-    };
-    setWaterMotion(motion);
-    const animation = Animated.timing(progress, {
-      toValue: 1,
-      duration: 420,
-      easing: Easing.inOut(Easing.quad),
-      useNativeDriver: nativeDriver,
-    });
-    waterAnimationRef.current = animation;
-    animation.start(() => {
-      if (waterMotionToken !== waterMotionTokenRef.current) return;
-      waterAnimationRef.current = null;
-      setWaterMotion(null);
-    });
+    if (tapRipple) {
+      waterAnimationRef.current?.stop();
+      const waterMotionToken = ++waterMotionTokenRef.current;
+      const head = arrow.cells[arrow.cells.length - 1];
+      const progress = new Animated.Value(0);
+      const motion: WaterMotion = {
+        arrowId: arrow.id,
+        x: head.c * cellSize + cellSize / 2,
+        y: head.r * cellSize + cellSize / 2,
+        radius: cellSize * 3,
+        progress,
+      };
+      setWaterMotion(motion);
+      const animation = Animated.timing(progress, {
+        toValue: 1,
+        duration: 420,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: nativeDriver,
+      });
+      waterAnimationRef.current = animation;
+      animation.start(() => {
+        if (waterMotionToken !== waterMotionTokenRef.current) return;
+        waterAnimationRef.current = null;
+        setWaterMotion(null);
+      });
+    }
     tap(arrow.id);
   }
 
@@ -595,7 +632,7 @@ export function Board({
           }
         }
         const strength =
-          waterMotion && arrow.id !== waterMotion.arrowId && distance < waterMotion.radius
+          tapRipple && waterMotion && arrow.id !== waterMotion.arrowId && distance < waterMotion.radius
             ? 1 - distance / waterMotion.radius
             : 0;
         const moveX = waterMotion?.progress.interpolate({
@@ -634,7 +671,7 @@ export function Board({
                 cell={cellSize}
                 width={width}
                 height={height}
-                color={arrow.frozen ? '#8EDCF5' : color}
+                color={monochrome ? '#000000' : arrow.frozen ? '#8EDCF5' : color}
                 frozen={arrow.frozen}
               />
               {arrow.hammer ? (
@@ -700,6 +737,9 @@ export function Board({
               },
               onTouchEnd: (event: GestureResponderEvent) => {
                 if (event.nativeEvent.touches.length > 0) return;
+                const dx = event.nativeEvent.locationX - touchStart.current.x;
+                const dy = event.nativeEvent.locationY - touchStart.current.y;
+                if (Math.hypot(dx, dy) > tapSlop) touchStart.current.moved = true;
                 pressAt(touchStart.current.x, touchStart.current.y);
               },
               onTouchCancel: () => {

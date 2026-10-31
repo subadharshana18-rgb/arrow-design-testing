@@ -9,7 +9,7 @@ import type { Arrow, Level } from '../game/types';
 import { colors, REACTIONS, type Seat, type WinReason, MULTIPLAYER_HEARTS } from '../theme';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
-import { GameStageIntro, useStageIntroArrows } from './GameStageIntro';
+import { GameStageIntro } from './GameStageIntro';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { Button } from './ui';
 
@@ -560,7 +560,6 @@ export function SharedDuel({
         : `${names[displayTurn]}'s turn`;
 
   const boardIntroKey = introKey ?? level.seed;
-  const introArrowsReady = useStageIntroArrows(boardIntroKey);
 
   const boardStage = (
     <View
@@ -576,24 +575,30 @@ export function SharedDuel({
         </View>
       ) : null}
       <GameStageIntro introKey={boardIntroKey} style={styles.boardIntro}>
-        <BoardZoom cellSize={cellSize} fill fitScreen>
+        <BoardZoom
+          key={boardIntroKey}
+          cellSize={cellSize}
+          fill
+          fitScreen
+          autoZoomAfterReveal
+        >
           <Board
             level={level}
             arrows={arrows}
             cellSize={cellSize}
             viewerSeat={you}
-            animateArrowsOnLoad={introArrowsReady}
           disabled={Boolean(disabled || inputLocked || finished)}
           lockMissesDuringFeedback
           activeOwner={activeTurn}
-          departPace="slow"
+          departPace="normal"
           arena={!level.mask}
           bare={online}
           touchBoost={1.25}
           tapSlop={36}
+          tapRipple={false}
           colorFor={(arrow) => (isRocket(arrow, rocketSet) ? colors.rocket : arrow.owner === 2 ? colors.red : arrowInk)}
           onClear={(id) => clearArrow(id)}
-          clearOnTap={sync ? 'start' : 'end'}
+          clearOnTap="start"
           onMiss={miss}
           releaseId={releaseId}
           onReleased={arrowReleased}
@@ -1294,7 +1299,6 @@ const styles = StyleSheet.create({
     minHeight: 0,
     alignItems: 'stretch',
     justifyContent: 'center',
-    overflow: 'hidden',
   },
   boardIntro: {
     flex: 1,
@@ -1309,7 +1313,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     position: 'relative',
-    width: '94%',
+    width: '100%',
     alignSelf: 'center',
   },
   compactHud: {
@@ -1497,10 +1501,7 @@ const styles = StyleSheet.create({
   boardStage: {
     flex: 1,
     minHeight: 0,
-    borderRadius: 18,
-    borderWidth: 3,
-    backgroundColor: '#FFF9F2',
-    overflow: 'hidden',
+    overflow: 'visible',
     ...Platform.select({
       ios: {
         shadowColor: colors.rocket,

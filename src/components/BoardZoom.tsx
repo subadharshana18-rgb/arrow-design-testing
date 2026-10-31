@@ -60,6 +60,8 @@ export function BoardZoom({
   openPlayable = false,
   fitScreen = false,
   duelOpening = false,
+  introZoom = false,
+  autoZoomAfterReveal = false,
   showZoomHint = false,
 }: {
   children: ReactNode;
@@ -72,6 +74,10 @@ export function BoardZoom({
   fitScreen?: boolean;
   /** Multiplayer: start slightly zoomed in for drama; pinch out to full fit. */
   duelOpening?: boolean;
+  /** Briefly zoom dense boards out, then settle back to their opening scale. */
+  introZoom?: boolean;
+  /** Gently zoom in once the opening arrow reveal has completed. */
+  autoZoomAfterReveal?: boolean;
   /** Briefly demonstrate the pinch-out gesture with animated fingers. */
   showZoomHint?: boolean;
 }) {
@@ -80,11 +86,15 @@ export function BoardZoom({
   const translateY = useRef(new Animated.Value(0)).current;
   const scaleRef = useRef(1);
   const panRef = useRef({ x: 0, y: 0 });
+  const introZoomPlayedRef = useRef(false);
+  const autoZoomPlayedRef = useRef(false);
+  const introAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
   const startRef = useRef({ scale: 1, x: 0, y: 0, dist: 0 });
   const viewRef = useRef<Size>({ w: 0, h: 0 });
   const contentRef = useRef<Size>({ w: 0, h: 0 });
   const minScaleRef = useRef(1);
   const maxScaleRef = useRef(4);
+  const [view, setView] = useState<Size>({ w: 0, h: 0 });
   const [content, setContent] = useState<Size>({ w: 0, h: 0 });
   const [gestureHintVisible, setGestureHintVisible] = useState(showZoomHint);
   const [hintOpacity] = useState(() => new Animated.Value(1));
@@ -141,6 +151,8 @@ export function BoardZoom({
   }
 
   function apply(nextScale: number, x: number, y: number) {
+    introAnimationRef.current?.stop();
+    introAnimationRef.current = null;
     syncLimits();
     const next = Math.min(maxScaleRef.current, Math.max(minScaleRef.current, nextScale));
     const pan =
@@ -159,12 +171,81 @@ export function BoardZoom({
     const board = contentRef.current;
     if (view.w <= 0 || board.w <= 0) return;
     syncLimits();
-    apply(openingScale(view, board, cellSizeRef.current), 0, 0);
+    const targetScale = openingScale(view, board, cellSizeRef.current);
+    if (introZoom && !introZoomPlayedRef.current) {
+      introZoomPlayedRef.current = true;
+      const startScale = targetScale * 0.88;
+      scaleRef.current = startScale;
+      panRef.current = { x: 0, y: 0 };
+      scale.setValue(startScale);
+      translateX.setValue(0);
+      translateY.setValue(0);
+      const animation = Animated.sequence([
+        Animated.delay(180),
+        Animated.timing(scale, {
+          toValue: targetScale,
+          duration: 520,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]);
+      introAnimationRef.current = animation;
+      animation.start(({ finished }) => {
+        if (introAnimationRef.current !== animation) return;
+        introAnimationRef.current = null;
+        if (finished) scaleRef.current = targetScale;
+      });
+      return;
+    }
+    apply(targetScale, 0, 0);
   }
 
   useEffect(() => {
     resetToOpening();
-  }, [content.w, content.h, cellSize, openPlayable, fitScreen, duelOpening]);
+  }, [content.w, content.h, cellSize, openPlayable, fitScreen, duelOpening, introZoom]);
+
+  useEffect(() => {
+    if (
+      !autoZoomAfterReveal ||
+      autoZoomPlayedRef.current ||
+      view.w <= 0 ||
+      view.h <= 0 ||
+      content.w <= 0 ||
+      content.h <= 0
+    ) return;
+    syncLimits();
+    const startScale = Math.min(maxScaleRef.current, Math.max(minScaleRef.current, scaleRef.current));
+    const targetScale = Math.min(maxScaleRef.current, startScale * 2);
+    if (targetScale <= startScale + 0.01) return;
+    autoZoomPlayedRef.current = true;
+    scaleRef.current = startScale;
+    scale.setValue(startScale);
+
+    const animation = Animated.timing(scale, {
+      toValue: targetScale,
+      duration: 900,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    introAnimationRef.current = animation;
+    animation.start(({ finished }) => {
+      if (introAnimationRef.current !== animation) return;
+      introAnimationRef.current = null;
+      if (!finished) return;
+      scaleRef.current = targetScale;
+      const pan = clampPan(0, 0, targetScale, viewRef.current, contentRef.current);
+      panRef.current = pan;
+      translateX.setValue(pan.x);
+      translateY.setValue(pan.y);
+    });
+  }, [autoZoomAfterReveal, view.w, view.h, content.w, content.h]);
+
+  useEffect(
+    () => () => {
+      introAnimationRef.current?.stop();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!showZoomHint || !gestureHintVisible) return;
@@ -251,6 +332,7 @@ export function BoardZoom({
     if (kind === 'view') {
       const changed = viewRef.current.w !== next.w || viewRef.current.h !== next.h;
       viewRef.current = next;
+      setView((current) => (current.w === next.w && current.h === next.h ? current : next));
       if (changed && contentRef.current.w > 0) {
         syncLimits();
         apply(scaleRef.current, panRef.current.x, panRef.current.y);
@@ -383,11 +465,10 @@ export function BoardZoom({
     <View
       style={
         fill
-          ? { flex: 1, alignSelf: 'stretch', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }
+          ? { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' }
           : {
               width: '100%',
               height: Math.max(280, content.h || 280),
-              overflow: 'hidden',
               alignSelf: 'stretch',
               alignItems: 'center',
               justifyContent: 'center',

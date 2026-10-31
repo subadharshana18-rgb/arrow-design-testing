@@ -99,11 +99,11 @@ function headAngle(arrow: Arrow, points: Point[]) {
 
 /** Simple solid triangle — classic puzzle style. */
 function headTriangle(anchor: Point, angle: number, cell: number, shaftW: number): Point[] {
-  const tipLen = Math.max(shaftW * 1.05, cell * 0.44);
-  const halfBase = shaftW * 0.52;
+  const tipLen = Math.max(shaftW * 1.2, cell * 0.58);
+  const halfBase = shaftW * 0.72;
   const base = {
-    x: anchor.x - Math.cos(angle) * tipLen * 0.72,
-    y: anchor.y - Math.sin(angle) * tipLen * 0.72,
+    x: anchor.x - Math.cos(angle) * tipLen * 0.58,
+    y: anchor.y - Math.sin(angle) * tipLen * 0.58,
   };
   const tip = {
     x: anchor.x + Math.cos(angle) * tipLen,
@@ -160,10 +160,10 @@ function renderArrow(points: Point[], angle: number, cell: number, color: string
   const shaftW = strokeWidth(cell);
   const anchor = points[points.length - 1];
   const head = headTriangle(anchor, angle, cell, shaftW);
-  const tipLen = Math.max(shaftW * 1.05, cell * 0.44);
+  const tipLen = Math.max(shaftW * 1.2, cell * 0.58);
   const shaftEnd = {
-    x: anchor.x - Math.cos(angle) * tipLen * 0.72,
-    y: anchor.y - Math.sin(angle) * tipLen * 0.72,
+    x: anchor.x - Math.cos(angle) * tipLen,
+    y: anchor.y - Math.sin(angle) * tipLen,
   };
   const shaftPts = points.length >= 2 ? [...points.slice(0, -1), shaftEnd] : points;
   const shaftD = polylinePath(shaftPts);

@@ -17,7 +17,7 @@ import { canAffordMatch, coinBalance } from '../progress';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
-import { GameChromeIntro, GameStageIntro, useStageIntroArrows } from './GameStageIntro';
+import { GameChromeIntro, GameStageIntro } from './GameStageIntro';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
 import { LeaveConfirm } from './LeaveConfirm';
 import { SfxPressable as Pressable } from './SfxPressable';
@@ -332,7 +332,7 @@ export function SpeedRace({
     socket.on('queue', () => {
       setInQueue(true);
       setSecondsLeft(RACE_QUEUE_SECONDS);
-      setNote('Waiting for another real player…');
+      // setNote('Waiting for another real player…');
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       searchTimerRef.current = null;
     });
@@ -534,7 +534,6 @@ export function SpeedRace({
 
   const raceHud = Boolean(room && level && !searching);
   const raceIntroKey = room && level ? `${room.code}-${room.seed}-${attempt}` : 'race';
-  const introArrowsReady = useStageIntroArrows(raceIntroKey);
 
   return (
     <View style={[styles.root, { backgroundColor: palette.paper }]}>
@@ -560,13 +559,15 @@ export function SpeedRace({
       </View>
       {searching ? (
         <View style={styles.center}>
-          <Text style={[styles.headline, { color: palette.ink }]}>Finding a real player…</Text>
+          <Text style={[styles.headline, { color: palette.ink }]}>
+            {secondsLeft > 0 ? `Finding a real player… ${secondsLeft}s` : 'Finding a real player…'}
+          </Text>
           <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
             {serverReachable
               ? inQueue
-                ? `In queue on ${apiBase()} · ${secondsLeft}s`
-                : `Connecting to ${apiBase()}…`
-              : `Game server: ${apiBase()}`}
+                ? 'Waiting for an opponent…'
+                : 'Connecting…'
+              : 'Connecting to game server…'}
           </Text>
           {note ? <Text style={{ color: palette.acc, fontWeight: '700', textAlign: 'center' }}>{note}</Text> : null}
           <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.action, { backgroundColor: palette.soft }]}>
@@ -624,22 +625,27 @@ export function SpeedRace({
           </GameChromeIntro>
           <GameStageIntro introKey={raceIntroKey} style={styles.boardStage}>
             {heartImpact ? <HeartBreakImpact key={heartImpact.id} /> : null}
-            <BoardZoom cellSize={cellSize} fitScreen>
+            <BoardZoom
+              key={raceIntroKey}
+              cellSize={cellSize}
+              fitScreen
+              autoZoomAfterReveal
+            >
               <View style={{ width: level.cols * cellSize, height: level.rows * cellSize }}>
                 <Board
                   level={level}
                   arrows={level.arrows.filter((arrow) => !boardRemoved.includes(arrow.id))}
                   cellSize={cellSize}
                   bare
-                  animateArrowsOnLoad={introArrowsReady}
                   lockMissesDuringFeedback
                   disabled={Boolean(raceOver || startIn > 0 || watchingOpponent || raceSecondsLeft <= 0 || hearts <= 0)}
                   colorFor={() => palette.ink}
                   onClear={clearArrow}
                   onMiss={raceMiss}
-                  departPace="slow"
+                  clearOnTap="start"
                   touchBoost={1.25}
                   tapSlop={36}
+                  tapRipple={false}
                 />
               </View>
             </BoardZoom>
@@ -735,7 +741,7 @@ const styles = StyleSheet.create({
   progressMine: { height: '100%', borderRadius: 99 },
   status: { textAlign: 'center', fontWeight: '800', minHeight: 20, marginTop: 5 },
   boardLabel: { textAlign: 'center', fontWeight: '800', marginTop: 4 },
-  boardStage: { flex: 1, minHeight: 180, overflow: 'hidden', marginTop: 4 },
+  boardStage: { flex: 1, minHeight: 180, marginTop: 4 },
   rivalFeed: {
     position: 'absolute',
     top: 52,

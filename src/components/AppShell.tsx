@@ -109,7 +109,6 @@ const PALETTE = {
   ink: { paper: '#111114', ink: '#F1EFE8', mute: '#77756E', soft: '#26262B', acc: '#FF5A3C', card: '#1A1A1F' },
   sage: { paper: '#E3EBE0', ink: '#1C2B20', mute: '#78897B', soft: '#CFDCCB', acc: '#2F9E6B', card: '#EEF4EC' },
 };
-
 export function AppShell() {
   const progress = useProgress();
   const { width } = useWindowDimensions();
@@ -169,6 +168,7 @@ export function AppShell() {
   }, [invite, clearInvite]);
   const slide = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
+  const screenTransitionRef = useRef(false);
   const pill = useRef(new Animated.Value(0)).current;
   const navY = useRef(new Animated.Value(0)).current;
   const toastY = useRef(new Animated.Value(-80)).current;
@@ -184,15 +184,22 @@ export function AppShell() {
   }
 
   function go(next: ScreenName, dir = 1) {
-    if (next === screen) return;
-    Animated.timing(fade, { toValue: 0, duration: 120, useNativeDriver: nativeDriver }).start(() => {
+    if (next === screen || screenTransitionRef.current) return;
+    screenTransitionRef.current = true;
+    Animated.timing(fade, { toValue: 0, duration: 120, useNativeDriver: nativeDriver }).start(({ finished }) => {
+      if (!finished) {
+        screenTransitionRef.current = false;
+        return;
+      }
       setScreen(next);
       slide.setValue(dir * 36);
       fade.setValue(0);
       Animated.parallel([
         Animated.timing(fade, { toValue: 1, duration: 320, useNativeDriver: nativeDriver }),
         Animated.spring(slide, { toValue: 0, useNativeDriver: nativeDriver, speed: 16, bounciness: 5 }),
-      ]).start();
+      ]).start(() => {
+        screenTransitionRef.current = false;
+      });
     });
   }
 
@@ -249,6 +256,7 @@ export function AppShell() {
   }, [sheet, daily]);
 
   function play(level: number, isDaily = false) {
+    if (screenTransitionRef.current) return;
     const unlocked = readProgress().lv;
     if (!isDaily && !freePlay && level > unlocked) {
       showToast(`Finish level ${unlocked} first`);
@@ -260,7 +268,11 @@ export function AppShell() {
     setAttempt((current) => current + 1);
     setSheet(null);
     setResultStars(3);
-    if (screen !== 'game') go('game', 1);
+    if (screen !== 'game') {
+      slide.setValue(0);
+      fade.setValue(1);
+      setScreen('game');
+    }
   }
 
   /** After a clear, always open the next level (unlock first if needed). */
@@ -378,9 +390,9 @@ export function AppShell() {
         />
       ) : null}
       {screen === 'multiplayer' ? (
-        <View style={[styles.pad, { flex: 1, justifyContent: 'center' }]}>
+        <View style={[styles.pad, { flex: 1, justifyContent: 'flex-start' }]}>
           <View style={styles.bar}>
-            <Pressable accessibilityRole="button" onPress={() => setHubLeaveAsk(true)} style={[styles.chip, { backgroundColor: palette.soft }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => go(prev, -1)} style={[styles.chip, { backgroundColor: palette.soft }]}>
               <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
             </Pressable>
             <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22, flex: 1, textAlign: 'center' }}>Multiplayer</Text>
@@ -2876,7 +2888,7 @@ function Game({
   const bossLevel = !daily && soloIsBossLevel(levelNumber);
   const bigBoard = daily || bossLevel || level.rows >= 32;
   const introKey = `${daily ? 'd' : 'l'}-${levelNumber}-${attempt}`;
-  const introArrowsReady = useStageIntroArrows(introKey);
+  const introArrowsReady = useStageIntroArrows(introKey, level.arrows, level);
   const [arrows, setArrows] = useState<Arrow[]>(level.arrows);
   const [hearts, setHearts] = useState(3);
   const [heartImpact, setHeartImpact] = useState<{ id: number; index: number } | null>(null);
@@ -3049,7 +3061,7 @@ function Game({
   function removeArrow(id: string) {
     const next = withoutArrow(arrowsRef.current, id);
     arrowsRef.current = next;
-    setArrows(next);
+    setArrows((current) => withoutArrow(current, id));
     setHintId(null);
     if (next.length === 0) finish('win');
   }
@@ -3082,14 +3094,19 @@ function Game({
         arrows={arrows}
         cellSize={cell}
         bare
-        animateArrowsOnLoad={introArrowsReady}
+        animateArrowsOnLoad
         hintId={hintId}
-        disabled={gameEnded}
+        disabled={gameEnded || !introArrowsReady}
         eraserArmed={eraserArmed}
         onErase={eraseArrow}
         lockMissesDuringFeedback
         onClear={removeArrow}
-        colorFor={() => palette.ink}
+        clearOnTap="start"
+        touchBoost={1.4}
+        tapSlop={6}
+        strictArrowTouch
+        tapRipple={false}
+        monochrome
         onHammerImpact={(id) => {
           const next = arrowsRef.current.map((arrow) =>
             arrow.id === id ? { ...arrow, frozen: false } : arrow,
@@ -3168,7 +3185,7 @@ function Game({
           </View>
         </View>
         <View
-          style={[desk.gameStage, { overflow: 'hidden', backgroundColor: soloTheme.stage }]}
+          style={[desk.gameStage, { backgroundColor: soloTheme.stage }]}
           onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
         >
           {!daily ? <SoloBoardTop theme={soloTheme} cheer={cheerCopy} /> : null}
@@ -3177,6 +3194,8 @@ function Game({
               cellSize={cell}
               fitScreen={bigBoard || levelNumber !== 13 || daily}
               openPlayable={!bigBoard && levelNumber === 13 && !daily}
+              introZoom={level.arrows.length >= 30}
+              autoZoomAfterReveal={introArrowsReady}
               showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
             >
               {board}
@@ -3235,13 +3254,15 @@ function Game({
           </View>
         ) : null}
       </GameChromeIntro>
-      <View style={[styles.stage, { overflow: 'hidden' }]} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
+      <View style={styles.stage} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
         {!daily ? <SoloBoardTop theme={soloTheme} cheer={cheerCopy} /> : null}
         <GameStageIntro introKey={introKey} style={styles.themeStage}>
           <BoardZoom
             cellSize={cell}
             fitScreen={bigBoard || levelNumber !== 13 || daily}
             openPlayable={!bigBoard && levelNumber === 13 && !daily}
+            introZoom={level.arrows.length >= 30}
+            autoZoomAfterReveal={introArrowsReady}
             showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
           >
             {board}
