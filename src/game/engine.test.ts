@@ -140,7 +140,8 @@ assertPlayable('custom', custom);
 
 const daily = makeDailyLevel(new Date(2026, 9, 25));
 assertPlayable('daily', daily);
-assert.ok(daily.arrows.length >= 40, 'daily should be a large puzzle');
+assert.equal(daily.rows, 40, 'daily should use the level-97 board height');
+assert.equal(daily.arrows.length, 84, 'daily should use the level-97 arrow count');
 assert.deepEqual(makeDailyLevel(new Date(2026, 9, 25)), daily, 'daily is stable per date');
 
 for (const seed of [1, 25, 20260925]) {

@@ -62,6 +62,7 @@ export function BoardZoom({
   duelOpening = false,
   introZoom = false,
   autoZoomAfterReveal = false,
+  autoZoomDuration = 900,
   showZoomHint = false,
 }: {
   children: ReactNode;
@@ -78,6 +79,8 @@ export function BoardZoom({
   introZoom?: boolean;
   /** Gently zoom in once the opening arrow reveal has completed. */
   autoZoomAfterReveal?: boolean;
+  /** Duration of the automatic opening zoom. */
+  autoZoomDuration?: number;
   /** Briefly demonstrate the pinch-out gesture with animated fingers. */
   showZoomHint?: boolean;
 }) {
@@ -223,7 +226,7 @@ export function BoardZoom({
 
     const animation = Animated.timing(scale, {
       toValue: targetScale,
-      duration: 900,
+      duration: autoZoomDuration,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
@@ -238,7 +241,7 @@ export function BoardZoom({
       translateX.setValue(pan.x);
       translateY.setValue(pan.y);
     });
-  }, [autoZoomAfterReveal, view.w, view.h, content.w, content.h]);
+  }, [autoZoomAfterReveal, autoZoomDuration, view.w, view.h, content.w, content.h]);
 
   useEffect(
     () => () => {

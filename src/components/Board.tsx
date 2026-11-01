@@ -46,7 +46,7 @@ type Props = {
   releaseId?: string | null;
   onReleased?: (id: string) => void;
   /** Multiplayer: slower slide so both sides can see which arrow left. */
-  departPace?: 'normal' | 'slow';
+  departPace?: 'normal' | 'fast' | 'slow';
   /** Widen tap targets (multiplayer). */
   touchBoost?: number;
   /** Finger slop before a drag cancels the tap (multiplayer). */
@@ -67,6 +67,8 @@ type Props = {
   animateArrowsOnLoad?: boolean;
   /** When to commit `onClear` / `onErase` — `end` keeps the slide-out visible (solo). Sync duel uses `start`. */
   clearOnTap?: 'start' | 'end';
+  /** Defer queued taps until the next frame after a slide completes. */
+  deferQueuedTap?: boolean;
 };
 
 type WaterMotion = {
@@ -149,6 +151,7 @@ export function Board({
   lockMissesDuringFeedback = false,
   animateArrowsOnLoad = false,
   clearOnTap = 'end',
+  deferQueuedTap = false,
 }: Props) {
   const [leaving, setLeaving] = useState<Arrow | null>(null);
   const [departure, setDeparture] = useState({ distance: 0, duration: 0 });
@@ -193,16 +196,20 @@ export function Board({
       const next = arrow.cells[i];
       body += Math.hypot((next.c - prev.c) * cellSize, (next.r - prev.r) * cellSize);
     }
-    const slow = departPaceRef.current === 'slow';
+    const pace = departPaceRef.current;
+    const slow = pace === 'slow';
+    const fast = pace === 'fast';
     // Slow pace: longer on-board crawl so multiplayer players can track which arrow moved.
     const exit = (Math.max(level.rows, level.cols) + 2) * cellSize;
     const total = Math.max(cellSize, body) + exit;
-    const speed = cellSize * (slow ? 16 : clearOnTap === 'start' ? 40 : 16);
+    const speed = cellSize * (slow ? 16 : fast ? 80 : clearOnTap === 'start' ? 40 : 16);
     const duration = slow
       ? Math.min(900, Math.max(420, (total / Math.max(speed, 1)) * 1000))
-      : clearOnTap === 'start'
-        ? Math.min(520, Math.max(150, (total / Math.max(speed, 1)) * 1000))
-        : Math.min(980, Math.max(320, (total / Math.max(speed, 1)) * 1000));
+      : fast
+        ? Math.min(320, Math.max(90, (total / Math.max(speed, 1)) * 1000))
+        : clearOnTap === 'start'
+          ? Math.min(520, Math.max(150, (total / Math.max(speed, 1)) * 1000))
+          : Math.min(980, Math.max(320, (total / Math.max(speed, 1)) * 1000));
     animatingRef.current = true;
     setLeaving(arrow);
     setDeparture({ distance: total, duration });
@@ -216,7 +223,14 @@ export function Board({
       setDeparture({ distance: 0, duration: 0 });
       if (clearOnTap === 'start' && pendingTapIdsRef.current.length > 0) {
         const nextId = pendingTapIdsRef.current.shift();
-        if (nextId) tap(nextId);
+        if (nextId) {
+          const startQueuedTap = () => {
+            if (!animatingRef.current) tap(nextId);
+            else if (!pendingTapIdsRef.current.includes(nextId)) pendingTapIdsRef.current.unshift(nextId);
+          };
+          if (deferQueuedTap) requestAnimationFrame(startQueuedTap);
+          else startQueuedTap();
+        }
       }
     };
   }

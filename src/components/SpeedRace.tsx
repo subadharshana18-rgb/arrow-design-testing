@@ -5,6 +5,7 @@ import { useSession } from '../auth/session';
 import { makeQuickDuelLevel } from '../game/quickDuel';
 import {
   chooseSpeedRaceBotMove,
+  hasClearedSpeedRaceBoard,
   makeSpeedRaceBotPlan,
   RACE_LIMIT_MS,
   RACE_LIMIT_SECONDS,
@@ -17,6 +18,7 @@ import { canAffordMatch, coinBalance } from '../progress';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
+import { ResultEmoji } from './ResultEmoji';
 import { GameChromeIntro, GameStageIntro } from './GameStageIntro';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
 import { LeaveConfirm } from './LeaveConfirm';
@@ -38,6 +40,7 @@ type RaceRoom = {
 };
 
 const OPPONENT_MILESTONES = [10, 20, 30, 40, 50];
+const BOT_MOVE_FALLBACK_MS = 1200;
 
 /** Opponent may be server-driven or local fallback — never show as a bot in UI. */
 function isAutomatedOpponent(player: RacePlayer | undefined) {
@@ -122,6 +125,7 @@ export function SpeedRace({
   const searchAttemptRef = useRef(0);
   const [room, setRoom] = useState<RaceRoom | null>(null);
   const [myId, setMyId] = useState('');
+  const [botReleaseId, setBotReleaseId] = useState<string | null>(null);
   const [searching, setSearching] = useState(hasEntryCoins);
   const searchingRef = useRef(searching);
   searchingRef.current = searching;
@@ -140,6 +144,8 @@ export function SpeedRace({
   const boardAlertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const boardAlertPulse = useRef(new Animated.Value(0)).current;
   const raceBotPlanRef = useRef<SpeedRaceBotPlan | null>(null);
+  const botMovePendingRef = useRef<{ id: string; seat: Seat } | null>(null);
+  const botMoveFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [leaveAsk, setLeaveAsk] = useState(false);
   const [hearts, setHearts] = useState(MULTIPLAYER_HEARTS);
   const [heartImpact, setHeartImpact] = useState<{ id: number; index: number } | null>(null);
@@ -192,10 +198,22 @@ export function SpeedRace({
         if (room.winReason === 'hearts') {
           return { title: 'You win!', detail: 'Opponent ran out of hearts.', won: true };
         }
-        return { title: 'You win!', detail: 'You cleared the board first.', won: true };
+        if (room.winReason === 'clear') {
+          return { title: 'You win!', detail: 'You cleared the board first.', won: true };
+        }
+        if (room.winReason === 'leave') {
+          return { title: 'You win!', detail: 'Your opponent left the race.', won: true };
+        }
+        return { title: 'You win!', detail: 'The race is over.', won: true };
       }
       if (room.winReason === 'hearts') {
         return { title: 'You lose', detail: 'Out of hearts — blocked arrow taps.', won: false };
+      }
+      if (room.winReason === 'leave') {
+        return { title: 'You lose', detail: 'You left the race.', won: false };
+      }
+      if (room.winReason !== 'clear') {
+        return { title: 'You lose', detail: 'The race is over.', won: false };
       }
       return { title: 'You lose', detail: `${winner.name} finished before you.`, won: false };
     }
@@ -220,6 +238,10 @@ export function SpeedRace({
 
   useEffect(() => {
     opponentMilestonesRef.current = new Set();
+    if (botMoveFallbackRef.current) clearTimeout(botMoveFallbackRef.current);
+    botMoveFallbackRef.current = null;
+    botMovePendingRef.current = null;
+    setBotReleaseId(null);
     setRivalFeed(null);
     setBoardAlert(false);
     if (room?.started) {
@@ -294,7 +316,23 @@ export function SpeedRace({
       if (next?.mode !== 'race' || !next.started) return;
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       searchTimerRef.current = null;
-      const merged = mergeRaceRoomFromServer(next, roomRef.current, socket.id);
+      let merged = mergeRaceRoomFromServer(next, roomRef.current, socket.id);
+      const declaredWinner = merged.players.find((player) => player.id === merged.winnerId);
+      const invalidClearResult =
+        merged.winReason === 'clear' &&
+        (!declaredWinner ||
+          !hasClearedSpeedRaceBoard(
+            makeQuickDuelLevel(merged.seed).arrows,
+            merged.raceRemoved[declaredWinner.seat] ?? [],
+          ));
+      if (invalidClearResult) {
+        console.error('Ignoring Speed Race clear result before the winner cleared every arrow.', {
+          room: merged.code,
+          winnerId: merged.winnerId,
+          cleared: declaredWinner ? (merged.raceRemoved[declaredWinner.seat] ?? []).length : 0,
+        });
+        merged = { ...merged, winnerId: null, winReason: null };
+      }
       roomRef.current = merged;
       setRoom(merged);
       if (socket.id) setMyId(socket.id);
@@ -305,7 +343,13 @@ export function SpeedRace({
       const vsHuman = next.players.some(
         (player) => player.id !== socket.id && !isAutomatedOpponent(player),
       );
-      setNote(vsHuman ? 'Live player connected!' : '');
+      setNote(
+        invalidClearResult
+          ? 'Invalid win result ignored. Match continues.'
+          : vsHuman
+            ? 'Live player connected!'
+            : '',
+      );
     };
 
     searchTimerRef.current = setTimeout(startOfflineFallback, RACE_QUEUE_SECONDS * 1000 + 4000);
@@ -391,9 +435,36 @@ export function SpeedRace({
   }, [now, raceDeadline, raceOver, room?.started, startIn]);
 
   const botCleared = opponentRemoved.length;
+  const myClearedRef = useRef(myRemoved.length);
+  myClearedRef.current = myRemoved.length;
+
+  function finishBotMove(id: string) {
+    const pending = botMovePendingRef.current;
+    if (!pending || pending.id !== id) return;
+    botMovePendingRef.current = null;
+    if (botMoveFallbackRef.current) clearTimeout(botMoveFallbackRef.current);
+    botMoveFallbackRef.current = null;
+    setBotReleaseId(null);
+    setRoom((current) => {
+      if (!current || current.winnerId || current.winReason === 'draw') return current;
+      const racer = current.players.find((player) => player.seat === pending.seat);
+      if (!racer || !isAutomatedOpponent(racer)) return current;
+      const currentRemoved = current.raceRemoved[pending.seat];
+      if (currentRemoved.includes(id)) return current;
+      const nextRemoved = [...currentRemoved, id];
+      const nextRaceRemoved = { ...current.raceRemoved, [pending.seat]: nextRemoved };
+      const nextRoom =
+        level && hasClearedSpeedRaceBoard(level.arrows, nextRemoved)
+          ? { ...current, raceRemoved: nextRaceRemoved, winnerId: racer.id, winReason: 'clear' as const }
+          : { ...current, raceRemoved: nextRaceRemoved };
+      roomRef.current = nextRoom;
+      return nextRoom;
+    });
+  }
 
   useEffect(() => {
     if (!room || !level || !room.started || raceOver || startIn > 0) return;
+    if (botMovePendingRef.current) return;
     const deadline = room.raceStartAt + RACE_LIMIT_MS;
     const auto = room.players.find((player) => player.seat !== mySeat && isAutomatedOpponent(player));
     if (!auto) return;
@@ -402,30 +473,22 @@ export function SpeedRace({
     raceBotPlanRef.current = plan;
     const turn = chooseSpeedRaceBotMove(level, autoRemoved, {
       plan,
-      humanCleared: myRemoved.length,
+      humanCleared: myClearedRef.current,
     });
     if (!turn) return;
     const botSeat = auto.seat;
     const timer = setTimeout(() => {
       if (Date.now() >= deadline) return;
-      setRoom((current) => {
-        if (!current || current.winnerId) return current;
-        const racer = current.players.find((player) => player.seat === botSeat);
-        if (!racer || !isAutomatedOpponent(racer)) return current;
-        const currentRemoved = current.raceRemoved[botSeat];
-        if (currentRemoved.includes(turn.id)) return current;
-        const nextRemoved = [...currentRemoved, turn.id];
-        const nextRaceRemoved = { ...current.raceRemoved, [botSeat]: nextRemoved };
-        const nextRoom =
-          nextRemoved.length === level.arrows.length
-            ? { ...current, raceRemoved: nextRaceRemoved, winnerId: racer.id, winReason: 'clear' as const }
-            : { ...current, raceRemoved: nextRaceRemoved };
-        roomRef.current = nextRoom;
-        return nextRoom;
-      });
+      botMovePendingRef.current = { id: turn.id, seat: botSeat };
+      if (watchingOpponent) {
+        setBotReleaseId(turn.id);
+        botMoveFallbackRef.current = setTimeout(() => finishBotMove(turn.id), BOT_MOVE_FALLBACK_MS);
+        return;
+      }
+      finishBotMove(turn.id);
     }, turn.thinkMs);
     return () => clearTimeout(timer);
-  }, [botCleared, level, myRemoved.length, mySeat, raceOver, room?.code, room?.raceStartAt, room?.started, startIn]);
+  }, [botCleared, level, mySeat, raceOver, room?.code, room?.raceStartAt, room?.started, startIn, watchingOpponent]);
 
   function raceMiss() {
     if (raceOver || startIn > 0 || watchingOpponent || !roomRef.current) return;
@@ -462,7 +525,7 @@ export function SpeedRace({
     const onlineHuman =
       Boolean(socketRef.current?.connected) &&
       !current.players.some((player) => player.seat !== mySeat && isAutomatedOpponent(player));
-    const next: RaceRoom = nextRemoved.length === (level?.arrows.length ?? 0)
+    const next: RaceRoom = level && hasClearedSpeedRaceBoard(level.arrows, nextRemoved)
       ? { ...current, raceRemoved: nextRaceRemoved, winnerId: myId, winReason: 'clear' }
       : { ...current, raceRemoved: nextRaceRemoved };
     roomRef.current = next;
@@ -473,6 +536,9 @@ export function SpeedRace({
 
   function stopAndBack() {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    if (botMoveFallbackRef.current) clearTimeout(botMoveFallbackRef.current);
+    botMoveFallbackRef.current = null;
+    botMovePendingRef.current = null;
     socketRef.current?.emit('race-queue-leave');
     if (roomRef.current?.started && !roomRef.current.winnerId) socketRef.current?.emit('leave-match');
     socketRef.current?.disconnect();
@@ -515,6 +581,10 @@ export function SpeedRace({
     socketRef.current?.disconnect();
     socketRef.current = null;
     roomRef.current = null;
+    if (botMoveFallbackRef.current) clearTimeout(botMoveFallbackRef.current);
+    botMoveFallbackRef.current = null;
+    botMovePendingRef.current = null;
+    setBotReleaseId(null);
     setRoom(null);
     setMyId('');
     endedKeyRef.current = '';
@@ -643,9 +713,12 @@ export function SpeedRace({
                   onClear={clearArrow}
                   onMiss={raceMiss}
                   clearOnTap="start"
+                  deferQueuedTap
                   touchBoost={1.25}
                   tapSlop={36}
                   tapRipple={false}
+                  releaseId={watchingOpponent ? botReleaseId : null}
+                  onReleased={finishBotMove}
                 />
               </View>
             </BoardZoom>
@@ -653,6 +726,7 @@ export function SpeedRace({
           <Modal visible={Boolean(resultPopup)} transparent animationType="fade">
             <View style={styles.resultVeil}>
               <View style={[styles.resultCard, { backgroundColor: palette.card }]}>
+                <ResultEmoji won={Boolean(resultPopup?.won)} active={Boolean(resultPopup)} />
                 <Text style={[styles.resultTitle, { color: palette.ink }]}>{resultPopup?.title}</Text>
                 <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center', lineHeight: 20 }}>
                   {resultPopup?.detail}

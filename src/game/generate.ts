@@ -247,12 +247,12 @@ function dailyPuzzleSeed(date = new Date()): number {
   return Math.imul(y * 10_000 + m * 100 + d, 0x9e3779b1) >>> 0;
 }
 
-/** Calendar daily — larger board, more arrows, often hammer/ice. */
+/** Calendar daily — level-97-sized board, more arrows, often hammer/ice. */
 export function makeDailyLevel(date = new Date()): Level {
   const seed = dailyPuzzleSeed(date);
-  const rows = 38;
+  const rows = 40;
   const cols = soloCols(rows);
-  const count = 44;
+  const count = soloArrowCount(97);
   for (let extra = 0; extra < 64; extra += 1) {
     const level = generateSnakeLevel((seed + extra) >>> 0, rows, cols, count, 5, 8);
     if (level.arrows.length !== count) continue;

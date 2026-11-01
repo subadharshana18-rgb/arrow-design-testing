@@ -7,6 +7,8 @@ const nativeDriver = Platform.OS !== 'web';
 
 /** Start the depth reveal as the board zoom begins. */
 export const INTRO_ARROW_DELAY_MS = 720;
+/** Start auto-zoom as soon as the first depth-reveal arrow becomes visible. */
+export const INTRO_AUTO_ZOOM_DELAY_MS = INTRO_ARROW_DELAY_MS + 60;
 /** HUD fade starts after fragments + board are visible. */
 export const INTRO_CHROME_DELAY_MS = 520;
 
@@ -234,6 +236,17 @@ export function useStageIntroArrows(introKey: string | number, arrows: Arrow[], 
     const timer = setTimeout(() => setReadyKey(introKey), revealDuration);
     return () => clearTimeout(timer);
   }, [introKey, revealDuration]);
+
+  return readyKey === introKey;
+}
+
+export function useStageAutoZoom(introKey: string | number) {
+  const [readyKey, setReadyKey] = useState<string | number | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setReadyKey(introKey), INTRO_AUTO_ZOOM_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [introKey]);
 
   return readyKey === introKey;
 }

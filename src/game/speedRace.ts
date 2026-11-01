@@ -7,13 +7,19 @@ export const RACE_LIMIT_MS = RACE_LIMIT_SECONDS * 1000;
 /** Wait this long for a real online opponent before solo fallback. */
 export const RACE_QUEUE_SECONDS = 10;
 
+export function hasClearedSpeedRaceBoard(arrows: Level['arrows'], removed: readonly string[]): boolean {
+  if (arrows.length === 0 || removed.length !== arrows.length) return false;
+  const removedIds = new Set(removed);
+  return removedIds.size === arrows.length && arrows.every((arrow) => removedIds.has(arrow.id));
+}
+
 export type SpeedRaceBotPlan = {
-  /** Softer play so humans can catch up or win (~78% of races). */
+  /** Occasionally choose less-efficient moves to keep the race winnable. */
   favorHuman: boolean;
 };
 
 export function makeSpeedRaceBotPlan(): SpeedRaceBotPlan {
-  return { favorHuman: Math.random() < 0.78 };
+  return { favorHuman: Math.random() < 0.4 };
 }
 
 type Ranked = { id: string; score: number };
@@ -36,13 +42,12 @@ function pickFromBand(ranked: Ranked[], slack: number) {
   return band[Math.floor(Math.random() * band.length)] ?? ranked[0]!;
 }
 
-/** Human-like pause before the bot taps. */
+/** Short, varied pauses keep the bot competitive on a 50-arrow race board. */
 export function speedRaceBotThinkMs(opts: { choices: number; finishing?: boolean; behind?: boolean }) {
-  if (opts.choices <= 1) return 320 + Math.floor(Math.random() * 520);
-  if (opts.behind && Math.random() < 0.28) return 420 + Math.floor(Math.random() * 380);
-  if (opts.finishing && Math.random() < 0.32) return 1600 + Math.floor(Math.random() * 2000);
-  if (Math.random() < 0.11) return 1500 + Math.floor(Math.random() * 2500);
-  return 650 + Math.floor(Math.random() * 1050) + Math.min(8, opts.choices) * 65;
+  if (opts.finishing && Math.random() < 0.08) return 550 + Math.floor(Math.random() * 301);
+  if (Math.random() < 0.04) return 600 + Math.floor(Math.random() * 251);
+  if (opts.choices <= 1) return 180 + Math.floor(Math.random() * 181);
+  return 260 + Math.floor(Math.random() * 221) + Math.min(8, opts.choices) * 10;
 }
 
 export type SpeedRaceBotTurn = { id: string; thinkMs: number };

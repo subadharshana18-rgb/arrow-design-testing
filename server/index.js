@@ -1181,7 +1181,25 @@ io.on('connection', (socket) => {
         continue;
       }
       const name = room.players[index].name;
+      const disconnected = room.players[index];
       room.players.splice(index, 1);
+      const raceHasNoMoves =
+        room.mode === 'race' &&
+        room.started &&
+        !room.winnerId &&
+        Object.values(room.raceRemoved ?? {}).every((removed) => removed.length === 0);
+      if (raceHasNoMoves && room.players.some((player) => !player.bot)) {
+        room.players.push({
+          id: `bot:${code}:${disconnected.seat}`,
+          name: BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)],
+          emoji: BOT_EMOJIS[Math.floor(Math.random() * BOT_EMOJIS.length)],
+          seat: disconnected.seat,
+          bot: true,
+        });
+        broadcast(room);
+        io.to(code).emit('error_msg', 'Opponent disconnected. A bot will continue the race.');
+        continue;
+      }
       if (!room.players.some((player) => !player.bot)) {
         if (room.started && !room.winnerId) markMatch(room, 'finished');
         if (room.timer) clearTimeout(room.timer);

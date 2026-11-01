@@ -49,8 +49,9 @@ import { LegalLinks } from './LegalDocument';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
+import { ResultEmoji } from './ResultEmoji';
 import { LeaveConfirm } from './LeaveConfirm';
-import { GameChromeIntro, GameStageIntro, useStageIntroArrows } from './GameStageIntro';
+import { GameChromeIntro, GameStageIntro, useStageAutoZoom, useStageIntroArrows } from './GameStageIntro';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { SharedDuel } from './SharedDuel';
 import { SpeedRace } from './SpeedRace';
@@ -495,14 +496,14 @@ export function AppShell() {
                 <Pressable
                   accessibilityRole="button"
                   disabled={progress.claimed === todayKey()}
-                  style={[styles.cta, { backgroundColor: progress.claimed === todayKey() ? palette.soft : palette.acc }]}
+                  style={[styles.cta, { backgroundColor: progress.claimed === todayKey() ? palette.soft : 'transparent' }]}
                   onPress={() => {
                     if (!claimDailyGift()) return;
                     showToast(`+${DAILY_GIFT_COINS}`);
                     setGiftOpen(false);
                   }}
                 >
-                  <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.claimed === todayKey() ? '✓' : '🎁'}</Text>
+                  <Text style={[styles.ctaText, { color: palette.ink }]}>{progress.claimed === todayKey() ? '✓' : '🎁'}</Text>
                 </Pressable>
               </View>
             </Pressable>
@@ -594,14 +595,14 @@ export function AppShell() {
               <Pressable
                 accessibilityRole="button"
                 disabled={progress.claimed === todayKey()}
-                style={[styles.cta, { backgroundColor: progress.claimed === todayKey() ? palette.soft : palette.acc }]}
+                style={[styles.cta, { backgroundColor: progress.claimed === todayKey() ? palette.soft : 'transparent' }]}
                 onPress={() => {
                   if (!claimDailyGift()) return;
                   showToast(`+${DAILY_GIFT_COINS}`);
                   setGiftOpen(false);
                 }}
               >
-                <Text style={[styles.ctaText, { color: '#fff' }]}>
+                <Text style={[styles.ctaText, { color: palette.ink }]}>
                   {progress.claimed === todayKey() ? '✓' : '🎁'}
                 </Text>
               </Pressable>
@@ -661,7 +662,7 @@ function ResultSheet({
     if (sheet) setShown(sheet);
   }, [sheet]);
   useEffect(() => {
-    if (sheet) playSfx('popup');
+    if (sheet) playSfx(sheet === 'win' ? 'popup' : 'heartBreak');
   }, [sheet]);
 
   const kind = sheet ?? shown;
@@ -674,10 +675,14 @@ function ResultSheet({
           {won ? (
             <View style={styles.hoorayWrap}>
               <WinBlast />
+              <ResultEmoji won active={sheet != null} />
               <Text style={[styles.sheetTitle, { color: palette.ink }]}>{passLine}</Text>
             </View>
           ) : (
-            <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
+            <View style={styles.hoorayWrap}>
+              <ResultEmoji won={false} active={sheet != null} />
+              <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
+            </View>
           )}
           <Text style={styles.stars}>
             {won ? `${'★'.repeat(resultStars)}${'☆'.repeat(3 - resultStars)}` : '☆☆☆'}
@@ -746,8 +751,8 @@ function MatchEndSheet({
   const copy = matchEndCopy(won, reason);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (visible) playSfx('popup');
-  }, [visible]);
+    if (visible) playSfx(won ? 'popup' : 'heartBreak');
+  }, [visible, won]);
   useEffect(() => {
     if (!rematch) return;
     setNow(Date.now());
@@ -766,10 +771,14 @@ function MatchEndSheet({
           {won ? (
             <View style={styles.hoorayWrap}>
               <WinBlast />
+              <ResultEmoji won active={visible} />
               <Text style={[styles.sheetTitle, { color: palette.ink }]}>{copy.title}</Text>
             </View>
           ) : (
-            <Text style={[styles.sheetTitle, { color: colors.accent }]}>{copy.title}</Text>
+            <View style={styles.hoorayWrap}>
+              <ResultEmoji won={false} active={visible} />
+              <Text style={[styles.sheetTitle, { color: colors.accent }]}>{copy.title}</Text>
+            </View>
           )}
           <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center', marginTop: 4 }}>{copy.detail}</Text>
           {note ? (
@@ -2809,41 +2818,13 @@ function SoloThemeBanner({ theme, compact }: { theme: SoloTheme; compact?: boole
   );
 }
 
-/** Decor + optional milestone text at the top of the play area (no card background). */
-function SoloBoardTop({
-  theme,
-  cheer,
-}: {
-  theme: SoloTheme;
-  cheer: { title: string; detail: string } | null;
-}) {
+/** Decorative label at the top of the solo play area. */
+function SoloBoardTop({ theme }: { theme: SoloTheme }) {
   return (
     <View style={styles.soloBoardTop}>
       <Text style={[styles.soloBoardDecor, { color: theme.frame }]} pointerEvents="none">
         {theme.decor}
       </Text>
-      <View style={styles.soloBoardCheer} pointerEvents="none">
-        <Text
-          style={[
-            styles.progressCheerTitle,
-            { color: theme.frame, fontSize: 16, opacity: cheer ? 1 : 0, minHeight: 20 },
-          ]}
-        >
-          {cheer?.title ?? ' '}
-        </Text>
-        <Text
-          style={{
-            color: theme.frame,
-            fontWeight: '700',
-            textAlign: 'center',
-            opacity: cheer ? 0.82 : 0,
-            fontSize: 12,
-            minHeight: 16,
-          }}
-        >
-          {cheer?.detail ?? ' '}
-        </Text>
-      </View>
     </View>
   );
 }
@@ -2889,6 +2870,7 @@ function Game({
   const bigBoard = daily || bossLevel || level.rows >= 32;
   const introKey = `${daily ? 'd' : 'l'}-${levelNumber}-${attempt}`;
   const introArrowsReady = useStageIntroArrows(introKey, level.arrows, level);
+  const introAutoZoomReady = useStageAutoZoom(introKey);
   const [arrows, setArrows] = useState<Arrow[]>(level.arrows);
   const [hearts, setHearts] = useState(3);
   const [heartImpact, setHeartImpact] = useState<{ id: number; index: number } | null>(null);
@@ -2897,9 +2879,6 @@ function Game({
   const [hintId, setHintId] = useState<string | null>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [leaveAsk, setLeaveAsk] = useState(false);
-  const [progressCheer, setProgressCheer] = useState<number | null>(null);
-  const progressMilestonesRef = useRef<Set<number>>(new Set());
-  const cheerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timerEnabled = !daily && (
     levelNumber === 5 ||
     bossLevel ||
@@ -2934,9 +2913,6 @@ function Game({
     setHeartImpact(null);
     setHintId(null);
     setLeaveAsk(false);
-    setProgressCheer(null);
-    progressMilestonesRef.current = new Set();
-    if (cheerTimerRef.current) clearTimeout(cheerTimerRef.current);
     ended.current = false;
     startedAt.current = Date.now();
     setSecondsLeft(timerDurationSeconds);
@@ -2961,35 +2937,6 @@ function Game({
   const cleared = total - arrows.length;
   const cell = playableCellSize(box.w || (wide ? 640 : 320), box.h || 420, level.cols, level.rows, wide ? 92 : 56);
 
-  useEffect(() => {
-    if (ended.current || total === 0) return;
-    const pct = Math.floor((cleared / total) * 100);
-    for (const milestone of [25, 50, 75]) {
-      if (pct < milestone || progressMilestonesRef.current.has(milestone)) continue;
-      progressMilestonesRef.current.add(milestone);
-      setProgressCheer(milestone);
-      playSfx('popup');
-      if (cheerTimerRef.current) clearTimeout(cheerTimerRef.current);
-      cheerTimerRef.current = setTimeout(() => setProgressCheer(null), 1400);
-      break;
-    }
-  }, [cleared, total]);
-
-  useEffect(
-    () => () => {
-      if (cheerTimerRef.current) clearTimeout(cheerTimerRef.current);
-    },
-    [],
-  );
-
-  const cheerCopy =
-    progressCheer === 25
-      ? { title: '25% cleared!', detail: 'Strong start — keep going!' }
-      : progressCheer === 50
-        ? { title: 'Halfway there!', detail: 'You are past the midpoint.' }
-        : progressCheer === 75
-          ? { title: '75% done!', detail: 'Almost at the finish line!' }
-          : null;
   const teach = levelNumber === 1 && !daily && arrows.length > 0;
   const guide = teach ? freeArrows({ rows: level.rows, cols: level.cols, arrows })[0] : undefined;
   const head = guide?.cells[guide.cells.length - 1];
@@ -3102,9 +3049,9 @@ function Game({
         lockMissesDuringFeedback
         onClear={removeArrow}
         clearOnTap="start"
-        touchBoost={1.4}
-        tapSlop={6}
-        strictArrowTouch
+        departPace="fast"
+        touchBoost={1.5}
+        tapSlop={20}
         tapRipple={false}
         monochrome
         onHammerImpact={(id) => {
@@ -3188,14 +3135,15 @@ function Game({
           style={[desk.gameStage, { backgroundColor: soloTheme.stage }]}
           onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
         >
-          {!daily ? <SoloBoardTop theme={soloTheme} cheer={cheerCopy} /> : null}
+          {!daily ? <SoloBoardTop theme={soloTheme} /> : null}
           <GameStageIntro introKey={introKey} style={styles.themeStage}>
             <BoardZoom
               cellSize={cell}
               fitScreen={bigBoard || levelNumber !== 13 || daily}
               openPlayable={!bigBoard && levelNumber === 13 && !daily}
               introZoom={level.arrows.length >= 30}
-              autoZoomAfterReveal={introArrowsReady}
+              autoZoomAfterReveal={introAutoZoomReady}
+              autoZoomDuration={480}
               showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
             >
               {board}
@@ -3255,14 +3203,15 @@ function Game({
         ) : null}
       </GameChromeIntro>
       <View style={styles.stage} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
-        {!daily ? <SoloBoardTop theme={soloTheme} cheer={cheerCopy} /> : null}
+        {!daily ? <SoloBoardTop theme={soloTheme} /> : null}
         <GameStageIntro introKey={introKey} style={styles.themeStage}>
           <BoardZoom
             cellSize={cell}
             fitScreen={bigBoard || levelNumber !== 13 || daily}
             openPlayable={!bigBoard && levelNumber === 13 && !daily}
             introZoom={level.arrows.length >= 30}
-            autoZoomAfterReveal={introArrowsReady}
+            autoZoomAfterReveal={introAutoZoomReady}
+            autoZoomDuration={480}
             showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
           >
             {board}
@@ -3445,16 +3394,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: 'transparent',
   },
-  soloBoardCheer: {
-    width: '100%',
-    alignItems: 'center',
-    gap: 2,
-    minHeight: 44,
-    paddingBottom: 4,
-    justifyContent: 'flex-start',
-    backgroundColor: 'transparent',
-  },
-  progressCheerTitle: { fontWeight: '900', textAlign: 'center' },
   themeBannerTitle: { fontWeight: '900', fontSize: 16 },
   themeBannerSub: { fontWeight: '700', fontSize: 11, opacity: 0.92, marginTop: 2 },
   themeStage: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', minHeight: 0 },
@@ -3491,7 +3430,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 24,
   },
   sheetTitle: { fontSize: 30, fontWeight: '800' },
-  hoorayWrap: { height: 72, alignItems: 'center', justifyContent: 'center' },
+  hoorayWrap: { height: 112, alignItems: 'center', justifyContent: 'center', gap: 2 },
   leaveNotice: { minHeight: 96, alignItems: 'center', justifyContent: 'center', overflow: 'visible', gap: 2 },
   leaveAsk: { justifyContent: 'center', alignItems: 'center', padding: 24 },
   leaveCard: { width: '100%', maxWidth: 360, borderRadius: 24, padding: 22, gap: 12 },
