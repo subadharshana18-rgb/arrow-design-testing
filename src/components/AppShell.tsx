@@ -3141,8 +3141,8 @@ function Game({
               cellSize={cell}
               fitScreen={bigBoard || levelNumber !== 13 || daily}
               openPlayable={!bigBoard && levelNumber === 13 && !daily}
-              introZoom={level.arrows.length >= 30}
-              autoZoomAfterReveal={introAutoZoomReady}
+              introZoom={level.arrows.length > 30}
+              autoZoomAfterReveal={level.arrows.length > 30 && introAutoZoomReady}
               autoZoomDuration={480}
               showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
             >
@@ -3209,8 +3209,8 @@ function Game({
             cellSize={cell}
             fitScreen={bigBoard || levelNumber !== 13 || daily}
             openPlayable={!bigBoard && levelNumber === 13 && !daily}
-            introZoom={level.arrows.length >= 30}
-            autoZoomAfterReveal={introAutoZoomReady}
+            introZoom={level.arrows.length > 30}
+            autoZoomAfterReveal={level.arrows.length > 30 && introAutoZoomReady}
             autoZoomDuration={480}
             showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
           >

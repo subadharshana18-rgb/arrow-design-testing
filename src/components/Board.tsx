@@ -45,7 +45,7 @@ type Props = {
   /** An arrow the other player already launched. Slide it off instead of deleting it. */
   releaseId?: string | null;
   onReleased?: (id: string) => void;
-  /** Multiplayer: slower slide so both sides can see which arrow left. */
+  /** Slide duration tuned so moves remain visible without delaying the next action. */
   departPace?: 'normal' | 'fast' | 'slow';
   /** Widen tap targets (multiplayer). */
   touchBoost?: number;
@@ -199,17 +199,17 @@ export function Board({
     const pace = departPaceRef.current;
     const slow = pace === 'slow';
     const fast = pace === 'fast';
-    // Slow pace: longer on-board crawl so multiplayer players can track which arrow moved.
+    // Slow pace remains available for sequences that need a deliberate crawl.
     const exit = (Math.max(level.rows, level.cols) + 2) * cellSize;
     const total = Math.max(cellSize, body) + exit;
-    const speed = cellSize * (slow ? 16 : fast ? 80 : clearOnTap === 'start' ? 40 : 16);
+    const speed = cellSize * (slow ? 16 : fast ? 80 : clearOnTap === 'start' ? 80 : 64);
     const duration = slow
       ? Math.min(900, Math.max(420, (total / Math.max(speed, 1)) * 1000))
       : fast
         ? Math.min(320, Math.max(90, (total / Math.max(speed, 1)) * 1000))
         : clearOnTap === 'start'
-          ? Math.min(520, Math.max(150, (total / Math.max(speed, 1)) * 1000))
-          : Math.min(980, Math.max(320, (total / Math.max(speed, 1)) * 1000));
+          ? Math.min(280, Math.max(100, (total / Math.max(speed, 1)) * 1000))
+          : Math.min(360, Math.max(180, (total / Math.max(speed, 1)) * 1000));
     animatingRef.current = true;
     setLeaving(arrow);
     setDeparture({ distance: total, duration });

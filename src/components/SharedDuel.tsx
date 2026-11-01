@@ -10,6 +10,7 @@ import { colors, REACTIONS, type Seat, type WinReason, MULTIPLAYER_HEARTS } from
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
 import { GameStageIntro } from './GameStageIntro';
+import { HeartBreakImpact } from './HeartMeter';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { Button } from './ui';
 
@@ -104,6 +105,7 @@ export function SharedDuel({
   const [now, setNow] = useState(() => Date.now());
   const [flash, setFlash] = useState<string | null>(null);
   const [shownReaction, setShownReaction] = useState<Props['reaction']>(null);
+  const [heartImpactId, setHeartImpactId] = useState(0);
   const [releaseId, setReleaseId] = useState<string | null>(null);
   /** UI only — whose arrow is sliding (room turn may already be back on you after instant bot). */
   const [localSlideId, setLocalSlideId] = useState<string | null>(null);
@@ -146,6 +148,7 @@ export function SharedDuel({
     const previous = previousHeartsRef.current;
     if (activeHearts[1] < previous[1] || activeHearts[2] < previous[2]) {
       playSfx('heartBreak');
+      setHeartImpactId((current) => current + 1);
     }
     previousHeartsRef.current = activeHearts;
   }, [activeHearts[1], activeHearts[2]]);
@@ -580,7 +583,7 @@ export function SharedDuel({
           cellSize={cellSize}
           fill
           fitScreen
-          autoZoomAfterReveal
+          autoZoomAfterReveal={level.arrows.length > 30}
         >
           <Board
             level={level}
@@ -701,6 +704,7 @@ export function SharedDuel({
         {boardStage}
         {reactionsRow}
         {actionsRow}
+        {heartImpactId > 0 ? <HeartBreakImpact key={heartImpactId} /> : null}
       </View>
     );
   }
@@ -798,6 +802,7 @@ export function SharedDuel({
       {boardStage}
       {reactionsRow}
       {actionsRow}
+      {heartImpactId > 0 ? <HeartBreakImpact key={heartImpactId} /> : null}
     </View>
   );
 }

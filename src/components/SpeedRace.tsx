@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, BackHandler, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { playSfx } from '../audio/sfx';
 import { useSession } from '../auth/session';
 import { makeQuickDuelLevel } from '../game/quickDuel';
@@ -138,11 +138,8 @@ export function SpeedRace({
   const [attempt, setAttempt] = useState(0);
   const [watchingOpponent, setWatchingOpponent] = useState(false);
   const [rivalFeed, setRivalFeed] = useState<{ emoji: string; name: string; count: number } | null>(null);
-  const [boardAlert, setBoardAlert] = useState(false);
   const opponentMilestonesRef = useRef<Set<number>>(new Set());
   const rivalFeedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const boardAlertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const boardAlertPulse = useRef(new Animated.Value(0)).current;
   const raceBotPlanRef = useRef<SpeedRaceBotPlan | null>(null);
   const botMovePendingRef = useRef<{ id: string; seat: Seat } | null>(null);
   const botMoveFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -243,7 +240,6 @@ export function SpeedRace({
     botMovePendingRef.current = null;
     setBotReleaseId(null);
     setRivalFeed(null);
-    setBoardAlert(false);
     if (room?.started) {
       raceBotPlanRef.current = makeSpeedRaceBotPlan();
       heartsRef.current = MULTIPLAYER_HEARTS;
@@ -251,20 +247,6 @@ export function SpeedRace({
       setHeartImpact(null);
     }
   }, [room?.code, room?.seed, room?.started]);
-
-  function flashRaceAlert() {
-    setBoardAlert(true);
-    playSfx('heartBreak');
-    boardAlertPulse.setValue(0);
-    Animated.sequence([
-      Animated.timing(boardAlertPulse, { toValue: 1, duration: 90, useNativeDriver: true }),
-      Animated.timing(boardAlertPulse, { toValue: 0.72, duration: 350, useNativeDriver: true }),
-      Animated.timing(boardAlertPulse, { toValue: 0.35, duration: 280, useNativeDriver: true }),
-      Animated.timing(boardAlertPulse, { toValue: 0, duration: 550, useNativeDriver: true }),
-    ]).start(() => setBoardAlert(false));
-    if (boardAlertTimerRef.current) clearTimeout(boardAlertTimerRef.current);
-    boardAlertTimerRef.current = setTimeout(() => setBoardAlert(false), 1800);
-  }
 
   useEffect(() => {
     if (!opponent || !level || raceOver || startIn > 0) return;
@@ -279,7 +261,7 @@ export function SpeedRace({
     if (newest == null) return;
     const name = opponent.name?.trim() || 'Opponent';
     setRivalFeed({ emoji: opponent.emoji || '👤', name, count: newest });
-    flashRaceAlert();
+    playSfx('heartBreak');
     if (rivalFeedTimerRef.current) clearTimeout(rivalFeedTimerRef.current);
     rivalFeedTimerRef.current = setTimeout(() => setRivalFeed(null), 2400);
   }, [level, opponent, opponentRemoved.length, raceOver, startIn]);
@@ -287,7 +269,6 @@ export function SpeedRace({
   useEffect(
     () => () => {
       if (rivalFeedTimerRef.current) clearTimeout(rivalFeedTimerRef.current);
-      if (boardAlertTimerRef.current) clearTimeout(boardAlertTimerRef.current);
     },
     [],
   );
@@ -590,7 +571,6 @@ export function SpeedRace({
     endedKeyRef.current = '';
     opponentMilestonesRef.current = new Set();
     setRivalFeed(null);
-    setBoardAlert(false);
     setWatchingOpponent(false);
     setNow(Date.now());
     serverConnectedRef.current = false;
@@ -699,7 +679,7 @@ export function SpeedRace({
               key={raceIntroKey}
               cellSize={cellSize}
               fitScreen
-              autoZoomAfterReveal
+              autoZoomAfterReveal={level.arrows.length > 30}
             >
               <View style={{ width: level.cols * cellSize, height: level.rows * cellSize }}>
                 <Board
@@ -752,9 +732,6 @@ export function SpeedRace({
           </Pressable>
         </View>
       )}
-      {raceHud && boardAlert ? (
-        <Animated.View pointerEvents="none" style={[styles.raceAlertFlash, { opacity: boardAlertPulse }]} />
-      ) : null}
       {raceHud && rivalFeed ? (
         <View style={[styles.rivalFeed, { backgroundColor: palette.ink }]} pointerEvents="none">
           <Text style={styles.rivalFeedEmoji}>{rivalFeed.emoji}</Text>
@@ -785,11 +762,6 @@ export function SpeedRace({
 
 const styles = StyleSheet.create({
   root: { flex: 1, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 12, position: 'relative' },
-  raceAlertFlash: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: '#C41E3A',
-    zIndex: 40,
-  },
   header: { flexDirection: 'row', minHeight: 44, alignItems: 'center', justifyContent: 'space-between' },
   back: { width: 44, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 18 },
   title: { flex: 1, textAlign: 'center', fontWeight: '900', fontSize: 19 },
