@@ -53,8 +53,8 @@ const SOLO_THEMES: Record<SoloThemeId, SoloTheme> = {
     label: 'Meadow',
     emoji: '🌾',
     tagline: 'Soft fields & gentle puzzles',
-    fromLevel: 1,
-    toLevel: 29,
+    fromLevel: 29,
+    toLevel: 59,
     surfaces: ['#FFF8E8', '#F5EDD8', '#EEF6E4', '#F8EDE8', '#E8F0FA'],
     stage: '#C9D8A8',
     accent: '#5C8A3C',
@@ -67,8 +67,8 @@ const SOLO_THEMES: Record<SoloThemeId, SoloTheme> = {
     label: 'Forest',
     emoji: '🌲',
     tagline: 'Deep woods & thicker boards',
-    fromLevel: 30,
-    toLevel: 59,
+    fromLevel: 60,
+    toLevel: 89,
     surfaces: ['#DFF0D8', '#C8E6C0', '#B8DDB0', '#A8D4A0', '#E2F0D4'],
     stage: '#6B9B6B',
     accent: '#2D6A4F',
@@ -81,8 +81,8 @@ const SOLO_THEMES: Record<SoloThemeId, SoloTheme> = {
     label: 'Winter',
     emoji: '❄️',
     tagline: 'Frost, ice arrows & chill',
-    fromLevel: 60,
-    toLevel: 89,
+    fromLevel: 90,
+    toLevel: 119,
     surfaces: ['#F0F8FF', '#E3F2FD', '#D6EBFA', '#E8F4FC', '#DCEEF8'],
     stage: '#8BB8D9',
     accent: '#1E6091',
@@ -95,8 +95,8 @@ const SOLO_THEMES: Record<SoloThemeId, SoloTheme> = {
     label: 'Desert',
     emoji: '🏜️',
     tagline: 'Sun-baked grids & heat',
-    fromLevel: 90,
-    toLevel: 119,
+    fromLevel: 120,
+    toLevel: 149,
     surfaces: ['#FFF3D6', '#F5E6C8', '#EBD4A8', '#F0DFB8', '#F8E8C8'],
     stage: '#D4A574',
     accent: '#C1440E',
@@ -109,7 +109,7 @@ const SOLO_THEMES: Record<SoloThemeId, SoloTheme> = {
     label: 'Ocean',
     emoji: '🌊',
     tagline: 'Tidal twists & deep dives',
-    fromLevel: 120,
+    fromLevel: 150,
     toLevel: SOLO_LEVEL_COUNT,
     surfaces: ['#D8F0FF', '#C5E3F6', '#B8DCF0', '#A8D4EC', '#E0F4FF'],
     stage: '#5BA4C9',
@@ -137,12 +137,13 @@ export function soloBeatClockSeconds(arrowCount: number): number {
   return 30;
 }
 
-export function soloThemeForLevel(levelNumber: number): SoloTheme {
+export function soloThemeForLevel(levelNumber: number): SoloTheme | null {
   const n = Math.max(1, Math.floor(levelNumber));
-  if (n < 30) return SOLO_THEMES.meadow;
-  if (n < 60) return SOLO_THEMES.forest;
-  if (n < 90) return SOLO_THEMES.winter;
-  if (n < 120) return SOLO_THEMES.desert;
+  if (n < 29) return null;
+  if (n < 60) return SOLO_THEMES.meadow;
+  if (n < 90) return SOLO_THEMES.forest;
+  if (n < 120) return SOLO_THEMES.winter;
+  if (n < 150) return SOLO_THEMES.desert;
   return SOLO_THEMES.ocean;
 }
 
@@ -166,6 +167,7 @@ export function soloArrowCount(levelNumber: number): number {
 
 export function soloSurface(levelNumber: number): string {
   const theme = soloThemeForLevel(levelNumber);
+  if (!theme) return '#FFFDF8';
   const step = Math.max(0, Math.floor(levelNumber) - 6);
   return theme.surfaces[step % theme.surfaces.length];
 }
@@ -375,16 +377,17 @@ function makeBossSoloLevel(levelNumber: number): Level {
       ...level,
       seed,
       surface: soloSurface(levelNumber),
-      shape: `${theme.emoji} Mega board`,
+      shape: `${theme ? `${theme.emoji} ` : ''}Mega board`,
     };
   }
   if (best && best.arrows.length >= count - 6) {
     lengthenToFill(best);
+    const theme = soloThemeForLevel(levelNumber);
     return {
       ...best,
       seed,
       surface: soloSurface(levelNumber),
-      shape: `${soloThemeForLevel(levelNumber).emoji} Mega board`,
+      shape: `${theme ? `${theme.emoji} ` : ''}Mega board`,
     };
   }
   throw new Error(`Could not generate boss solo level ${levelNumber}`);

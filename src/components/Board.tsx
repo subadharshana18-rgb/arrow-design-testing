@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { playArrowSlide, playSfx } from '../audio/sfx';
 import { ARROW_LAYER_POP_MS, layerRevealDelays } from '../game/arrowReveal';
-import { canExit, occupancy, withoutArrow } from '../game/engine';
+import { canExit, firstExitBlocker, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
+import { DELTA } from '../game/types';
 import { colors } from '../theme';
 import { ArrowGlyph } from './ArrowGlyph';
 
@@ -41,6 +42,8 @@ type Props = {
   onMiss?: () => void;
   /** Briefly lock repeated wrong taps while the miss feedback plays. */
   lockMissesDuringFeedback?: boolean;
+  /** Animate a blocked solo arrow hitting its first blocker before charging a heart. */
+  animateBlockedImpact?: boolean;
   onBusyChange?: (busy: boolean) => void;
   /** An arrow the other player already launched. Slide it off instead of deleting it. */
   releaseId?: string | null;
@@ -77,6 +80,15 @@ type WaterMotion = {
   y: number;
   radius: number;
   progress: Animated.Value;
+};
+
+type BlockedCollision = {
+  id: number;
+  arrow: Arrow;
+  distance: number;
+  duration: number;
+  impactX: number;
+  impactY: number;
 };
 
 function ArrowArrival({
@@ -149,6 +161,7 @@ export function Board({
   monochrome = false,
   viewerSeat,
   lockMissesDuringFeedback = false,
+  animateBlockedImpact = false,
   animateArrowsOnLoad = false,
   clearOnTap = 'end',
   deferQueuedTap = false,
@@ -156,12 +169,15 @@ export function Board({
   const [leaving, setLeaving] = useState<Arrow | null>(null);
   const [departure, setDeparture] = useState({ distance: 0, duration: 0 });
   const [waterMotion, setWaterMotion] = useState<WaterMotion | null>(null);
+  const [blockedCollision, setBlockedCollision] = useState<BlockedCollision | null>(null);
+  const [blockedImpact, setBlockedImpact] = useState<{ id: number; x: number; y: number } | null>(null);
   const [clearedArrowIds, setClearedArrowIds] = useState<{
     stamp: string;
     ids: Set<string>;
   } | null>(null);
   const missActiveRef = useRef(false);
   const missTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blockedCollisionIdRef = useRef(0);
   const arrowsRef = useRef(arrows);
   const pendingTapIdsRef = useRef<string[]>([]);
   const tokenRef = useRef(0);
@@ -326,7 +342,9 @@ export function Board({
   const line = surface ? 'rgba(22,22,26,0.1)' : '#E3DDD2';
   const revealDelays = useMemo(() => layerRevealDelays(level.arrows, level), [level]);
   const clearedIds = clearedArrowIds?.stamp === levelStamp ? clearedArrowIds.ids : NO_CLEARED_ARROWS;
-  const resting = arrows.filter((arrow) => arrow.id !== leaving?.id && !clearedIds.has(arrow.id));
+  const resting = arrows.filter(
+    (arrow) => arrow.id !== leaving?.id && arrow.id !== blockedCollision?.arrow.id && !clearedIds.has(arrow.id),
+  );
 
   function paint(arrow: Arrow) {
     if (arrow.id === hintId) return colors.teal;
@@ -342,7 +360,34 @@ export function Board({
     playArrowSlide(arrow.owner === seat ? 'self' : 'opponent');
   }
 
-  function reject(arrow?: Arrow) {
+  function reject(arrow?: Arrow, blocker?: Arrow) {
+    if (animateBlockedImpact && arrow && blocker) {
+      const step = DELTA[arrow.dir];
+      const head = arrow.cells[arrow.cells.length - 1];
+      const blockerDistance = blocker.cells.reduce((nearest, cell) => {
+        const distance = (cell.r - head.r) * step.r + (cell.c - head.c) * step.c;
+        return distance > 0 ? Math.min(nearest, distance) : nearest;
+      }, Infinity);
+      if (blockerDistance > 0) {
+        if (missActiveRef.current) return;
+        missActiveRef.current = true;
+        missTimeoutRef.current = setTimeout(() => {
+          missActiveRef.current = false;
+          missTimeoutRef.current = null;
+        }, 650);
+        const distance = Math.max(cellSize * 0.35, (blockerDistance - 0.45) * cellSize);
+        const id = ++blockedCollisionIdRef.current;
+        setBlockedCollision({
+          id,
+          arrow,
+          distance,
+          duration: Math.min(360, Math.max(140, (distance / (cellSize * 4)) * 1000)),
+          impactX: head.c * cellSize + cellSize / 2 + step.c * (blockerDistance - 0.5) * cellSize,
+          impactY: head.r * cellSize + cellSize / 2 + step.r * (blockerDistance - 0.5) * cellSize,
+        });
+        return;
+      }
+    }
     if (lockMissesDuringFeedback && arrow && onMiss) {
       if (missActiveRef.current) return;
       missActiveRef.current = true;
@@ -360,6 +405,7 @@ export function Board({
 
   function tap(id: string) {
     if (disabled || missActiveRef.current) return;
+    if (blockedCollision || blockedImpact) return;
     if (animatingRef.current) {
       if (clearOnTap === 'start' && !pendingTapIdsRef.current.includes(id)) {
         pendingTapIdsRef.current.push(id);
@@ -382,7 +428,7 @@ export function Board({
       }
       const occupied = occupancy(current);
       if (!canExit(arrow, occupied, level.rows, level.cols)) {
-        reject(arrow);
+        reject(arrow, firstExitBlocker(arrow, current, level.rows, level.cols) ?? undefined);
         return;
       }
     }
@@ -775,8 +821,120 @@ export function Board({
           onDone={() => departureDoneRef.current()}
         />
       ) : null}
+      {blockedCollision ? (
+        <BlockedArrowMotion
+          key={blockedCollision.id}
+          collision={blockedCollision}
+          cell={cellSize}
+          width={width}
+          height={height}
+          onImpact={() => {
+            setBlockedImpact({
+              id: blockedCollision.id,
+              x: blockedCollision.impactX,
+              y: blockedCollision.impactY,
+            });
+            playSfx('bump');
+          }}
+          onReturn={() => {
+            setBlockedCollision(null);
+            setBlockedImpact(null);
+            playSfx('heartBreak');
+            onMiss?.();
+          }}
+        />
+      ) : null}
+      {blockedImpact ? (
+        <BlockedCollisionBurst key={blockedImpact.id} x={blockedImpact.x} y={blockedImpact.y} />
+      ) : null}
 
     </View>
+  );
+}
+
+function BlockedArrowMotion({
+  collision,
+  cell,
+  width,
+  height,
+  onImpact,
+  onReturn,
+}: {
+  collision: BlockedCollision;
+  cell: number;
+  width: number;
+  height: number;
+  onImpact: () => void;
+  onReturn: () => void;
+}) {
+  const [travel, setTravel] = useState(0);
+  const callbacksRef = useRef({ onImpact, onReturn });
+
+  useEffect(() => {
+    callbacksRef.current = { onImpact, onReturn };
+  }, [onImpact, onReturn]);
+
+  useEffect(() => {
+    let frame = 0;
+    let startedAt: number | null = null;
+    let impactAt: number | null = null;
+    let impacted = false;
+    const returnDuration = Math.min(260, Math.max(160, collision.duration * 0.65));
+    const tick = (now: number) => {
+      if (startedAt == null) startedAt = now;
+      const progress = Math.min(1, (now - startedAt) / collision.duration);
+      if (progress < 1) {
+        setTravel(collision.distance * progress);
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+      if (!impacted) {
+        impacted = true;
+        impactAt = now;
+        setTravel(collision.distance);
+        callbacksRef.current.onImpact();
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+      const returnProgress = Math.min(1, (now - (impactAt ?? now)) / returnDuration);
+      setTravel(collision.distance * (1 - returnProgress));
+      if (returnProgress < 1) frame = requestAnimationFrame(tick);
+      else callbacksRef.current.onReturn();
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [collision.distance, collision.duration]);
+
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height, overflow: 'visible', zIndex: 22 }}>
+      <ArrowGlyph arrow={collision.arrow} cell={cell} width={width} height={height} color={colors.ink} travel={travel} />
+    </View>
+  );
+}
+
+function BlockedCollisionBurst({ x, y }: { x: number; y: number }) {
+  const [progress] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const animation = Animated.timing(progress, { toValue: 1, duration: 220, useNativeDriver: nativeDriver });
+    animation.start();
+    return () => animation.stop();
+  }, [progress]);
+
+  return (
+    <Animated.Text
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: x - 18,
+        top: y - 22,
+        zIndex: 23,
+        fontSize: 36,
+        opacity: progress.interpolate({ inputRange: [0, 0.45, 1], outputRange: [0, 1, 0] }),
+        transform: [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1.2] }) }],
+      }}
+    >
+      💥
+    </Animated.Text>
   );
 }
 

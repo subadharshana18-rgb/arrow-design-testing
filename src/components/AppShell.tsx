@@ -1076,7 +1076,7 @@ function Levels({
         const zoneTheme = soloThemeForLevel(level);
         return (
           <View key={level} style={{ alignItems: 'center', gap: 14 }}>
-            {themeStart ? (
+            {themeStart && zoneTheme ? (
               <View style={{ alignItems: 'center', gap: 6, maxWidth: 280 }}>
                 <View style={[styles.themeZoneChip, { backgroundColor: zoneTheme.accent }]}>
                   <Text style={{ fontSize: 18 }}>{zoneTheme.emoji}</Text>
@@ -2792,9 +2792,9 @@ function TapFinger({ x, y, cell }: { x: number; y: number; cell: number }) {
   );
 }
 
-const SOLO_THEME_MILESTONES = [30, 60, 90, 120];
+const SOLO_THEME_MILESTONES = [29, 60, 90, 120, 150];
 /** First level of each solo world — shown on the level list, not in-game on mobile. */
-const SOLO_THEME_ZONE_STARTS = [1, ...SOLO_THEME_MILESTONES];
+const SOLO_THEME_ZONE_STARTS = SOLO_THEME_MILESTONES;
 
 function SoloThemeBanner({ theme, compact }: { theme: SoloTheme; compact?: boolean }) {
   return (
@@ -3037,6 +3037,7 @@ function Game({
       }}
     >
       <Board
+        key={introKey}
         level={level}
         arrows={arrows}
         cellSize={cell}
@@ -3049,6 +3050,7 @@ function Game({
         lockMissesDuringFeedback
         onClear={removeArrow}
         clearOnTap="start"
+        animateBlockedImpact
         departPace="fast"
         touchBoost={1.5}
         tapSlop={20}
@@ -3083,7 +3085,7 @@ function Game({
 
   if (wide) {
     return (
-      <View style={[desk.game, { backgroundColor: soloTheme.stage }]}>
+      <View style={[desk.game, { backgroundColor: soloTheme?.stage ?? colors.bg }]}>
         <View style={[desk.gameSide, { backgroundColor: palette.card, borderColor: palette.soft }]}>
           <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.chip, { backgroundColor: palette.soft, alignSelf: 'flex-start' }]}>
             <Text style={[styles.chipText, { color: palette.ink }]}>Back</Text>
@@ -3094,7 +3096,7 @@ function Game({
             {daily ? (
               <Text style={{ color: palette.mute, fontWeight: '800' }}>🔥 Hard mode</Text>
             ) : (
-              <SoloThemeBanner theme={soloTheme} />
+              soloTheme ? <SoloThemeBanner theme={soloTheme} /> : null
             )}
             {bossLevel ? (
               <Text style={{ color: palette.mute, fontWeight: '800' }}>Mega board · {SOLO_BOSS_ARROW_COUNT} arrows</Text>
@@ -3122,7 +3124,7 @@ function Game({
               <View
                 style={[
                   styles.meterFill,
-                  { backgroundColor: soloTheme.accent, width: `${total === 0 ? 0 : (cleared / total) * 100}%` },
+                  { backgroundColor: soloTheme?.accent ?? colors.accent, width: `${total === 0 ? 0 : (cleared / total) * 100}%` },
                 ]}
               />
             </View>
@@ -3132,10 +3134,10 @@ function Game({
           </View>
         </View>
         <View
-          style={[desk.gameStage, { backgroundColor: soloTheme.stage }]}
+          style={[desk.gameStage, { backgroundColor: soloTheme?.stage ?? colors.bg }]}
           onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
         >
-          {!daily ? <SoloBoardTop theme={soloTheme} /> : null}
+          {!daily && soloTheme ? <SoloBoardTop theme={soloTheme} /> : null}
           <GameStageIntro introKey={introKey} style={styles.themeStage}>
             <BoardZoom
               cellSize={cell}
@@ -3159,7 +3161,7 @@ function Game({
     <View
       style={[
         styles.pad,
-        { flex: 1, paddingBottom: navSpace ? 96 : 24, position: 'relative', backgroundColor: soloTheme.stage },
+        { flex: 1, paddingBottom: navSpace ? 96 : 24, position: 'relative', backgroundColor: soloTheme?.stage ?? colors.bg },
       ]}
     >
       <GameChromeIntro introKey={introKey}>
@@ -3203,7 +3205,7 @@ function Game({
         ) : null}
       </GameChromeIntro>
       <View style={styles.stage} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
-        {!daily ? <SoloBoardTop theme={soloTheme} /> : null}
+        {!daily && soloTheme ? <SoloBoardTop theme={soloTheme} /> : null}
         <GameStageIntro introKey={introKey} style={styles.themeStage}>
           <BoardZoom
             cellSize={cell}
@@ -3224,7 +3226,7 @@ function Game({
           <View
             style={[
               styles.meterFill,
-              { backgroundColor: daily ? '#C1440E' : soloTheme.accent, width: `${total === 0 ? 0 : (cleared / total) * 100}%` },
+              { backgroundColor: daily ? '#C1440E' : (soloTheme?.accent ?? colors.accent), width: `${total === 0 ? 0 : (cleared / total) * 100}%` },
             ]}
           />
         </View>

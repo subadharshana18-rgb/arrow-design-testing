@@ -10,9 +10,21 @@ import {
   SOLO_BOSS_ARROW_COUNT,
   soloBeatClockSeconds,
   soloIsBossLevel,
+  soloSurface,
+  soloThemeForLevel,
   SOLO_LEVEL_COUNT,
 } from './generate';
 import { withRockets } from './rocket';
+
+assert.equal(soloThemeForLevel(1), null, 'solo levels 1–28 should have no world theme');
+assert.equal(soloThemeForLevel(28), null, 'level 28 should have no world theme');
+assert.equal(soloThemeForLevel(29)?.id, 'meadow', 'Meadow should start at level 29');
+assert.equal(soloThemeForLevel(59)?.id, 'meadow', 'Meadow should continue through level 59');
+assert.equal(soloThemeForLevel(60)?.id, 'forest', 'Forest should start at level 60');
+assert.equal(soloThemeForLevel(90)?.id, 'winter', 'Winter should start at level 90');
+assert.equal(soloThemeForLevel(120)?.id, 'desert', 'Desert should start at level 120');
+assert.equal(soloThemeForLevel(150)?.id, 'ocean', 'Ocean should start at level 150');
+assert.equal(soloSurface(28), '#FFFDF8', 'unthemed solo levels should use the neutral surface');
 
 function assertPlayable(label: string, level: ReturnType<typeof makeLevel>) {
   const filled = occupancy(level.arrows);
