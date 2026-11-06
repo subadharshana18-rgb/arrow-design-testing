@@ -44,6 +44,11 @@ type RaceRoom = {
 
 const OPPONENT_MILESTONES = [10, 20, 30, 40, 50];
 const BOT_MOVE_FALLBACK_MS = 1200;
+const BOT_NAMES = [
+  'Saravanan', 'Liam', 'Arlo', 'Ravi', 'Milan', 'Soren', 'Malik', 'Mateo', 'Kiran', 'Rafael',
+  'Magnus', 'Callum', 'Xavier', 'Nikolai', 'Leandro', 'Giovanni', 'Santiago', 'Alistair', 'Leonardo', 'Benjamin',
+];
+const BOT_EMOJIS = ['🚀', '🐯', '👑', '🐸', '🦊', '🐼', '🦄', '🐺'];
 
 /** Opponent may be server-driven or local fallback — never show as a bot in UI. */
 function isAutomatedOpponent(player: RacePlayer | undefined) {
@@ -198,10 +203,11 @@ export function SpeedRace({
     setSearching(false);
     setInQueue(false);
     setSecondsLeft(0);
-    setNote('Starting a bot match on this device.');
 
     const localId = `local:${Date.now()}`;
     const seed = Math.floor(Math.random() * 1_000_000_000);
+    const rivalName = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
+    const rivalEmoji = BOT_EMOJIS[Math.floor(Math.random() * BOT_EMOJIS.length)];
     const localRoom: RaceRoom = {
       code: `LOCAL-${Date.now()}`,
       seed,
@@ -214,7 +220,7 @@ export function SpeedRace({
       raceRemoved: { 1: [], 2: [] },
       players: [
         { id: localId, name: playerNameRef.current, emoji: '🚀', seat: 1 },
-        { id: `bot:${localId}`, name: 'Arrow Bot', emoji: '🤖', seat: 2, bot: true },
+        { id: `bot:${localId}`, name: rivalName, emoji: rivalEmoji, seat: 2, bot: true },
       ],
     };
     roomRef.current = localRoom;

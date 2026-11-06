@@ -64,13 +64,13 @@ CREATE TABLE IF NOT EXISTS level_stars (
   PRIMARY KEY (user_id, level)
 );
 
--- Online room: rocket, three-rocket, or duel.
+-- Online room modes and supported move clocks.
 CREATE TABLE IF NOT EXISTS matches (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   code TEXT NOT NULL,
   seed INTEGER NOT NULL,
-  mode TEXT NOT NULL CHECK (mode IN ('rocket', 'rocket3', 'duel')),
-  move_seconds INTEGER NOT NULL CHECK (move_seconds IN (0, 8, 12)),
+  mode TEXT NOT NULL CHECK (mode IN ('rocket', 'rocket3', 'duel', 'race')),
+  move_seconds INTEGER NOT NULL CHECK (move_seconds IN (0, 8, 10, 12)),
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'playing', 'finished')),
   winner_seat INTEGER CHECK (winner_seat IS NULL OR winner_seat IN (1, 2)),
   win_reason TEXT CHECK (win_reason IS NULL OR win_reason IN ('rocket', 'clear', 'hearts', 'stuck', 'leave', 'draw')),

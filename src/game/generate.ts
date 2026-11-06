@@ -1,6 +1,10 @@
 import { canExit, cellsForArrow, firstExitBlocker, occupancy, solve } from './engine';
-import { MULTIPLAYER_SHAPE_COUNT, duelShapeFromIndex } from './duelShapes';
-import { SHAPE_COLS, SHAPE_ROWS } from './shapes';
+import {
+  multiplayerDuelShapeFromIndex,
+  MULTIPLAYER_SHAPE_COUNT,
+  MULTIPLAYER_SHAPE_INDICES,
+} from './duelShapes';
+import { DUEL_COLS, DUEL_ROWS, fullGridMask, SHAPE_COLS, SHAPE_ROWS } from './shapes';
 import { Arrow, Cell, DELTA, Difficulty, Dir, Level } from './types';
 
 const DIRS: Dir[] = ['up', 'down', 'left', 'right'];
@@ -604,61 +608,92 @@ function lengthenToFill(level: Level, mask?: Set<string>): void {
   }
 }
 
-function buildMultiplayerLevelForCount(base: number, count: number): Level {
-  const start = ((base >>> 6) + count) % MULTIPLAYER_SHAPE_COUNT;
-  let lastBest = 0;
-  let lastShape = 'Rectangle';
+/**
+ * Shared online board: deterministic winding arrows use a rotating outline
+ * while keeping generation bounded on mobile and server.
+ */
+export function makeMultiplayerLevel(seed: number): Level {
+  const base = seed >>> 0;
+  const target = multiplayerArrowCount(base);
+  const preferredShape = base % MULTIPLAYER_SHAPE_COUNT;
+  let seedAttempt = 0;
 
-  for (let offset = 0; offset < MULTIPLAYER_SHAPE_COUNT; offset += 1) {
-    const shape = duelShapeFromIndex((start + offset) % MULTIPLAYER_SHAPE_COUNT);
-    lastShape = shape.name;
-    let best = 0;
-    const maxExtra = offset === 0 ? 900 : 320;
-    for (let extra = 0; extra < maxExtra; extra += 1) {
-      const level = generateSnakeLevel((base + extra) >>> 0, shape.rows, shape.cols, count, 5, 10, shape.mask);
-      if (level.arrows.length > best) best = level.arrows.length;
-      if (extra === 240 && best < count - 4) break;
-      if (level.arrows.length !== count) continue;
+  for (let shapeOffset = 0; shapeOffset < MULTIPLAYER_SHAPE_COUNT; shapeOffset += 1) {
+    const shapePosition = (preferredShape + shapeOffset) % MULTIPLAYER_SHAPE_COUNT;
+    const shape = multiplayerDuelShapeFromIndex(MULTIPLAYER_SHAPE_INDICES[shapePosition]);
+    const tries = shapeOffset === 0 || shape.name === 'Rectangle' ? 7 : 2;
+    const shapeArrowTarget = Math.max(MULTIPLAYER_MIN_ARROWS, target - shapeOffset * 8);
+    for (let attempt = 0; attempt < tries; attempt += 1) {
+      const arrowTarget = Math.max(MULTIPLAYER_MIN_ARROWS, shapeArrowTarget - attempt * 2);
+      const level = generateSnakeLevel(
+        (base + seedAttempt++ * 0x9e3779b1) >>> 0,
+        DUEL_ROWS,
+        DUEL_COLS,
+        arrowTarget,
+        5,
+        6,
+        shape.mask,
+      );
+      if (level.arrows.length < MULTIPLAYER_MIN_ARROWS || level.arrows.length % 2 !== 0) continue;
+
       lengthenToFill(level, shape.mask);
       const order = solve(level);
-      if (!order || order.length !== count) continue;
+      if (!order || order.length !== level.arrows.length) continue;
       const stepOf = new Map(order.map((id, index) => [id, index]));
+      for (const arrow of level.arrows) {
+        const step = stepOf.get(arrow.id);
+        if (step === undefined) throw new Error(`Missing multiplayer arrow in solution for seed ${seed}`);
+        arrow.owner = step % 2 === 0 ? 1 : 2;
+      }
       return {
         ...level,
         seed: base,
         shape: shape.name,
         mask: [...shape.mask],
-        arrows: level.arrows.map((arrow) => ({
-          ...arrow,
-          owner: (stepOf.get(arrow.id)! % 2 === 0 ? 1 : 2) as 1 | 2,
-        })),
       };
     }
-    lastBest = Math.max(lastBest, best);
   }
 
-  throw new Error(
-    `Could not place ${count} arrows for seed ${base} (best ${lastBest}, last shape ${lastShape})`,
-  );
+  return makeFallbackMultiplayerLevel(base, target);
 }
 
-/**
- * Tough shared board for 1v1 and Speed Race: 50–100 arrows, up to 20 outline shapes.
- * 1v1 clear order alternates owners (black / red).
- */
-export function makeMultiplayerLevel(seed: number): Level {
-  const base = seed >>> 0;
-  const target = multiplayerArrowCount(base);
-  for (let step = 0; step < 8; step += 1) {
-    const count = target - step * 2;
-    if (count < MULTIPLAYER_MIN_ARROWS) break;
-    try {
-      return buildMultiplayerLevelForCount(base, count);
-    } catch {
-      // Try a slightly smaller board when a shape cannot fit the target count.
+function makeFallbackMultiplayerLevel(seed: number, target: number): Level {
+  const arrows: Arrow[] = [];
+  const solutionOrder: string[] = [];
+
+  for (let col = 0; col < DUEL_COLS; col += 1) {
+    const columnArrowCount = Math.floor(target / DUEL_COLS) + (col < target % DUEL_COLS ? 1 : 0);
+    const dir: Dir = col % 2 === 0 ? 'up' : 'down';
+    const columnArrows: Arrow[] = [];
+
+    for (let slot = 0; slot < columnArrowCount; slot += 1) {
+      const start = Math.floor((slot * DUEL_ROWS) / columnArrowCount);
+      const end = Math.floor(((slot + 1) * DUEL_ROWS) / columnArrowCount) - 1;
+      const head = { r: dir === 'up' ? start : end, c: col };
+      const cells = cellsForArrow(head, dir, end - start + 1, DUEL_ROWS, DUEL_COLS);
+      if (!cells) continue;
+      const arrow = { id: `a${arrows.length + 1}`, dir, cells };
+      arrows.push(arrow);
+      columnArrows.push(arrow);
     }
+    const removalOrder = dir === 'up' ? columnArrows : columnArrows.reverse();
+    solutionOrder.push(...removalOrder.map((arrow) => arrow.id));
   }
-  throw new Error(`Could not place a multiplayer board for seed ${seed}`);
+
+  const level: Level = {
+    rows: DUEL_ROWS,
+    cols: DUEL_COLS,
+    seed,
+    shape: 'Rectangle',
+    mask: [...fullGridMask(DUEL_ROWS, DUEL_COLS)],
+    arrows: [],
+  };
+  const stepOf = new Map(solutionOrder.map((id, index) => [id, index]));
+  level.arrows = arrows.map((arrow) => ({
+    ...arrow,
+    owner: stepOf.get(arrow.id)! % 2 === 0 ? 1 : 2,
+  }));
+  return level;
 }
 
 /** @deprecated alias — use makeMultiplayerLevel */

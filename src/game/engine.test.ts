@@ -195,7 +195,7 @@ for (const seed of [1, 7, 99]) {
     }
     return false;
   });
-  assert.ok(bent.length >= half, `duel ${seed} should bend like a maze`);
+  assert.ok(bent.length >= half, `duel ${seed} should use winding solo-style arrows`);
   const area = duel.mask?.length ?? duel.rows * duel.cols;
   const filled = occupancy(duel.arrows).size / area;
   assert.ok(duel.shape, `duel ${seed} should have a shape`);
@@ -250,7 +250,13 @@ for (const seed of [1, 7, 99]) {
 
 assert.equal(DUEL_SHAPE_COUNT, 50);
 assert.equal(DUEL_SHAPE_NAMES.length, DUEL_SHAPE_COUNT);
-assert.equal(MULTIPLAYER_SHAPE_COUNT, 20);
+assert.equal(MULTIPLAYER_SHAPE_COUNT, 11);
+const multiplayerOutlines = new Set(
+  [0, 1, 2, 3, 4, 5, 7, 8, 10, 16, 19].map((seed) => makeDuelLevel(seed).shape),
+);
+assert.ok(multiplayerOutlines.size >= 10, 'multiplayer should use at least 10 distinct outlines');
+const fallbackBoard = makeDuelLevel(996119194);
+assert.ok(solve(fallbackBoard), 'known failing multiplayer seed should still produce a solvable board');
 
 assert.equal(soloBeatClockSeconds(10), 20);
 assert.equal(soloBeatClockSeconds(29), 39);

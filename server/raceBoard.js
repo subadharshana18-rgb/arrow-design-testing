@@ -19,9 +19,8 @@ function createRaceBoard(seed) {
   };
 }
 
-function raceLimitMsForSeed(seed) {
-  const board = createRaceBoard(seed);
-  return speedRaceLimitMs(board.arrows.length);
+function raceLimitMsForArrowCount(arrowCount) {
+  return speedRaceLimitMs(arrowCount);
 }
 
 function raceMoveIsLegal(board, removed, id) {
@@ -45,4 +44,4 @@ function raceMoveIsLegal(board, removed, id) {
   return true;
 }
 
-module.exports = { createRaceBoard, raceMoveIsLegal, raceLimitMsForSeed };
+module.exports = { createRaceBoard, raceMoveIsLegal, raceLimitMsForArrowCount };

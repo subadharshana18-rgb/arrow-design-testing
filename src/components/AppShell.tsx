@@ -2074,7 +2074,8 @@ type NetRoom = {
 };
 
 const ONLINE_SEARCH_SECONDS = 10;
-const ONLINE_LOCAL_FALLBACK_MS = ONLINE_SEARCH_SECONDS * 1000 + 2000;
+const ONLINE_LOCAL_FALLBACK_MS = ONLINE_SEARCH_SECONDS * 1000;
+const ONLINE_ROOM_EVENT_GRACE_MS = 250;
 const BOT_NAMES = [
   'Saravanan', 'Liam', 'Arlo', 'Ravi', 'Milan', 'Soren', 'Malik', 'Mateo', 'Kiran', 'Rafael',
   'Magnus', 'Callum', 'Xavier', 'Nikolai', 'Leandro', 'Giovanni', 'Santiago', 'Alistair', 'Leonardo', 'Benjamin',
@@ -2123,6 +2124,8 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const [leaveAsk, setLeaveAsk] = useState(false);
   const [entryPromptVisible, setEntryPromptVisible] = useState(false);
   const pendingEntryActionRef = useRef<(() => void) | null>(null);
+  const roomCodeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const roomCodeConnectHandlerRef = useRef<(() => void) | null>(null);
   myIdRef.current = myId;
 
   function clientOwnsBotMatch(current: NetRoom | null | undefined) {
@@ -2165,6 +2168,10 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   useEffect(() => {
     return () => {
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      if (roomCodeTimeoutRef.current) clearTimeout(roomCodeTimeoutRef.current);
+      if (roomCodeConnectHandlerRef.current) {
+        socketRef.current?.off('connect', roomCodeConnectHandlerRef.current);
+      }
       searchingRef.current = false;
       socketRef.current?.disconnect();
     };
@@ -2343,15 +2350,23 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     startLocalBotMatchRef.current = startLocalBotMatch;
   });
 
-  function armBotFallback() {
-    if (searchTimerRef.current) return;
+  function armBotFallback(reset = false) {
+    if (searchTimerRef.current) {
+      if (!reset) return;
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
     const attempt = searchAttemptRef.current;
+    const remainingSearchTime = Math.max(0, (searchDeadlineRef.current ?? Date.now()) - Date.now());
+    const delay = reset
+      ? remainingSearchTime + ONLINE_ROOM_EVENT_GRACE_MS
+      : ONLINE_LOCAL_FALLBACK_MS;
     searchTimerRef.current = setTimeout(() => {
       searchTimerRef.current = null;
       if (!searchingRef.current || localMatchRef.current || searchAttemptRef.current !== attempt) return;
       setSearchSeconds(0);
       startLocalBotMatchRef.current();
-    }, ONLINE_LOCAL_FALLBACK_MS);
+    }, delay);
   }
 
   function connectErrorNote() {
@@ -2360,6 +2375,17 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       return 'Cannot reach the game server. Run npm run server, then try again.';
     }
     return 'Cannot reach the game server. Check your connection and try again.';
+  }
+
+  function clearRoomCodeRequest() {
+    if (roomCodeTimeoutRef.current) {
+      clearTimeout(roomCodeTimeoutRef.current);
+      roomCodeTimeoutRef.current = null;
+    }
+    if (roomCodeConnectHandlerRef.current) {
+      socketRef.current?.off('connect', roomCodeConnectHandlerRef.current);
+      roomCodeConnectHandlerRef.current = null;
+    }
   }
 
   function connect() {
@@ -2389,9 +2415,13 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       if (searchingRef.current) armBotFallback();
     });
     socket.on('queue', () => {
-      if (searchingRef.current) setNote('');
+      if (searchingRef.current) {
+        setNote('');
+        armBotFallback(true);
+      }
     });
     socket.on('room', (next: NetRoom) => {
+      clearRoomCodeRequest();
       // Never let a late server room clobber an in-progress local bot match (breaks moves/timer).
       if (localMatchRef.current) return;
       if (!next?.started && !next?.code) return;
@@ -2426,6 +2456,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       setLobby('menu');
     });
     socket.on('error_msg', (message: string) => {
+      clearRoomCodeRequest();
       if (searchingRef.current) {
         clearSearchTimer();
         searchAttemptRef.current += 1;
@@ -2440,15 +2471,42 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     return socket;
   }
 
-  function createRoom() {
-    setNote('Connecting…');
+  function requestRoomCodeEvent(
+    event: 'create' | 'join',
+    payload: Record<string, string | number>,
+  ) {
+    clearRoomCodeRequest();
     const socket = connect();
     const send = () => {
-      setNote('');
-      socket.emit('create', { name: playerName, emoji: '🚀', mode: 'duel', moveSeconds: 0, coins: coinBalance() });
+      if (roomCodeConnectHandlerRef.current === send) {
+        socket.off('connect', send);
+        roomCodeConnectHandlerRef.current = null;
+      }
+      if (socketRef.current !== socket) return;
+      socket.emit(event, payload);
+      roomCodeTimeoutRef.current = setTimeout(() => {
+        clearRoomCodeRequest();
+        setNote('Room request timed out. Check your connection and try again.');
+      }, 12_000);
     };
-    if (socket.connected) send();
-    else socket.once('connect', send);
+
+    setNote('Connecting…');
+    if (socket.connected) {
+      send();
+    } else {
+      roomCodeConnectHandlerRef.current = send;
+      socket.on('connect', send);
+    }
+  }
+
+  function createRoom() {
+    requestRoomCodeEvent('create', {
+      name: playerName,
+      emoji: '🚀',
+      mode: 'duel',
+      moveSeconds: 0,
+      coins: coinBalance(),
+    });
   }
 
   function joinRoom() {
@@ -2458,14 +2516,12 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       return;
     }
 
-    setNote('Connecting…');
-    const socket = connect();
-    const send = () => {
-      setNote('');
-      socket.emit('join', { code: next, name: playerName, emoji: '🐯', coins: coinBalance() });
-    };
-    if (socket.connected) send();
-    else socket.once('connect', send);
+    requestRoomCodeEvent('join', {
+      code: next,
+      name: playerName,
+      emoji: '🐯',
+      coins: coinBalance(),
+    });
   }
 
   async function shareRoom(codeToShare: string) {

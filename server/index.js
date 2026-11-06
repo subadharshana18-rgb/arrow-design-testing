@@ -4,7 +4,7 @@ const cors = require('cors');
 const { Server } = require('socket.io');
 const { openDatabase, saveDatabase } = require('./db');
 const { registerAdmin, bootstrapAdmins, sendMail, smtpReady } = require('./admin');
-const { createRaceBoard, raceMoveIsLegal, raceLimitMsForSeed } = require('./raceBoard');
+const { createRaceBoard, raceMoveIsLegal, raceLimitMsForArrowCount } = require('./raceBoard');
 
 const MULTIPLAYER_HEARTS = 3;
 
@@ -710,7 +710,7 @@ function openRace(hostSocket, hostName, hostEmoji, guest) {
   const host = { id: hostSocket.id, name: hostName, emoji: hostEmoji, seat: 1, bot: false };
   const room = blankRoom(makeCode(), host, { mode: 'race', moveSeconds: 0 });
   room.raceArrows = createRaceBoard(room.seed);
-  room.raceLimitMs = raceLimitMsForSeed(room.seed);
+  room.raceLimitMs = raceLimitMsForArrowCount(room.raceArrows.arrows.length);
   room.raceStartAt = Date.now() + 2500;
   room.raceRemoved = { 1: [], 2: [] };
   room.started = true;

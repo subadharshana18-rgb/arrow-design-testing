@@ -1,8 +1,9 @@
 import { DUEL_COLS, DUEL_ROWS, type PuzzleShape } from './shapes';
 
 export const DUEL_SHAPE_COUNT = 50;
-/** Multiplayer 1v1 / Speed Race — rotate among the first N outline shapes. */
-export const MULTIPLAYER_SHAPE_COUNT = 20;
+/** Multiplayer outlines with enough playable area for winding arrows. */
+export const MULTIPLAYER_SHAPE_INDICES = [0, 1, 2, 3, 4, 5, 9, 10, 13, 14, 19] as const;
+export const MULTIPLAYER_SHAPE_COUNT = MULTIPLAYER_SHAPE_INDICES.length;
 
 export const DUEL_SHAPE_NAMES: string[] = [
   'Rectangle',
@@ -236,6 +237,7 @@ function maskForIndex(index: number): Set<string> {
 }
 
 const MIN_DUEL_MASK = 320;
+const MIN_MULTIPLAYER_MASK = 480;
 
 function ensurePlayable(mask: Set<string>): Set<string> {
   if (mask.size >= MIN_DUEL_MASK) return mask;
@@ -244,9 +246,36 @@ function ensurePlayable(mask: Set<string>): Set<string> {
   return mask;
 }
 
+function ensureMultiplayerPlayable(mask: Set<string>): Set<string> {
+  // Grow narrow outlines outward without turning them into a rectangular block.
+  while (mask.size < MIN_MULTIPLAYER_MASK) {
+    const expanded = new Set(mask);
+    for (const key of mask) {
+      const [row, col] = key.split(',').map(Number);
+      for (const [r, c] of [[row - 1, col], [row + 1, col], [row, col - 1], [row, col + 1]]) {
+        if (r >= 0 && c >= 0 && r < DUEL_ROWS && c < DUEL_COLS) expanded.add(`${r},${c}`);
+      }
+    }
+    if (expanded.size === mask.size) break;
+    for (const key of expanded) mask.add(key);
+  }
+  return mask;
+}
+
 export function duelShapeFromIndex(index: number): PuzzleShape {
   const i = Math.abs(index) % DUEL_SHAPE_COUNT;
   const mask = ensurePlayable(maskForIndex(i));
+  return {
+    name: DUEL_SHAPE_NAMES[i] ?? `Shape ${i + 1}`,
+    rows: DUEL_ROWS,
+    cols: DUEL_COLS,
+    mask,
+  };
+}
+
+export function multiplayerDuelShapeFromIndex(index: number): PuzzleShape {
+  const i = Math.abs(index) % DUEL_SHAPE_COUNT;
+  const mask = ensureMultiplayerPlayable(maskForIndex(i));
   return {
     name: DUEL_SHAPE_NAMES[i] ?? `Shape ${i + 1}`,
     rows: DUEL_ROWS,
