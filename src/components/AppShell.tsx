@@ -49,6 +49,7 @@ import { ArrowMark } from './ArrowMark';
 import { LegalLinks } from './LegalDocument';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
+import { MatchEntryPrompt } from './MatchEntryPrompt';
 import { PathGuideToggle } from './ArrowPathGuides';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
 import { GameBottomBanner, MultiplayerWaitAds } from './MultiplayerWaitAds';
@@ -2120,13 +2121,32 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const [lobby, setLobby] = useState<'menu' | 'code' | 'online'>('menu');
   const [searchSeconds, setSearchSeconds] = useState(ONLINE_SEARCH_SECONDS);
   const [leaveAsk, setLeaveAsk] = useState(false);
-  const shortOfCoins = !canAffordMatch(progress.coins);
+  const [entryPromptVisible, setEntryPromptVisible] = useState(false);
+  const pendingEntryActionRef = useRef<(() => void) | null>(null);
   myIdRef.current = myId;
 
   function clientOwnsBotMatch(current: NetRoom | null | undefined) {
     // Bot games must run locally. Socket-driven bot rooms left the board disabled when
     // launches were ignored (reconnect / asBot miss) and the turn never left the bot.
     return roomHasBot(current);
+  }
+
+  function requestMatchEntry(action: () => void) {
+    pendingEntryActionRef.current = action;
+    setEntryPromptVisible(true);
+  }
+
+  function confirmMatchEntry() {
+    if (!canAffordMatch(coinBalance())) return;
+    const action = pendingEntryActionRef.current;
+    pendingEntryActionRef.current = null;
+    setEntryPromptVisible(false);
+    action?.();
+  }
+
+  function cancelMatchEntry() {
+    pendingEntryActionRef.current = null;
+    setEntryPromptVisible(false);
   }
 
   useOnlineMatchPurse(
@@ -2421,10 +2441,6 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   function createRoom() {
-    if (!canAffordMatch()) {
-      setNote('You need 50 coins to play online.');
-      return;
-    }
     setNote('Connecting…');
     const socket = connect();
     const send = () => {
@@ -2442,10 +2458,6 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       return;
     }
 
-    if (!canAffordMatch()) {
-      setNote('You need 50 coins to play online.');
-      return;
-    }
     setNote('Connecting…');
     const socket = connect();
     const send = () => {
@@ -2465,10 +2477,6 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   function findOnline() {
-    if (!canAffordMatch()) {
-      setNote('You need 50 coins to play online.');
-      return;
-    }
     setNote('');
     setSearchSeconds(ONLINE_SEARCH_SECONDS);
     searchDeadlineRef.current = Date.now() + ONLINE_SEARCH_SECONDS * 1000;
@@ -2711,10 +2719,6 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   function requestRematch() {
-    if (!canAffordMatch()) {
-      setNote('You need 50 coins to play online.');
-      return;
-    }
     if (clientOwnsBotMatch(room) || localMatchRef.current || isLocalBotRoom(room)) {
       startLocalBotMatch();
       return;
@@ -2724,10 +2728,6 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   function acceptRematch() {
-    if (!canAffordMatch()) {
-      setNote('You need 50 coins to play online.');
-      return;
-    }
     socketRef.current?.emit('rematch-accept', { coins: coinBalance() });
   }
 
@@ -2845,10 +2845,10 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
             🪙 {progress.coins} · {MATCH_ENTRY_COINS} to play
           </Text>
-          <Pressable accessibilityRole="button" disabled={shortOfCoins} onPress={() => setLobby('code')} style={[styles.cta, { backgroundColor: '#2F6BFF', opacity: shortOfCoins ? 0.4 : 1 }]}>
+          <Pressable accessibilityRole="button" onPress={() => setLobby('code')} style={[styles.cta, { backgroundColor: '#2F6BFF' }]}>
             <Text style={[styles.ctaText, { color: '#fff' }]}>Room code</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" disabled={shortOfCoins} onPress={findOnline} style={[styles.cta, { backgroundColor: palette.ink, opacity: shortOfCoins ? 0.4 : 1 }]}>
+          <Pressable accessibilityRole="button" onPress={() => requestMatchEntry(findOnline)} style={[styles.cta, { backgroundColor: palette.ink }]}>
             <Text style={[styles.ctaText, { color: palette.paper }]}>Online player</Text>
           </Pressable>
         </View>
@@ -2871,10 +2871,10 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
             submitBehavior="submit"
             style={[styles.codeBox, { color: palette.ink, backgroundColor: palette.card, borderColor: palette.soft }]}
           />
-          <Pressable accessibilityRole="button" disabled={shortOfCoins} onPress={createRoom} style={[styles.cta, { backgroundColor: '#2F6BFF', opacity: shortOfCoins ? 0.4 : 1 }]}>
+          <Pressable accessibilityRole="button" onPress={() => requestMatchEntry(createRoom)} style={[styles.cta, { backgroundColor: '#2F6BFF' }]}>
             <Text style={[styles.ctaText, { color: '#fff' }]}>New</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" disabled={shortOfCoins} onPress={joinRoom} style={[styles.cta, { backgroundColor: palette.ink, opacity: shortOfCoins ? 0.4 : 1 }]}>
+          <Pressable accessibilityRole="button" onPress={() => requestMatchEntry(joinRoom)} style={[styles.cta, { backgroundColor: palette.ink }]}>
             <Text style={[styles.ctaText, { color: palette.paper }]}>Join</Text>
           </Pressable>
         </View>
@@ -2975,6 +2975,16 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
         onLeave={confirmLeave}
         onCancel={() => setLeaveAsk(false)}
       />
+      <MatchEntryPrompt
+        visible={entryPromptVisible}
+        balance={progress.coins}
+        onConfirm={confirmMatchEntry}
+        onCancel={cancelMatchEntry}
+        cardColor={palette.card}
+        inkColor={palette.ink}
+        softColor={palette.soft}
+        accentColor={palette.acc}
+      />
       <MatchEndSheet
         visible={Boolean(room?.started && (room.winnerId || room.winReason === 'draw'))}
         won={Boolean(winner && winner.id === myId)}
@@ -2983,8 +2993,8 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
         palette={palette}
         myId={myId}
         rematch={room?.rematch ?? null}
-        onRematch={requestRematch}
-        onAcceptRematch={acceptRematch}
+        onRematch={() => requestMatchEntry(requestRematch)}
+        onAcceptRematch={() => requestMatchEntry(acceptRematch)}
         onDeclineRematch={declineRematch}
         onDone={exitMatch}
       />

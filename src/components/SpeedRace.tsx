@@ -14,7 +14,7 @@ import {
 } from '../game/speedRace';
 import { matchResultLabel, useOnlineMatchPurse } from '../game/matchPurse';
 import { MULTIPLAYER_HEARTS, type Seat, type WinReason } from '../theme';
-import { canAffordMatch, coinBalance } from '../progress';
+import { canAffordMatch, coinBalance, useProgress } from '../progress';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
@@ -23,6 +23,7 @@ import { GameChromeIntro, GameStageIntro } from './GameStageIntro';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
 import { GameBottomBanner, MultiplayerWaitAds } from './MultiplayerWaitAds';
 import { LeaveConfirm } from './LeaveConfirm';
+import { MatchEntryPrompt } from './MatchEntryPrompt';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { io, type Socket } from 'socket.io-client';
 
@@ -120,7 +121,7 @@ export function SpeedRace({
   const playerName = user?.name || 'Player';
   const playerNameRef = useRef(playerName);
   playerNameRef.current = playerName;
-  const hasEntryCoins = canAffordMatch(coinBalance());
+  const progress = useProgress();
   const socketRef = useRef<Socket | null>(null);
   const roomRef = useRef<RaceRoom | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -128,15 +129,17 @@ export function SpeedRace({
   const [room, setRoom] = useState<RaceRoom | null>(null);
   const [myId, setMyId] = useState('');
   const [botReleaseId, setBotReleaseId] = useState<string | null>(null);
-  const [searching, setSearching] = useState(hasEntryCoins);
+  const [searching, setSearching] = useState(true);
   const searchingRef = useRef(searching);
   searchingRef.current = searching;
+  const [entryConfirmed, setEntryConfirmed] = useState(false);
+  const [entryPromptVisible, setEntryPromptVisible] = useState(true);
   const [secondsLeft, setSecondsLeft] = useState(RACE_QUEUE_SECONDS);
   const [serverReachable, setServerReachable] = useState(false);
   const [inQueue, setInQueue] = useState(false);
   const serverConnectedRef = useRef(false);
   const [now, setNow] = useState(0);
-  const [note, setNote] = useState(hasEntryCoins ? '' : 'You need 50 coins to play online.');
+  const [note, setNote] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [watchingOpponent, setWatchingOpponent] = useState(false);
   const [rivalFeed, setRivalFeed] = useState<{ emoji: string; name: string; count: number } | null>(null);
@@ -281,27 +284,60 @@ export function SpeedRace({
   );
 
   useEffect(() => {
+    if (!entryConfirmed) return;
     if (!canAffordMatch(coinBalance())) return;
     const attemptId = ++searchAttemptRef.current;
     const socket = io(apiBase(), SOCKET_OPTIONS);
     socketRef.current = socket;
+    let countdown: ReturnType<typeof setInterval> | null = null;
+    const stopCountdown = () => {
+      if (!countdown) return;
+      clearInterval(countdown);
+      countdown = null;
+    };
 
     const startOfflineFallback = () => {
       if (searchAttemptRef.current !== attemptId || roomRef.current?.started) return;
-      if (serverConnectedRef.current) return;
-      setSearching(false);
-      setInQueue(false);
-      setNote(
-        Platform.OS === 'web'
-          ? `No game server at ${apiBase()}. Run npm run server in another terminal, then Try again.`
-          : 'Cannot reach the game server. Check your connection and try again.',
-      );
+      searchAttemptRef.current += 1;
+      searchTimerRef.current = null;
+      stopCountdown();
+      socket.emit('race-queue-leave');
       socket.disconnect();
       if (socketRef.current === socket) socketRef.current = null;
+      serverConnectedRef.current = false;
+      setServerReachable(false);
+      setSearching(false);
+      setInQueue(false);
+      setSecondsLeft(0);
+      setNote('No match server response. Starting a bot match on this device.');
+
+      const localId = `local:${Date.now()}`;
+      const seed = Math.floor(Math.random() * 1_000_000_000);
+      const localRoom: RaceRoom = {
+        code: `LOCAL-${Date.now()}`,
+        seed,
+        mode: 'race',
+        started: true,
+        winnerId: null,
+        winReason: null,
+        raceStartAt: Date.now() + 2500,
+        raceLimitMs: speedRaceLimitMs(makeQuickDuelLevel(seed).arrows.length),
+        raceRemoved: { 1: [], 2: [] },
+        players: [
+          { id: localId, name: playerNameRef.current, emoji: '🚀', seat: 1 },
+          { id: `bot:${localId}`, name: 'Arrow Bot', emoji: '🤖', seat: 2, bot: true },
+        ],
+      };
+      roomRef.current = localRoom;
+      setRoom(localRoom);
+      setMyId(localId);
+      setNow(Date.now());
     };
 
     const applyRoom = (next: RaceRoom) => {
+      if (searchAttemptRef.current !== attemptId) return;
       if (next?.mode !== 'race' || !next.started) return;
+      stopCountdown();
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       searchTimerRef.current = null;
       let merged = mergeRaceRoomFromServer(next, roomRef.current, socket.id);
@@ -340,8 +376,8 @@ export function SpeedRace({
       );
     };
 
-    searchTimerRef.current = setTimeout(startOfflineFallback, RACE_QUEUE_SECONDS * 1000 + 4000);
-    const countdown = setInterval(() => {
+    searchTimerRef.current = setTimeout(startOfflineFallback, RACE_QUEUE_SECONDS * 1000 + 2000);
+    countdown = setInterval(() => {
       setSecondsLeft((value) => Math.max(0, value - 1));
       setNow(Date.now());
     }, 1000);
@@ -364,9 +400,6 @@ export function SpeedRace({
     socket.on('queue', () => {
       setInQueue(true);
       setSecondsLeft(RACE_QUEUE_SECONDS);
-      // setNote('Waiting for another real player…');
-      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-      searchTimerRef.current = null;
     });
     socket.on('room', applyRoom);
     socket.on('connect_error', () => {
@@ -378,7 +411,9 @@ export function SpeedRace({
       setServerReachable(false);
     });
     socket.on('error_msg', (message: string) => {
+      stopCountdown();
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
       setSearching(false);
       setInQueue(false);
       setNote(message);
@@ -389,7 +424,7 @@ export function SpeedRace({
     });
 
     return () => {
-      clearInterval(countdown);
+      stopCountdown();
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       const liveOnline =
         roomRef.current?.started &&
@@ -403,7 +438,7 @@ export function SpeedRace({
       socket.disconnect();
       if (socketRef.current === socket) socketRef.current = null;
     };
-  }, [attempt]);
+  }, [attempt, entryConfirmed]);
 
   useEffect(() => {
     if (!room?.started || raceOver) return;
@@ -538,6 +573,12 @@ export function SpeedRace({
   }
 
   function requestBack() {
+    if (entryPromptVisible) {
+      setEntryPromptVisible(false);
+      setSearching(false);
+      onBack();
+      return;
+    }
     if (leaveAsk) {
       setLeaveAsk(false);
       return;
@@ -563,11 +604,6 @@ export function SpeedRace({
   }, [leaveAsk, raceOver, searching, room?.started]);
 
   function raceAgain() {
-    if (!canAffordMatch()) {
-      setSearching(false);
-      setNote('You need 50 coins to play online.');
-      return;
-    }
     socketRef.current?.emit('race-queue-leave');
     socketRef.current?.disconnect();
     socketRef.current = null;
@@ -587,8 +623,19 @@ export function SpeedRace({
     setServerReachable(false);
     setInQueue(false);
     setSearching(true);
+    setEntryConfirmed(false);
+    setEntryPromptVisible(true);
     setSecondsLeft(RACE_QUEUE_SECONDS);
     setNote('');
+    setAttempt((value) => value + 1);
+  }
+
+  function confirmRaceEntry() {
+    if (!canAffordMatch(coinBalance())) return;
+    setEntryPromptVisible(false);
+    setEntryConfirmed(true);
+    setSearching(true);
+    setSecondsLeft(RACE_QUEUE_SECONDS);
     setAttempt((value) => value + 1);
   }
 
@@ -768,6 +815,20 @@ export function SpeedRace({
         }
         onLeave={confirmLeave}
         onCancel={() => setLeaveAsk(false)}
+      />
+      <MatchEntryPrompt
+        visible={entryPromptVisible}
+        balance={progress.coins}
+        onConfirm={confirmRaceEntry}
+        onCancel={() => {
+          setEntryPromptVisible(false);
+          setSearching(false);
+          onBack();
+        }}
+        cardColor={palette.card}
+        inkColor={palette.ink}
+        softColor={palette.soft}
+        accentColor={palette.acc}
       />
     </View>
   );

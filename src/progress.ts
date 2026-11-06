@@ -324,8 +324,9 @@ export const DAILY_GIFT_COINS = 50;
 /** Paid once each time the 7-day streak row fills. */
 export const WEEK_BONUS_COINS = 100;
 export const MATCH_ENTRY_COINS = 50;
-export const MATCH_WIN_COINS = 100;
+export const MATCH_WIN_COINS = 50;
 export const MATCH_DRAW_COINS = 50;
+export const MATCH_AD_REWARD_COINS = 50;
 
 export type MatchResult = 'win' | 'lose' | 'draw';
 
@@ -335,6 +336,10 @@ export function canAffordMatch(coins = state.coins) {
 
 export function coinBalance() {
   return state.coins;
+}
+
+export function grantMatchAdCoins() {
+  patchProgress({ coins: state.coins + MATCH_AD_REWARD_COINS });
 }
 
 export const ERASER_PRICE = 30;

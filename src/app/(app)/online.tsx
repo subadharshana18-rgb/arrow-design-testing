@@ -15,6 +15,7 @@ import { io, Socket } from 'socket.io-client';
 import { playSfx } from '../../audio/sfx';
 import { SharedDuel } from '../../components/SharedDuel';
 import { GameBottomBanner } from '../../components/MultiplayerWaitAds';
+import { MatchEntryPrompt } from '../../components/MatchEntryPrompt';
 import { Button, Chip, TopBar } from '../../components/ui';
 import { duelMoveSecondsForUi, duelTurnDeadlineForUi, normalizeWebHumanDuelRoom } from '../../game/duelClock';
 import { makeQuickDuelLevel } from '../../game/quickDuel';
@@ -89,6 +90,7 @@ export default function OnlineScreen() {
   const params = useLocalSearchParams<{ code?: string | string[] }>();
   const socketRef = useRef<Socket | null>(null);
   const packedRef = useRef<{ rocketIds: string[] } | null>(null);
+  const pendingEntryActionRef = useRef<(() => void) | null>(null);
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState<string>('🚀');
   const [serverUrl, setServerUrl] = useState(apiBase());
@@ -99,8 +101,26 @@ export default function OnlineScreen() {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [error, setError] = useState('');
   const [myId, setMyId] = useState('');
+  const [entryPromptVisible, setEntryPromptVisible] = useState(false);
   const progress = useProgress();
-  const shortOfCoins = !canAffordMatch(progress.coins);
+
+  function requestMatchEntry(action: () => void) {
+    pendingEntryActionRef.current = action;
+    setEntryPromptVisible(true);
+  }
+
+  function confirmMatchEntry() {
+    if (!canAffordMatch(coinBalance())) return;
+    const action = pendingEntryActionRef.current;
+    pendingEntryActionRef.current = null;
+    setEntryPromptVisible(false);
+    action?.();
+  }
+
+  function cancelMatchEntry() {
+    pendingEntryActionRef.current = null;
+    setEntryPromptVisible(false);
+  }
 
   useEffect(() => {
     const incomingCode = Array.isArray(params.code) ? params.code[0] : params.code;
@@ -153,10 +173,6 @@ export default function OnlineScreen() {
   }
 
   function createRoom() {
-    if (!canAffordMatch()) {
-      setError('You need 50 coins to play online.');
-      return;
-    }
     const socket = ensureSocket();
     const send = () =>
       socket.emit('create', {
@@ -177,10 +193,6 @@ export default function OnlineScreen() {
       return;
     }
 
-    if (!canAffordMatch()) {
-      setError('You need 50 coins to play online.');
-      return;
-    }
     const socket = ensureSocket();
     const send = () => socket.emit('join', { code, name: name.trim() || 'Player 2', emoji, coins: coinBalance() });
     if (socket.connected) send();
@@ -241,19 +253,11 @@ export default function OnlineScreen() {
     packed.rocketIds.join('|') !== room.rocketIds.join('|');
 
   function askRematch() {
-    if (!canAffordMatch()) {
-      setError('You need 50 coins to play online.');
-      return;
-    }
     setError('Waiting for opponent…');
     socketRef.current?.emit('rematch-ask', { coins: coinBalance() });
   }
 
   function acceptRematch() {
-    if (!canAffordMatch()) {
-      setError('You need 50 coins to play online.');
-      return;
-    }
     socketRef.current?.emit('rematch-accept', { coins: coinBalance() });
   }
 
@@ -270,10 +274,6 @@ export default function OnlineScreen() {
   }
 
   function startMatch() {
-    if (!canAffordMatch()) {
-      setError('You need 50 coins to play online.');
-      return;
-    }
     const ids = packedRef.current?.rocketIds ?? [];
     socketRef.current?.emit('start', { rocketIds: ids, coins: coinBalance() });
   }
@@ -345,10 +345,10 @@ export default function OnlineScreen() {
                 On a phone, replace localhost with your computer&apos;s address. Start it with npm run server.
               </Text>
               <Text style={styles.hint}>
-                Each player spends {MATCH_ENTRY_COINS} coins when the match starts. The winner receives 100. A draw
+                Each player spends {MATCH_ENTRY_COINS} coins when the match starts. A winner gets their 50 back. A draw
                 returns 50 to each player. You have {progress.coins} coins.
               </Text>
-              <Button label="Create room" onPress={createRoom} disabled={shortOfCoins} />
+              <Button label="Create room" onPress={() => requestMatchEntry(createRoom)} />
               <Text style={styles.or}>or join</Text>
               <TextInput
                 value={joinCode}
@@ -360,7 +360,7 @@ export default function OnlineScreen() {
                 maxLength={4}
                 style={[styles.input, styles.codeInput]}
               />
-              <Button label="Join room" tone="blue" onPress={joinRoom} disabled={shortOfCoins} />
+              <Button label="Join room" tone="blue" onPress={() => requestMatchEntry(joinRoom)} />
             </ScrollView>
           ) : null}
 
@@ -455,8 +455,8 @@ export default function OnlineScreen() {
               {host ? (
                 <Button
                   label={room.players.length < 2 ? 'Waiting for player 2' : 'Start match'}
-                  disabled={room.players.length < 2 || shortOfCoins}
-                  onPress={startMatch}
+                  disabled={room.players.length < 2}
+                  onPress={() => requestMatchEntry(startMatch)}
                 />
               ) : (
                 <Text style={styles.hint}>Waiting for the host to start.</Text>
@@ -474,14 +474,14 @@ export default function OnlineScreen() {
                     <>
                       <Text style={styles.bannerWait}>Opponent wants a rematch ({rematchSeconds}s)</Text>
                       <View style={styles.rematchRow}>
-                        <Button label="Accept" tone="primary" onPress={acceptRematch} />
+                        <Button label="Accept" tone="primary" onPress={() => requestMatchEntry(acceptRematch)} />
                         <Button label="Decline" tone="ghost" onPress={declineRematch} />
                       </View>
                     </>
                   ) : iAskedRematch ? (
                     <Text style={styles.bannerWait}>Waiting for opponent… ({rematchSeconds}s)</Text>
                   ) : (
-                    <Button label="Rematch" tone="primary" onPress={askRematch} />
+                    <Button label="Rematch" tone="primary" onPress={() => requestMatchEntry(askRematch)} />
                   )}
                 </View>
               ) : null}
@@ -519,6 +519,16 @@ export default function OnlineScreen() {
           {room?.started ? <GameBottomBanner ink={colors.muted} soft={colors.line} /> : null}
         </View>
       </KeyboardAvoidingView>
+      <MatchEntryPrompt
+        visible={entryPromptVisible}
+        balance={progress.coins}
+        onConfirm={confirmMatchEntry}
+        onCancel={cancelMatchEntry}
+        cardColor={colors.card}
+        inkColor={colors.ink}
+        softColor={colors.line}
+        accentColor={colors.accent}
+      />
     </SafeAreaView>
   );
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { applyDailyLogin, applyGameClear, buyEraser, claimDailyGift, coinBalance, consumeEraser, grantSignupCoins, resetProgress, settleMatchEntry, settleMatchPayout, type Progress } from './progress';
+import { applyDailyLogin, applyGameClear, buyEraser, claimDailyGift, coinBalance, consumeEraser, grantMatchAdCoins, grantSignupCoins, resetProgress, settleMatchEntry, settleMatchPayout, type Progress } from './progress';
 
 function fresh(): Progress {
   return {
@@ -80,7 +80,7 @@ assert.equal(coinBalance(), 450);
 assert.equal(settleMatchEntry('room:1'), 'already');
 assert.equal(coinBalance(), 450);
 assert.equal(settleMatchPayout('room:1', 'win'), true);
-assert.equal(coinBalance(), 550);
+assert.equal(coinBalance(), 500);
 
 resetProgress();
 grantSignupCoins('bea');
@@ -97,6 +97,8 @@ assert.equal(coinBalance(), 500);
 resetProgress();
 assert.equal(settleMatchEntry('poor'), 'short');
 assert.equal(coinBalance(), 0);
+grantMatchAdCoins();
+assert.equal(coinBalance(), 50);
 
 resetProgress();
 assert.equal(claimDailyGift('Mon'), true);
