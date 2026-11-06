@@ -2074,7 +2074,7 @@ type NetRoom = {
 };
 
 const ONLINE_SEARCH_SECONDS = 10;
-const ONLINE_LOCAL_FALLBACK_MS = ONLINE_SEARCH_SECONDS * 1000;
+const ONLINE_LOCAL_FALLBACK_MS = ONLINE_SEARCH_SECONDS * 1000 + 2000;
 const BOT_NAMES = [
   'Saravanan', 'Liam', 'Arlo', 'Ravi', 'Milan', 'Soren', 'Malik', 'Mateo', 'Kiran', 'Rafael',
   'Magnus', 'Callum', 'Xavier', 'Nikolai', 'Leandro', 'Giovanni', 'Santiago', 'Alistair', 'Leonardo', 'Benjamin',
@@ -2381,8 +2381,8 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
         socket.emit('queue', { name: playerName, emoji: '🚀', coins: coinBalance() });
       }
     });
-    socket.on('connect_error', () => {
-      setNote(connectErrorNote());
+    socket.on('connect_error', (error) => {
+      setNote(`${connectErrorNote()} (${error.message})`);
       if (searchingRef.current) armBotFallback();
     });
     socket.on('disconnect', () => {
@@ -2885,10 +2885,10 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
             <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22, textAlign: 'center' }}>
               {searchSeconds > 0 ? `Finding a player… ${searchSeconds}s` : 'No player found yet'}
             </Text>
-            {searchSeconds === 0 ? (
-              <Pressable accessibilityRole="button" onPress={startLocalBotMatch} style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}>
-                <Text style={[styles.ctaText, { color: palette.paper }]}>Start match now</Text>
-              </Pressable>
+            {note ? (
+              <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 14, textAlign: 'center' }}>
+                {note}
+              </Text>
             ) : null}
             <Pressable accessibilityRole="button" onPress={cancelSearch} style={[styles.cta, { backgroundColor: palette.soft, alignSelf: 'stretch' }]}>
               <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>

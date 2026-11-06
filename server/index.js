@@ -727,7 +727,8 @@ function openRace(hostSocket, hostName, hostEmoji, guest) {
   io.sockets.sockets.get(guest.id)?.join(room.code);
   markMatch(room, 'playing');
   armRaceClock(room);
-  broadcast(room);
+  hostSocket.emit('room', publicRoom(room));
+  if (!guest.bot) io.sockets.sockets.get(guest.id)?.emit('room', publicRoom(room));
 }
 
 function pairRace(socket, name, emoji) {
@@ -782,7 +783,8 @@ function openDuel(hostSocket, hostName, hostEmoji, guest) {
   }
   if (!guest.bot) io.sockets.sockets.get(guest.id)?.join(room.code);
   beginDuel(room);
-  broadcast(room);
+  hostSocket.emit('room', publicRoom(room));
+  if (!guest.bot) io.sockets.sockets.get(guest.id)?.emit('room', publicRoom(room));
 }
 
 function pairQueued(socket, name, emoji) {

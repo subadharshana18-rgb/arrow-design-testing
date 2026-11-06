@@ -149,8 +149,8 @@ export default function OnlineScreen() {
       setMyId(socket.id ?? '');
       setError('');
     });
-    socket.on('connect_error', () => {
-      setError('Cannot reach the server. Run npm run server, then try again.');
+    socket.on('connect_error', (error) => {
+      setError(`Cannot reach ${serverUrl.trim()}: ${error.message}`);
     });
     socket.on('room', (next: RoomState) => {
       setRoom(next.mode === 'duel' ? normalizeWebHumanDuelRoom(next) : next);

@@ -125,6 +125,7 @@ export function SpeedRace({
   const socketRef = useRef<Socket | null>(null);
   const roomRef = useRef<RaceRoom | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const searchAttemptRef = useRef(0);
   const [room, setRoom] = useState<RaceRoom | null>(null);
   const [myId, setMyId] = useState('');
@@ -172,6 +173,55 @@ export function SpeedRace({
       setNote(matchResultLabel(result));
     },
   );
+
+  function stopQueueCountdown() {
+    if (!countdownRef.current) return;
+    clearInterval(countdownRef.current);
+    countdownRef.current = null;
+  }
+
+  function startLocalBotRace(expectedAttempt = searchAttemptRef.current) {
+    if (searchAttemptRef.current !== expectedAttempt || roomRef.current?.started) return;
+    searchAttemptRef.current += 1;
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = null;
+    stopQueueCountdown();
+
+    const socket = socketRef.current;
+    socket?.emit('race-queue-leave');
+    socket?.disconnect();
+    if (socketRef.current === socket) socketRef.current = null;
+
+    serverConnectedRef.current = false;
+    searchingRef.current = false;
+    setServerReachable(false);
+    setSearching(false);
+    setInQueue(false);
+    setSecondsLeft(0);
+    setNote('Starting a bot match on this device.');
+
+    const localId = `local:${Date.now()}`;
+    const seed = Math.floor(Math.random() * 1_000_000_000);
+    const localRoom: RaceRoom = {
+      code: `LOCAL-${Date.now()}`,
+      seed,
+      mode: 'race',
+      started: true,
+      winnerId: null,
+      winReason: null,
+      raceStartAt: Date.now() + 2500,
+      raceLimitMs: speedRaceLimitMs(makeQuickDuelLevel(seed).arrows.length),
+      raceRemoved: { 1: [], 2: [] },
+      players: [
+        { id: localId, name: playerNameRef.current, emoji: '🚀', seat: 1 },
+        { id: `bot:${localId}`, name: 'Arrow Bot', emoji: '🤖', seat: 2, bot: true },
+      ],
+    };
+    roomRef.current = localRoom;
+    setRoom(localRoom);
+    setMyId(localId);
+    setNow(Date.now());
+  }
 
   const seed = room?.seed;
   const level = useMemo(() => (seed == null ? null : makeQuickDuelLevel(seed)), [seed]);
@@ -289,55 +339,16 @@ export function SpeedRace({
     const attemptId = ++searchAttemptRef.current;
     const socket = io(apiBase(), SOCKET_OPTIONS);
     socketRef.current = socket;
-    let countdown: ReturnType<typeof setInterval> | null = null;
-    const stopCountdown = () => {
-      if (!countdown) return;
-      clearInterval(countdown);
-      countdown = null;
-    };
 
     const startOfflineFallback = () => {
       if (searchAttemptRef.current !== attemptId || roomRef.current?.started) return;
-      searchAttemptRef.current += 1;
-      searchTimerRef.current = null;
-      stopCountdown();
-      socket.emit('race-queue-leave');
-      socket.disconnect();
-      if (socketRef.current === socket) socketRef.current = null;
-      serverConnectedRef.current = false;
-      setServerReachable(false);
-      setSearching(false);
-      setInQueue(false);
-      setSecondsLeft(0);
-      setNote('No match server response. Starting a bot match on this device.');
-
-      const localId = `local:${Date.now()}`;
-      const seed = Math.floor(Math.random() * 1_000_000_000);
-      const localRoom: RaceRoom = {
-        code: `LOCAL-${Date.now()}`,
-        seed,
-        mode: 'race',
-        started: true,
-        winnerId: null,
-        winReason: null,
-        raceStartAt: Date.now() + 2500,
-        raceLimitMs: speedRaceLimitMs(makeQuickDuelLevel(seed).arrows.length),
-        raceRemoved: { 1: [], 2: [] },
-        players: [
-          { id: localId, name: playerNameRef.current, emoji: '🚀', seat: 1 },
-          { id: `bot:${localId}`, name: 'Arrow Bot', emoji: '🤖', seat: 2, bot: true },
-        ],
-      };
-      roomRef.current = localRoom;
-      setRoom(localRoom);
-      setMyId(localId);
-      setNow(Date.now());
+      startLocalBotRace(attemptId);
     };
 
     const applyRoom = (next: RaceRoom) => {
       if (searchAttemptRef.current !== attemptId) return;
       if (next?.mode !== 'race' || !next.started) return;
-      stopCountdown();
+      stopQueueCountdown();
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       searchTimerRef.current = null;
       let merged = mergeRaceRoomFromServer(next, roomRef.current, socket.id);
@@ -377,7 +388,7 @@ export function SpeedRace({
     };
 
     searchTimerRef.current = setTimeout(startOfflineFallback, RACE_QUEUE_SECONDS * 1000 + 2000);
-    countdown = setInterval(() => {
+    countdownRef.current = setInterval(() => {
       setSecondsLeft((value) => Math.max(0, value - 1));
       setNow(Date.now());
     }, 1000);
@@ -402,16 +413,20 @@ export function SpeedRace({
       setSecondsLeft(RACE_QUEUE_SECONDS);
     });
     socket.on('room', applyRoom);
-    socket.on('connect_error', () => {
+    socket.on('connect_error', (error) => {
       setServerReachable(false);
-      setNote(Platform.OS === 'web' ? `Connecting to ${apiBase()}…` : 'Connecting…');
+      setNote(
+        Platform.OS === 'web'
+          ? `Cannot connect to ${apiBase()}: ${error.message}`
+          : `Cannot connect to game server: ${error.message}`,
+      );
     });
     socket.on('disconnect', () => {
       serverConnectedRef.current = false;
       setServerReachable(false);
     });
     socket.on('error_msg', (message: string) => {
-      stopCountdown();
+      stopQueueCountdown();
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       searchTimerRef.current = null;
       setSearching(false);
@@ -424,7 +439,7 @@ export function SpeedRace({
     });
 
     return () => {
-      stopCountdown();
+      stopQueueCountdown();
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       const liveOnline =
         roomRef.current?.started &&
