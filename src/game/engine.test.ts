@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { canExit, firstExitBlocker, freeArrows, occupancy, solve, withoutArrow } from './engine';
-import { DUEL_SHAPE_COUNT, DUEL_SHAPE_NAMES } from './duelShapes';
+import { DUEL_SHAPE_COUNT, DUEL_SHAPE_NAMES, MULTIPLAYER_SHAPE_COUNT } from './duelShapes';
 import {
   generateLevel,
   makeDailyLevel,
   makeDuelLevel,
   makeLevel,
   makeLevelFromSeed,
+  MULTIPLAYER_MAX_ARROWS,
+  MULTIPLAYER_MIN_ARROWS,
+  multiplayerArrowCount,
   SOLO_BOSS_ARROW_COUNT,
+  soloArrowCount,
   soloBeatClockSeconds,
   soloIsBossLevel,
   soloSurface,
@@ -16,9 +20,9 @@ import {
 } from './generate';
 import { withRockets } from './rocket';
 
-assert.equal(soloThemeForLevel(1), null, 'solo levels 1–28 should have no world theme');
-assert.equal(soloThemeForLevel(28), null, 'level 28 should have no world theme');
-assert.equal(soloThemeForLevel(29)?.id, 'meadow', 'Meadow should start at level 29');
+assert.equal(soloThemeForLevel(1), null, 'solo levels 1–29 should have no world theme');
+assert.equal(soloThemeForLevel(29), null, 'level 29 should have no world theme');
+assert.equal(soloThemeForLevel(30)?.id, 'meadow', 'Meadow should start at level 30');
 assert.equal(soloThemeForLevel(59)?.id, 'meadow', 'Meadow should continue through level 59');
 assert.equal(soloThemeForLevel(60)?.id, 'forest', 'Forest should start at level 60');
 assert.equal(soloThemeForLevel(90)?.id, 'winter', 'Winter should start at level 90');
@@ -66,12 +70,18 @@ let previousRows = 0;
 for (let levelNumber = 6; levelNumber <= 40; levelNumber += 1) {
   const level = makeLevel(levelNumber);
   assert.ok(level.rows <= 40, `level ${levelNumber} rows ${level.rows}`);
+  assert.ok(level.arrows.length >= previousArrows, `level ${levelNumber} arrow count ${level.arrows.length}`);
   if (soloIsBossLevel(levelNumber)) {
     assert.equal(level.rows, 40, `level ${levelNumber} boss rows`);
-    assert.equal(level.arrows.length, SOLO_BOSS_ARROW_COUNT, `level ${levelNumber} boss arrow count`);
-  } else if (!soloIsBossLevel(levelNumber - 1)) {
-    assert.ok(level.rows >= previousRows, `level ${levelNumber} rows shrank`);
-    assert.ok(level.arrows.length > previousArrows, `level ${levelNumber} arrow count ${level.arrows.length}`);
+    assert.equal(level.arrows.length, soloArrowCount(levelNumber), `level ${levelNumber} boss arrow count`);
+  }
+  if (!soloIsBossLevel(levelNumber)) assert.ok(level.rows >= previousRows, `level ${levelNumber} rows shrank`);
+  if (levelNumber >= 11) {
+    const minLength = levelNumber >= 30 ? 6 : 5;
+    assert.ok(
+      level.arrows.every((arrow) => arrow.cells.length >= minLength),
+      `level ${levelNumber} should increase arrow length`,
+    );
   }
   assert.ok(level.surface, `level ${levelNumber} background`);
   assert.ok(
@@ -94,6 +104,10 @@ for (let levelNumber = 6; levelNumber <= 40; levelNumber += 1) {
   previousArrows = level.arrows.length;
   previousRows = level.rows;
 }
+assert.equal(soloArrowCount(11), 40, 'level 11 should start the harder 40-arrow range');
+assert.equal(soloArrowCount(30), 50, 'level 30 should reach 50 arrows');
+assert.ok(soloArrowCount(31) > soloArrowCount(30), 'arrow count should keep rising after level 30');
+assert.equal(soloArrowCount(80), 100, 'later solo levels should reach the 100-arrow cap');
 assert.equal(makeLevel(40).rows, 40);
 assertPlayable('level 40', makeLevel(40));
 
@@ -153,14 +167,21 @@ assertPlayable('custom', custom);
 const daily = makeDailyLevel(new Date(2026, 9, 25));
 assertPlayable('daily', daily);
 assert.equal(daily.rows, 40, 'daily should use the level-97 board height');
-assert.equal(daily.arrows.length, 84, 'daily should use the level-97 arrow count');
+assert.equal(daily.arrows.length, 100, 'daily should use the level-97 arrow count');
 assert.deepEqual(makeDailyLevel(new Date(2026, 9, 25)), daily, 'daily is stable per date');
 
-for (const seed of [1, 25, 20260925]) {
+for (const seed of [1, 7, 99]) {
   const duel = makeDuelLevel(seed);
-  assert.equal(duel.arrows.length, 50, `duel ${seed} arrow count`);
-  assert.equal(duel.arrows.filter((arrow) => arrow.owner === 1).length, 25, `duel ${seed} black`);
-  assert.equal(duel.arrows.filter((arrow) => arrow.owner === 2).length, 25, `duel ${seed} red`);
+  const count = multiplayerArrowCount(seed);
+  assert.ok(count >= MULTIPLAYER_MIN_ARROWS && count <= MULTIPLAYER_MAX_ARROWS, `duel ${seed} arrow band`);
+  assert.ok(
+    duel.arrows.length >= MULTIPLAYER_MIN_ARROWS && duel.arrows.length <= count,
+    `duel ${seed} placed arrows`,
+  );
+  assert.equal(duel.arrows.length % 2, 0, `duel ${seed} even arrow count`);
+  const half = duel.arrows.length / 2;
+  assert.equal(duel.arrows.filter((arrow) => arrow.owner === 1).length, half, `duel ${seed} black`);
+  assert.equal(duel.arrows.filter((arrow) => arrow.owner === 2).length, half, `duel ${seed} red`);
   assert.ok(
     duel.arrows.every((arrow) => arrow.cells.length >= 5),
     `duel ${seed} arrow length`,
@@ -174,7 +195,7 @@ for (const seed of [1, 25, 20260925]) {
     }
     return false;
   });
-  assert.ok(bent.length >= 25, `duel ${seed} should bend like a maze`);
+  assert.ok(bent.length >= half, `duel ${seed} should bend like a maze`);
   const area = duel.mask?.length ?? duel.rows * duel.cols;
   const filled = occupancy(duel.arrows).size / area;
   assert.ok(duel.shape, `duel ${seed} should have a shape`);
@@ -229,11 +250,14 @@ for (const seed of [1, 25, 20260925]) {
 
 assert.equal(DUEL_SHAPE_COUNT, 50);
 assert.equal(DUEL_SHAPE_NAMES.length, DUEL_SHAPE_COUNT);
+assert.equal(MULTIPLAYER_SHAPE_COUNT, 20);
 
-assert.equal(soloBeatClockSeconds(29), 30);
-assert.equal(soloBeatClockSeconds(30), 90);
-assert.equal(soloBeatClockSeconds(50), 120);
-assert.equal(soloBeatClockSeconds(51), 200);
-assert.equal(soloBeatClockSeconds(SOLO_BOSS_ARROW_COUNT), 200);
+assert.equal(soloBeatClockSeconds(10), 20);
+assert.equal(soloBeatClockSeconds(29), 39);
+assert.equal(soloBeatClockSeconds(30), 40);
+assert.equal(soloBeatClockSeconds(50), 67);
+assert.equal(soloBeatClockSeconds(51), 68);
+assert.equal(soloBeatClockSeconds(60), 80);
+assert.equal(soloBeatClockSeconds(SOLO_BOSS_ARROW_COUNT), 80);
 
 console.log('engine tests passed');

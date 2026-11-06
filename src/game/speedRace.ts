@@ -1,8 +1,17 @@
 import { freeArrows, withoutArrow } from './engine';
 import type { Level } from './types';
 
-/** Speed Race: clear the board or lose when time runs out. */
-export const RACE_LIMIT_SECONDS = 60;
+/** Speed Race: clear the board or lose when time runs out (default ≈ 60-arrow board). */
+export function speedRaceLimitSeconds(arrowCount: number): number {
+  // e.g. 60 arrows → 40s, 100 arrows → 80s
+  return Math.max(30, arrowCount - 20);
+}
+
+export function speedRaceLimitMs(arrowCount: number): number {
+  return speedRaceLimitSeconds(arrowCount) * 1000;
+}
+
+export const RACE_LIMIT_SECONDS = speedRaceLimitSeconds(60);
 export const RACE_LIMIT_MS = RACE_LIMIT_SECONDS * 1000;
 /** Wait this long for a real online opponent before solo fallback. */
 export const RACE_QUEUE_SECONDS = 10;
@@ -14,12 +23,13 @@ export function hasClearedSpeedRaceBoard(arrows: Level['arrows'], removed: reado
 }
 
 export type SpeedRaceBotPlan = {
-  /** Occasionally choose less-efficient moves to keep the race winnable. */
+  /** Give the player a larger advantage in the selected easier-bot matches. */
   favorHuman: boolean;
 };
 
-export function makeSpeedRaceBotPlan(): SpeedRaceBotPlan {
-  return { favorHuman: Math.random() < 0.4 };
+/** Favor the player in about 70% of bot-only races. */
+export function makeSpeedRaceBotPlan(random: () => number = Math.random): SpeedRaceBotPlan {
+  return { favorHuman: random() < 0.7 };
 }
 
 type Ranked = { id: string; score: number };
@@ -42,12 +52,24 @@ function pickFromBand(ranked: Ranked[], slack: number) {
   return band[Math.floor(Math.random() * band.length)] ?? ranked[0]!;
 }
 
-/** Short, varied pauses keep the bot competitive on a 50-arrow race board. */
-export function speedRaceBotThinkMs(opts: { choices: number; finishing?: boolean; behind?: boolean }) {
-  if (opts.finishing && Math.random() < 0.08) return 550 + Math.floor(Math.random() * 301);
-  if (Math.random() < 0.04) return 600 + Math.floor(Math.random() * 251);
-  if (opts.choices <= 1) return 180 + Math.floor(Math.random() * 181);
-  return 260 + Math.floor(Math.random() * 221) + Math.min(8, opts.choices) * 10;
+/** Varied pauses keep the bot competitive; easier matches give it a longer think time. */
+export function speedRaceBotThinkMs(opts: {
+  choices: number;
+  finishing?: boolean;
+  behind?: boolean;
+  favorHuman?: boolean;
+}) {
+  let thinkMs: number;
+  if (opts.finishing && Math.random() < 0.08) {
+    thinkMs = 700 + Math.floor(Math.random() * 301);
+  } else if (Math.random() < 0.04) {
+    thinkMs = 750 + Math.floor(Math.random() * 251);
+  } else if (opts.choices <= 1) {
+    thinkMs = 330 + Math.floor(Math.random() * 181);
+  } else {
+    thinkMs = 410 + Math.floor(Math.random() * 221) + Math.min(8, opts.choices) * 10;
+  }
+  return opts.favorHuman ? Math.round(thinkMs * 1.6) : thinkMs;
 }
 
 export type SpeedRaceBotTurn = { id: string; thinkMs: number };
@@ -96,6 +118,7 @@ export function chooseSpeedRaceBotMove(
     choices: open.length,
     finishing: finishing && pick.id === ranked[0]?.id,
     behind: humanCleared > botCleared,
+    favorHuman: plan.favorHuman,
   });
 
   return { id: pick.id, thinkMs };

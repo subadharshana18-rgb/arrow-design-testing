@@ -2,6 +2,8 @@
 export const MIN_PLAY_CELL = 32;
 /** Prefer ~this many screen pixels per cell when choosing the opening zoom. */
 export const TARGET_SCREEN_CELL = 42;
+/** Auto / gentle opening zoom: fit scale × this (e.g. 1.3 = 30% closer than full-board fit). */
+export const OPENING_ZOOM_ABOVE_FIT = 1.3;
 
 export function playableCellSize(viewW: number, viewH: number, cols: number, rows: number, maxCell = 64) {
   const w = Math.max(1, viewW);

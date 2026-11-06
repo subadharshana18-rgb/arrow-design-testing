@@ -1,6 +1,8 @@
 import { DUEL_COLS, DUEL_ROWS, type PuzzleShape } from './shapes';
 
 export const DUEL_SHAPE_COUNT = 50;
+/** Multiplayer 1v1 / Speed Race — rotate among the first N outline shapes. */
+export const MULTIPLAYER_SHAPE_COUNT = 20;
 
 export const DUEL_SHAPE_NAMES: string[] = [
   'Rectangle',

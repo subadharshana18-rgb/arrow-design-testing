@@ -20,6 +20,10 @@ export type Progress = {
   hap: boolean;
   col: boolean;
   rem: boolean;
+  /** Meadow / Forest / etc. on solo levels 29+ (banner, stage, board tint). */
+  worldTheme: boolean;
+  /** Faint exit-path grid lines on the solo board (toggle bottom-left in game). */
+  pathGuides: boolean;
   daily: string;
   /** Calendar days the daily puzzle was actually cleared, as Date.toDateString(). */
   dailyDone: string[];
@@ -52,6 +56,8 @@ const initial: Progress = {
   hap: true,
   col: false,
   rem: false,
+  worldTheme: true,
+  pathGuides: false,
   daily: '',
   dailyDone: [],
   joinedOn: '',
@@ -89,6 +95,8 @@ function hydrate(saved: Partial<Progress> | null): Progress {
   if (typeof saved.joinedOn !== 'string') next.joinedOn = '';
   if (!next.streakOn) next.streak = 1;
   if (next.streak < 1) next.streak = 1;
+  if (typeof saved.worldTheme !== 'boolean') next.worldTheme = initial.worldTheme;
+  if (typeof saved.pathGuides !== 'boolean') next.pathGuides = initial.pathGuides;
   return next;
 }
 

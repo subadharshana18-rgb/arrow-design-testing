@@ -4,9 +4,9 @@ const cors = require('cors');
 const { Server } = require('socket.io');
 const { openDatabase, saveDatabase } = require('./db');
 const { registerAdmin, bootstrapAdmins, sendMail, smtpReady } = require('./admin');
-const { createRaceBoard, raceMoveIsLegal } = require('./raceBoard');
+const { createRaceBoard, raceMoveIsLegal, raceLimitMsForSeed } = require('./raceBoard');
 
-const MULTIPLAYER_HEARTS = 5;
+const MULTIPLAYER_HEARTS = 3;
 
 const app = express();
 app.use(cors());
@@ -460,7 +460,7 @@ function markMatch(room, status) {
 const EMOJIS = ['🚀', '🐯', '👑', '🐸', '🦊', '🐼'];
 const REACTIONS = ['🔥', '😱', '👏', '🚀', '😂', '💀'];
 const MOVE_SECONDS = new Set([0, 8, 12]);
-const DUEL_MOVE_SECONDS = 30;
+const DUEL_MOVE_SECONDS = 10;
 
 function makeCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -541,6 +541,7 @@ function publicRoom(room) {
       ? { fromId: room.rematch.fromId, expiresAt: room.rematch.expiresAt }
       : null,
     raceStartAt: room.raceStartAt ?? null,
+    raceLimitMs: room.raceLimitMs ?? null,
     raceRemoved: room.raceRemoved ?? null,
     players: room.players.map((player) => ({
       id: player.id,
@@ -604,7 +605,7 @@ function finishRaceTimeout(room) {
 function armRaceClock(room) {
   if (room.mode !== 'race' || !room.started || room.winnerId) return;
   if (room.timer) clearTimeout(room.timer);
-  const delay = Math.max(0, room.raceStartAt + RACE_LIMIT_MS - Date.now());
+  const delay = Math.max(0, room.raceStartAt + (room.raceLimitMs || 60_000) - Date.now());
   room.timer = setTimeout(() => {
     const live = rooms.get(room.code);
     if (!live || live !== room || live.winnerId) return;
@@ -689,9 +690,8 @@ const BOT_NAMES = [
   'Magnus', 'Callum', 'Xavier', 'Nikolai', 'Leandro', 'Giovanni', 'Santiago', 'Alistair', 'Leonardo', 'Benjamin',
 ];
 const BOT_EMOJIS = ['🚀', '🐯', '👑', '🐸', '🦊', '🐼', '🦄', '🐺'];
-const BOT_WAIT_MS = 9000;
+const BOT_WAIT_MS = 10_000;
 const RACE_BOT_WAIT_MS = 10_000;
-const RACE_LIMIT_MS = 60_000;
 
 function leaveMatchQueue(socketId) {
   const waiting = matchQueue.get(socketId);
@@ -710,6 +710,7 @@ function openRace(hostSocket, hostName, hostEmoji, guest) {
   const host = { id: hostSocket.id, name: hostName, emoji: hostEmoji, seat: 1, bot: false };
   const room = blankRoom(makeCode(), host, { mode: 'race', moveSeconds: 0 });
   room.raceArrows = createRaceBoard(room.seed);
+  room.raceLimitMs = raceLimitMsForSeed(room.seed);
   room.raceStartAt = Date.now() + 2500;
   room.raceRemoved = { 1: [], 2: [] };
   room.started = true;
@@ -1069,7 +1070,7 @@ io.on('connection', (socket) => {
     if (!room || room.mode !== 'race' || seat == null || !room.started || room.winnerId) return;
     if (
       Date.now() < room.raceStartAt ||
-      Date.now() >= room.raceStartAt + RACE_LIMIT_MS ||
+      Date.now() >= room.raceStartAt + (room.raceLimitMs || 60_000) ||
       !raceMoveIsLegal(room.raceArrows, room.raceRemoved[seat], String(id || ''))
     ) {
       socket.emit('race_move_rejected', 'That arrow is not available.');

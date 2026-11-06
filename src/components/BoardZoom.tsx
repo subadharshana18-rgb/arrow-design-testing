@@ -10,7 +10,7 @@ import {
   type NativeTouchEvent,
 } from 'react-native';
 
-import { TARGET_SCREEN_CELL } from '../game/boardLayout';
+import { OPENING_ZOOM_ABOVE_FIT, TARGET_SCREEN_CELL } from '../game/boardLayout';
 
 type Size = { w: number; h: number };
 
@@ -127,24 +127,22 @@ export function BoardZoom({
 
   function openingScale(view: Size, board: Size, cell: number) {
     const { fit, minScale, maxScale, playable } = limits(view, board, cell);
+    const modest = fit * OPENING_ZOOM_ABOVE_FIT;
     if (duelOpeningRef.current) {
-      return Math.min(maxScale, Math.max(minScale, fit * 1.18, playable * 0.92));
+      return Math.min(maxScale, Math.max(minScale, modest));
     }
     if (fitScreenRef.current) {
-      // Multiplayer: always show the full board; pinch-in only if the player wants detail.
+      // Multiplayer: show full board; pinch-in for detail.
       return Math.min(maxScale, Math.max(minScale, fit));
     }
     if (openPlayableRef.current) {
-      return Math.min(maxScale, Math.max(minScale, playable, fit * 1.15));
+      return Math.min(maxScale, Math.max(minScale, Math.min(playable, modest)));
     }
-    // Solo: start with the whole board visible (level 6+ gets too zoomed if we force playable cells).
-    // Only nudge in a little when fitted cells are tiny; pinch still zooms further.
     const fittedCell = cell * fit;
     if (fittedCell >= 26) {
       return Math.min(maxScale, Math.max(minScale, fit));
     }
-    const gentle = Math.min(playable, fit * 1.12, 1.08);
-    return Math.min(maxScale, Math.max(minScale, Math.max(fit, gentle)));
+    return Math.min(maxScale, Math.max(minScale, Math.max(fit, Math.min(playable, modest))));
   }
 
   function syncLimits() {
@@ -217,8 +215,9 @@ export function BoardZoom({
       content.h <= 0
     ) return;
     syncLimits();
-    const startScale = Math.min(maxScaleRef.current, Math.max(minScaleRef.current, scaleRef.current));
-    const targetScale = Math.min(maxScaleRef.current, startScale * 2);
+    const { fit, minScale, maxScale } = limits(viewRef.current, contentRef.current, cellSizeRef.current);
+    const startScale = Math.min(maxScale, Math.max(minScale, scaleRef.current));
+    const targetScale = Math.min(maxScale, Math.max(minScale, fit * OPENING_ZOOM_ABOVE_FIT));
     if (targetScale <= startScale + 0.01) return;
     autoZoomPlayedRef.current = true;
     scaleRef.current = startScale;

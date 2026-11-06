@@ -1,4 +1,7 @@
-const baseLevel = require('../src/game/duel-level.json');
+require('tsx/cjs/api').register();
+
+const { makeMultiplayerLevel } = require('../src/game/generate.ts');
+const { speedRaceLimitMs } = require('../src/game/speedRace.ts');
 
 const STEPS = {
   up: { r: -1, c: 0 },
@@ -8,45 +11,17 @@ const STEPS = {
 };
 
 function createRaceBoard(seed) {
-  const normalized = seed >>> 0;
-  const mirror = (normalized & 4) !== 0;
-  const rotations = normalized & 3;
-  const rows = rotations % 2 === 0 ? baseLevel.rows : baseLevel.cols;
-  const cols = rotations % 2 === 0 ? baseLevel.cols : baseLevel.rows;
-
-  function transformCell(cell) {
-    let r = cell.r;
-    let c = mirror ? baseLevel.cols - 1 - cell.c : cell.c;
-    let currentRows = baseLevel.rows;
-    let currentCols = baseLevel.cols;
-    for (let index = 0; index < rotations; index += 1) {
-      [r, c] = [c, currentRows - 1 - r];
-      [currentRows, currentCols] = [currentCols, currentRows];
-    }
-    return { r, c };
-  }
-
-  function transformDirection(direction) {
-    let value = direction;
-    if (mirror) {
-      if (value === 'left') value = 'right';
-      else if (value === 'right') value = 'left';
-    }
-    for (let index = 0; index < rotations; index += 1) {
-      value = value === 'up' ? 'right' : value === 'right' ? 'down' : value === 'down' ? 'left' : 'up';
-    }
-    return value;
-  }
-
+  const level = makeMultiplayerLevel(seed >>> 0);
   return {
-    rows,
-    cols,
-    arrows: baseLevel.arrows.map((arrow) => ({
-      ...arrow,
-      dir: transformDirection(arrow.dir),
-      cells: arrow.cells.map(transformCell),
-    })),
+    rows: level.rows,
+    cols: level.cols,
+    arrows: level.arrows,
   };
+}
+
+function raceLimitMsForSeed(seed) {
+  const board = createRaceBoard(seed);
+  return speedRaceLimitMs(board.arrows.length);
 }
 
 function raceMoveIsLegal(board, removed, id) {
@@ -70,4 +45,4 @@ function raceMoveIsLegal(board, removed, id) {
   return true;
 }
 
-module.exports = { createRaceBoard, raceMoveIsLegal };
+module.exports = { createRaceBoard, raceMoveIsLegal, raceLimitMsForSeed };

@@ -1,6 +1,6 @@
 import { canExit, occupancy } from './engine';
 import { makeQuickDuelLevel } from './quickDuel';
-import { chooseSpeedRaceBotMove, hasClearedSpeedRaceBoard, speedRaceBotThinkMs } from './speedRace';
+import { chooseSpeedRaceBotMove, hasClearedSpeedRaceBoard, makeSpeedRaceBotPlan, speedRaceBotThinkMs, speedRaceLimitSeconds } from './speedRace';
 import type { Level } from './types';
 
 declare function require(id: string): unknown;
@@ -13,9 +13,17 @@ function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
+check(speedRaceLimitSeconds(50) === 30, '50 arrows → 30s');
+check(speedRaceLimitSeconds(60) === 40, '60 arrows → 40s');
+check(speedRaceLimitSeconds(100) === 80, '100 arrows → 80s');
+check(makeSpeedRaceBotPlan(() => 0.69).favorHuman, '70% bot-only races favor the player');
+check(!makeSpeedRaceBotPlan(() => 0.7).favorHuman, '30% bot-only races keep normal bot difficulty');
+
 for (let index = 0; index < 1000; index += 1) {
   const thinkMs = speedRaceBotThinkMs({ choices: 8, finishing: true });
-  check(thinkMs >= 260 && thinkMs <= 850, `bot think time ${thinkMs}ms stays competitive`);
+  check(thinkMs >= 490 && thinkMs <= 1000, `bot think time ${thinkMs}ms stays competitive`);
+  const easierThinkMs = speedRaceBotThinkMs({ choices: 8, finishing: true, favorHuman: true });
+  check(easierThinkMs >= 784 && easierThinkMs <= 1600, `easier bot think time ${easierThinkMs}ms is slower`);
 }
 
 for (const seed of [0, 1, 2, 3, 4, 5, 6, 7]) {

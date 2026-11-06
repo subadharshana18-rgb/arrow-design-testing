@@ -28,6 +28,6 @@ export type WinReason = 'rocket' | 'clear' | 'hearts' | 'stuck' | 'leave' | 'dra
 
 /** Solo levels — blocked tap costs one heart. */
 export const SOLO_HEARTS = 3;
-/** 1v1 Battle & Speed Race — five wrong taps before heart loss ends the run. */
-export const MULTIPLAYER_HEARTS = 5;
+/** 1v1 Battle & Speed Race — wrong taps before heart loss ends the run. */
+export const MULTIPLAYER_HEARTS = 3;
 export type MatchMode = 'rocket' | 'rocket3' | 'duel';

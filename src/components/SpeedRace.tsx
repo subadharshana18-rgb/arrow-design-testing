@@ -8,8 +8,8 @@ import {
   hasClearedSpeedRaceBoard,
   makeSpeedRaceBotPlan,
   RACE_LIMIT_MS,
-  RACE_LIMIT_SECONDS,
   RACE_QUEUE_SECONDS,
+  speedRaceLimitMs,
   type SpeedRaceBotPlan,
 } from '../game/speedRace';
 import { matchResultLabel, useOnlineMatchPurse } from '../game/matchPurse';
@@ -21,6 +21,7 @@ import { BoardZoom } from './BoardZoom';
 import { ResultEmoji } from './ResultEmoji';
 import { GameChromeIntro, GameStageIntro } from './GameStageIntro';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
+import { GameBottomBanner, MultiplayerWaitAds } from './MultiplayerWaitAds';
 import { LeaveConfirm } from './LeaveConfirm';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { io, type Socket } from 'socket.io-client';
@@ -35,6 +36,7 @@ type RaceRoom = {
   winnerId: string | null;
   winReason: WinReason | null;
   raceStartAt: number;
+  raceLimitMs?: number;
   raceRemoved: Record<Seat, string[]>;
   players: RacePlayer[];
 };
@@ -170,6 +172,11 @@ export function SpeedRace({
 
   const seed = room?.seed;
   const level = useMemo(() => (seed == null ? null : makeQuickDuelLevel(seed)), [seed]);
+  const raceLimitMs = useMemo(() => {
+    if (room?.raceLimitMs) return room.raceLimitMs;
+    if (level) return speedRaceLimitMs(level.arrows.length);
+    return RACE_LIMIT_MS;
+  }, [room?.raceLimitMs, level]);
   const myPlayer = room?.players.find((player) => player.id === myId);
   const mySeat: Seat = myPlayer?.seat ?? 1;
   const opponent = room?.players.find((player) => player.seat !== mySeat);
@@ -180,8 +187,8 @@ export function SpeedRace({
   const myLabel = myPlayer?.name?.trim() || playerName;
   const myEmoji = myPlayer?.emoji || '🚀';
   const startIn = room ? Math.max(0, Math.ceil((room.raceStartAt - now) / 1000)) : 0;
-  const raceDeadline = room ? room.raceStartAt + RACE_LIMIT_MS : 0;
-  const raceSecondsLeft = room && startIn <= 0 ? Math.max(0, Math.ceil((raceDeadline - now) / 1000)) : RACE_LIMIT_SECONDS;
+  const raceDeadline = room ? room.raceStartAt + raceLimitMs : 0;
+  const raceSecondsLeft = room && startIn <= 0 ? Math.max(0, Math.ceil((raceDeadline - now) / 1000)) : Math.ceil(raceLimitMs / 1000);
   const raceTimedOut = Boolean(room?.started && !room.winnerId && room.winReason === 'draw');
   const winner = room?.players.find((player) => player.id === room.winnerId);
   const raceOver = Boolean(winner || raceTimedOut);
@@ -446,7 +453,7 @@ export function SpeedRace({
   useEffect(() => {
     if (!room || !level || !room.started || raceOver || startIn > 0) return;
     if (botMovePendingRef.current) return;
-    const deadline = room.raceStartAt + RACE_LIMIT_MS;
+    const deadline = room.raceStartAt + raceLimitMs;
     const auto = room.players.find((player) => player.seat !== mySeat && isAutomatedOpponent(player));
     if (!auto) return;
     const autoRemoved = room.raceRemoved[auto.seat];
@@ -469,10 +476,11 @@ export function SpeedRace({
       finishBotMove(turn.id);
     }, turn.thinkMs);
     return () => clearTimeout(timer);
-  }, [botCleared, level, mySeat, raceOver, room?.code, room?.raceStartAt, room?.started, startIn, watchingOpponent]);
+  }, [botCleared, level, mySeat, raceLimitMs, raceOver, room?.code, room?.raceStartAt, room?.started, startIn, watchingOpponent]);
 
   function raceMiss() {
     if (raceOver || startIn > 0 || watchingOpponent || !roomRef.current) return;
+    playSfx('heartBreak');
     const left = Math.max(0, heartsRef.current - 1);
     heartsRef.current = left;
     setHearts(left);
@@ -498,7 +506,9 @@ export function SpeedRace({
     const current = roomRef.current;
     if (!current || current.winnerId || current.winReason === 'draw' || startIn > 0) return false;
     const tick = now > 0 ? now : Date.now();
-    if (tick >= current.raceStartAt + RACE_LIMIT_MS) return false;
+    const limitMs =
+      current.raceLimitMs ?? (level ? speedRaceLimitMs(level.arrows.length) : RACE_LIMIT_MS);
+    if (tick >= current.raceStartAt + limitMs) return false;
     const removed = current.raceRemoved[mySeat];
     if (removed.includes(id)) return false;
     const nextRemoved = [...removed, id];
@@ -608,22 +618,24 @@ export function SpeedRace({
         )}
       </View>
       {searching ? (
-        <View style={styles.center}>
-          <Text style={[styles.headline, { color: palette.ink }]}>
-            {secondsLeft > 0 ? `Finding a real player… ${secondsLeft}s` : 'Finding a real player…'}
-          </Text>
-          <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
-            {serverReachable
-              ? inQueue
-                ? 'Waiting for an opponent…'
-                : 'Connecting…'
-              : 'Connecting to game server…'}
-          </Text>
-          {note ? <Text style={{ color: palette.acc, fontWeight: '700', textAlign: 'center' }}>{note}</Text> : null}
-          <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.action, { backgroundColor: palette.soft }]}>
-            <Text style={{ color: palette.ink, fontWeight: '800' }}>Cancel</Text>
-          </Pressable>
-        </View>
+        <MultiplayerWaitAds ink={palette.mute} soft={palette.soft} style={{ flex: 1 }}>
+          <View style={styles.center}>
+            <Text style={[styles.headline, { color: palette.ink }]}>
+              {secondsLeft > 0 ? `Finding a real player… ${secondsLeft}s` : 'Finding a real player…'}
+            </Text>
+            <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center' }}>
+              {serverReachable
+                ? inQueue
+                  ? 'Waiting for an opponent…'
+                  : 'Connecting…'
+                : 'Connecting to game server…'}
+            </Text>
+            {note ? <Text style={{ color: palette.acc, fontWeight: '700', textAlign: 'center' }}>{note}</Text> : null}
+            <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.action, { backgroundColor: palette.soft }]}>
+              <Text style={{ color: palette.ink, fontWeight: '800' }}>Cancel</Text>
+            </Pressable>
+          </View>
+        </MultiplayerWaitAds>
       ) : room && level ? (
         <>
           <GameChromeIntro introKey={raceIntroKey}>
@@ -732,6 +744,7 @@ export function SpeedRace({
           </Pressable>
         </View>
       )}
+      {raceHud ? <GameBottomBanner ink={palette.mute} soft={palette.soft} /> : null}
       {raceHud && rivalFeed ? (
         <View style={[styles.rivalFeed, { backgroundColor: palette.ink }]} pointerEvents="none">
           <Text style={styles.rivalFeedEmoji}>{rivalFeed.emoji}</Text>

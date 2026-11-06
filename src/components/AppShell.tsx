@@ -22,6 +22,7 @@ import { useSession } from '../auth/session';
 import { playableCellSize } from '../game/boardLayout';
 import { makeBotPlan, type BotPlan } from '../game/bot';
 import {
+  DUEL_HUMAN_MOVE_SECONDS,
   duelMoveSecondsForUi,
   duelTurnDeadlineForUi,
   isHumanOnlineDuel,
@@ -48,7 +49,9 @@ import { ArrowMark } from './ArrowMark';
 import { LegalLinks } from './LegalDocument';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
+import { PathGuideToggle } from './ArrowPathGuides';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
+import { GameBottomBanner, MultiplayerWaitAds } from './MultiplayerWaitAds';
 import { ResultEmoji } from './ResultEmoji';
 import { LeaveConfirm } from './LeaveConfirm';
 import { GameChromeIntro, GameStageIntro, useStageAutoZoom, useStageIntroArrows } from './GameStageIntro';
@@ -57,6 +60,7 @@ import { SharedDuel } from './SharedDuel';
 import { SpeedRace } from './SpeedRace';
 import { io, type Socket } from 'socket.io-client';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
+import { shareRoomInvite } from '../net/roomInvite';
 
 type ScreenName = 'home' | 'levels' | 'daily' | 'shop' | 'settings' | 'game' | 'multiplayer' | 'duel' | 'race';
 
@@ -124,6 +128,7 @@ export function AppShell() {
   const [toast, setToast] = useState('');
   const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
   const [resultStars, setResultStars] = useState(3);
+  const [multiplayerUnlock, setMultiplayerUnlock] = useState(false);
   const [passLine, setPassLine] = useState<string>(WIN_GREETINGS[0]);
   const passLineRef = useRef(passLine);
   passLineRef.current = passLine;
@@ -268,6 +273,7 @@ export function AppShell() {
     setDaily(isDaily);
     setAttempt((current) => current + 1);
     setSheet(null);
+    setMultiplayerUnlock(false);
     setResultStars(3);
     if (screen !== 'game') {
       slide.setValue(0);
@@ -347,10 +353,10 @@ export function AppShell() {
           key={`${daily ? 'd' : 'l'}-${levelNumber}-${attempt}`}
           palette={palette}
           wide={width >= 1080}
-          navSpace={width < 768}
           levelNumber={levelNumber}
           daily={daily}
           attempt={attempt}
+          worldTheme={progress.worldTheme}
           hints={progress.hints}
           erasers={progress.erasers}
           onBack={() => go(prev === 'game' ? 'levels' : prev, -1)}
@@ -369,6 +375,9 @@ export function AppShell() {
           onUseEraser={consumeEraser}
           onWin={(stars) => {
             setResultStars(stars);
+            setMultiplayerUnlock(
+              !freePlay && !daily && levelNumber === TWO_PLAYER_LEVEL && progress.lv <= TWO_PLAYER_LEVEL,
+            );
             const coins = progress.coins + 10 * stars + (daily ? 30 : 0);
             const starsMap = { ...progress.stars, [String(levelNumber)]: Math.max(progress.stars[String(levelNumber)] || 0, stars) };
             const next = { ...progress, coins, stars: starsMap };
@@ -485,7 +494,18 @@ export function AppShell() {
             passLine={passLine}
             palette={palette}
             wide
+            multiplayerUnlock={multiplayerUnlock}
+            multiplayerNoticeLevel={
+              !freePlay && !daily && progress.lv < TWO_PLAYER_LEVEL && [3, 5, 7].includes(levelNumber)
+                ? levelNumber
+                : null
+            }
+            multiplayerNoticeKey={`${levelNumber}-${attempt}`}
             onWinNext={advanceAfterWin}
+            onMultiplayer={() => {
+              setSheet(null);
+              playDuel();
+            }}
             onRestart={() => play(levelNumber, daily)}
           />
           {giftOpen ? (
@@ -583,7 +603,18 @@ export function AppShell() {
           resultStars={resultStars}
           passLine={passLine}
           palette={palette}
+          multiplayerUnlock={multiplayerUnlock}
+          multiplayerNoticeLevel={
+            !freePlay && !daily && progress.lv < TWO_PLAYER_LEVEL && [3, 5, 7].includes(levelNumber)
+              ? levelNumber
+              : null
+          }
+          multiplayerNoticeKey={`${levelNumber}-${attempt}`}
           onWinNext={advanceAfterWin}
+          onMultiplayer={() => {
+            setSheet(null);
+            playDuel();
+          }}
           onRestart={() => play(levelNumber, daily)}
         />
 
@@ -644,7 +675,11 @@ function ResultSheet({
   passLine,
   palette,
   wide = false,
+  multiplayerUnlock = false,
+  multiplayerNoticeLevel = null,
+  multiplayerNoticeKey = '',
   onWinNext,
+  onMultiplayer,
   onRestart,
 }: {
   sheet: 'win' | 'lose' | null;
@@ -653,7 +688,11 @@ function ResultSheet({
   passLine: string;
   palette: (typeof PALETTE)['paper'];
   wide?: boolean;
+  multiplayerUnlock?: boolean;
+  multiplayerNoticeLevel?: number | null;
+  multiplayerNoticeKey?: string;
   onWinNext: () => void;
+  onMultiplayer: () => void;
   onRestart: () => void;
 }) {
   // Keep last win/lose while Modal fades out — otherwise sheet=null paints "failed!" for a beat.
@@ -667,12 +706,93 @@ function ResultSheet({
 
   const kind = sheet ?? shown;
   const won = kind === 'win';
+  const showUnlock = won && multiplayerUnlock;
+  const [dismissedNoticeKey, setDismissedNoticeKey] = useState<string | null>(null);
+  const showMultiplayerNotice =
+    won &&
+    !showUnlock &&
+    multiplayerNoticeLevel != null &&
+    dismissedNoticeKey !== multiplayerNoticeKey;
 
   return (
     <Modal visible={sheet != null} transparent animationType="fade" onRequestClose={() => undefined}>
       <View style={[styles.veil, styles.veilCenter]}>
+        {showMultiplayerNotice ? (
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: 'absolute',
+              top: Platform.OS === 'ios' ? 56 : 20,
+              left: 0,
+              right: 0,
+              alignItems: 'center',
+              zIndex: 12,
+            }}
+          >
+            <View
+              style={{
+                width: '92%',
+                maxWidth: 420,
+                padding: 14,
+                borderRadius: 18,
+                backgroundColor: palette.card,
+                borderWidth: 1,
+                borderColor: palette.soft,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                elevation: 8,
+              }}
+            >
+              <Text style={{ fontSize: 24 }}>🔒</Text>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={{ color: palette.ink, fontWeight: '900', fontSize: 14 }}>
+                  Multiplayer is coming!
+                </Text>
+                <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12 }}>
+                  Complete level {TWO_PLAYER_LEVEL} to unlock it.
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close multiplayer notification"
+                hitSlop={10}
+                onPress={() => setDismissedNoticeKey(multiplayerNoticeKey)}
+                style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+              >
+                <Text style={{ color: palette.mute, fontWeight: '900', fontSize: 16 }}>Close</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
         <View style={[styles.sheet, styles.sheetCenter, wide ? desk.sheetCard : null, { backgroundColor: palette.card }]}>
-          {won ? (
+          {showUnlock ? (
+            <View style={{ alignItems: 'center', alignSelf: 'stretch', gap: 12, marginBottom: 20 }}>
+              <View
+                style={{
+                  width: 104,
+                  height: 104,
+                  borderRadius: 32,
+                  backgroundColor: palette.soft,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <MultiplayerUnlockAnimation active={sheet === 'win'} />
+              </View>
+              <View style={{ borderRadius: 99, backgroundColor: palette.soft, paddingHorizontal: 12, paddingVertical: 6 }}>
+                <Text style={{ color: palette.ink, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>
+                  LEVEL {TWO_PLAYER_LEVEL} COMPLETE
+                </Text>
+              </View>
+              <Text style={[styles.sheetTitle, { color: palette.ink, fontSize: 25, lineHeight: 30, textAlign: 'center' }]}>
+                Multiplayer unlocked
+              </Text>
+              <Text style={{ color: palette.mute, fontSize: 14, fontWeight: '600', lineHeight: 20, textAlign: 'center' }}>
+                Challenge a friend or race to clear the board.
+              </Text>
+            </View>
+          ) : won ? (
             <View style={styles.hoorayWrap}>
               <WinBlast />
               <ResultEmoji won active={sheet != null} />
@@ -684,25 +804,99 @@ function ResultSheet({
               <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
             </View>
           )}
-          <Text style={styles.stars}>
-            {won ? `${'★'.repeat(resultStars)}${'☆'.repeat(3 - resultStars)}` : '☆☆☆'}
-          </Text>
-          {won && daily ? null : (
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={12}
-              style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}
-              onPress={() => {
-                if (won) onWinNext();
-                else onRestart();
-              }}
-            >
-              <Text style={[styles.ctaText, { color: palette.paper }]}>{won ? 'Next' : 'Restart'}</Text>
-            </Pressable>
+          {showUnlock ? (
+            <View style={{ flexDirection: 'row', alignSelf: 'stretch', gap: 10 }}>
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.cta, { flex: 1, minWidth: 0, paddingHorizontal: 8, paddingVertical: 15, borderRadius: 18, backgroundColor: palette.ink }]}
+                onPress={onMultiplayer}
+              >
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.ctaText, { color: palette.paper, fontSize: 16 }]}>Multiplayer</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.cta, { flex: 1, minWidth: 0, paddingHorizontal: 8, paddingVertical: 15, borderRadius: 18, backgroundColor: palette.soft }]}
+                onPress={onWinNext}
+              >
+                <Text style={[styles.ctaText, { color: palette.ink, fontSize: 16 }]}>Later</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <Text style={styles.stars}>
+                {won ? `${'★'.repeat(resultStars)}${'☆'.repeat(3 - resultStars)}` : '☆☆☆'}
+              </Text>
+              {won && daily ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={12}
+                  style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}
+                  onPress={() => {
+                    if (won) onWinNext();
+                    else onRestart();
+                  }}
+                >
+                  <Text style={[styles.ctaText, { color: palette.paper }]}>{won ? 'Next' : 'Restart'}</Text>
+                </Pressable>
+              )}
+            </>
           )}
         </View>
       </View>
     </Modal>
+  );
+}
+
+function MultiplayerUnlockAnimation({ active }: { active: boolean }) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!active) {
+      progress.setValue(0);
+      return;
+    }
+    const animation = Animated.sequence([
+      Animated.delay(180),
+      Animated.spring(progress, {
+        toValue: 1,
+        useNativeDriver: nativeDriver,
+        speed: 10,
+        bounciness: 12,
+      }),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [active, progress]);
+
+  const rotation = progress.interpolate({
+    inputRange: [0, 0.55, 1],
+    outputRange: ['0deg', '-42deg', '-32deg'],
+  });
+  const scale = progress.interpolate({
+    inputRange: [0, 0.65, 1],
+    outputRange: [0.55, 1.15, 1],
+  });
+  const closedOpacity = progress.interpolate({
+    inputRange: [0, 0.58, 0.59, 1],
+    outputRange: [1, 1, 0, 0],
+  });
+  const openOpacity = progress.interpolate({
+    inputRange: [0, 0.58, 0.59, 1],
+    outputRange: [0, 0, 1, 1],
+  });
+
+  return (
+    <Animated.View
+      accessibilityLabel="Multiplayer lock opening"
+      style={{ width: 92, height: 92, alignItems: 'center', justifyContent: 'center', transform: [{ scale }, { rotate: rotation }] }}
+    >
+      <Animated.Text style={{ position: 'absolute', fontSize: 68, lineHeight: 80, opacity: closedOpacity }}>
+        🔒
+      </Animated.Text>
+      <Animated.Text style={{ position: 'absolute', fontSize: 68, lineHeight: 80, opacity: openOpacity }}>
+        🔓
+      </Animated.Text>
+    </Animated.View>
   );
 }
 
@@ -1076,7 +1270,7 @@ function Levels({
         const zoneTheme = soloThemeForLevel(level);
         return (
           <View key={level} style={{ alignItems: 'center', gap: 14 }}>
-            {themeStart && zoneTheme ? (
+            {themeStart && zoneTheme && progress.worldTheme ? (
               <View style={{ alignItems: 'center', gap: 6, maxWidth: 280 }}>
                 <View style={[styles.themeZoneChip, { backgroundColor: zoneTheme.accent }]}>
                   <Text style={{ fontSize: 18 }}>{zoneTheme.emoji}</Text>
@@ -1501,10 +1695,12 @@ function Settings({
   const [saving, setSaving] = useState(false);
   const shown = user ? user.nameChange || user.name : '';
   const freePlay = user?.role === 'admin' || user?.role === 'super';
-  const rows: { key: 'snd' | 'hap' | 'col' | 'rem'; mark: string; label: string }[] = [
+  const activeWorldTheme = soloThemeForLevel(progress.lv);
+  const rows: { key: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides'; mark: string; label: string }[] = [
     { key: 'snd', mark: '🔊', label: 'Sound' },
     { key: 'hap', mark: '📳', label: 'Haptics' },
-    { key: 'col', mark: '🎨', label: 'Coloured arrows' },
+    ...(activeWorldTheme ? [{ key: 'worldTheme' as const, mark: activeWorldTheme.emoji, label: activeWorldTheme.label }] : []),
+    { key: 'pathGuides', mark: '⊞', label: 'Path grid lines' },
     { key: 'rem', mark: '🔔', label: 'Reminder' },
   ];
 
@@ -1910,6 +2106,10 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const searchingRef = useRef(false);
   const searchAttemptRef = useRef(0);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchDeadlineRef = useRef<number | null>(null);
+  const startLocalBotMatchRef = useRef<() => void>(() => {});
+  const goBackRef = useRef<() => void>(() => {});
+  const cancelSearchRef = useRef<() => void>(() => {});
   const myIdRef = useRef('');
   const [room, setRoom] = useState<NetRoom | null>(null);
   const [botThinkClock, setBotThinkClock] = useState<{ turnKey: string; deadline: number; durationMs: number } | null>(null);
@@ -1952,12 +2152,12 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
 
   useEffect(() => {
     if (lobby !== 'online' || !searchingRef.current) return;
-    let seconds = ONLINE_SEARCH_SECONDS;
     const timer = setInterval(() => {
-      seconds = Math.max(0, seconds - 1);
+      const deadline = searchDeadlineRef.current;
+      const seconds = deadline == null ? 0 : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
       setSearchSeconds(seconds);
       if (seconds === 0) clearInterval(timer);
-    }, 1000);
+    }, 250);
     return () => clearInterval(timer);
   }, [lobby]);
 
@@ -1966,6 +2166,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       clearTimeout(searchTimerRef.current);
       searchTimerRef.current = null;
     }
+    searchDeadlineRef.current = null;
   }
 
   function dropSocket() {
@@ -2006,7 +2207,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       if (!prev?.started || prev.winnerId || !roomHasBot(prev)) return prev;
       const human = prev.players.find((player) => !player.bot);
       if (!human || prev.turn !== human.seat) return prev;
-      const moveSeconds = prev.moveSeconds || 30;
+      const moveSeconds = prev.moveSeconds || DUEL_HUMAN_MOVE_SECONDS;
       return { ...prev, turnDeadline: localDeadline(moveSeconds) };
     });
   }
@@ -2018,7 +2219,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       const seat = actingSeat(prev, asBot);
       if (seat == null || prev.removed.includes(id)) return prev;
       const removed = [...prev.removed, id];
-      const moveSeconds = prev.moveSeconds || 30;
+      const moveSeconds = prev.moveSeconds || DUEL_HUMAN_MOVE_SECONDS;
       if (Number(ownedLeft) === 0) {
         const winner = prev.players.find((player) => player.seat === seat);
         return { ...prev, removed, winnerId: winner?.id ?? null, winReason: 'clear', turnDeadline: null };
@@ -2036,8 +2237,8 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   /**
-   * Wrong tap: lose a heart, keep turn AND the same 30s deadline (one clock per move).
-   * Clock expire: lose a heart, pass turn, fresh 30s for the opponent.
+   * Wrong tap: lose a heart, keep turn AND the same move deadline (one clock per move).
+   * Clock expire: lose a heart, pass turn, fresh clock for the opponent.
    * Third heart lost → that player is out; opponent wins.
    */
   function applyLocalMiss(asBot?: boolean, passTurn = false) {
@@ -2045,7 +2246,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       if (!prev?.started || prev.winnerId) return prev;
       const seat = actingSeat(prev, asBot);
       if (seat == null) return prev;
-      const moveSeconds = prev.moveSeconds || 30;
+      const moveSeconds = prev.moveSeconds || DUEL_HUMAN_MOVE_SECONDS;
       const hearts = { ...prev.hearts, [seat]: Math.max(0, (prev.hearts[seat] ?? 0) - 1) };
       if (hearts[seat] <= 0) {
         const winner = prev.players.find((player) => player.seat === otherNetSeat(seat));
@@ -2096,7 +2297,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     myIdRef.current = localId;
     setNote('');
     setLobby('menu');
-    const moveSeconds = 30;
+    const moveSeconds = DUEL_HUMAN_MOVE_SECONDS;
     setRoom({
       code: 'PLAY',
       seed: Math.floor(Math.random() * 1_000_000_000),
@@ -2118,13 +2319,18 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     });
   }
 
+  useEffect(() => {
+    startLocalBotMatchRef.current = startLocalBotMatch;
+  });
+
   function armBotFallback() {
     if (searchTimerRef.current) return;
     const attempt = searchAttemptRef.current;
     searchTimerRef.current = setTimeout(() => {
       searchTimerRef.current = null;
       if (!searchingRef.current || localMatchRef.current || searchAttemptRef.current !== attempt) return;
-      startLocalBotMatch();
+      setSearchSeconds(0);
+      startLocalBotMatchRef.current();
     }, ONLINE_LOCAL_FALLBACK_MS);
   }
 
@@ -2179,7 +2385,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
         const localId = `local:${Date.now()}`;
         myIdRef.current = localId;
         setMyId(localId);
-        const moveSeconds = next.moveSeconds || 30;
+        const moveSeconds = next.moveSeconds || DUEL_HUMAN_MOVE_SECONDS;
         setRoom({
           ...next,
           hostId: localId,
@@ -2235,6 +2441,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       setNote('Enter the 4-character room code.');
       return;
     }
+
     if (!canAffordMatch()) {
       setNote('You need 50 coins to play online.');
       return;
@@ -2249,6 +2456,14 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     else socket.once('connect', send);
   }
 
+  async function shareRoom(codeToShare: string) {
+    try {
+      await shareRoomInvite(codeToShare);
+    } catch {
+      setNote('Could not open the share menu. Please try again.');
+    }
+  }
+
   function findOnline() {
     if (!canAffordMatch()) {
       setNote('You need 50 coins to play online.');
@@ -2256,6 +2471,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     }
     setNote('');
     setSearchSeconds(ONLINE_SEARCH_SECONDS);
+    searchDeadlineRef.current = Date.now() + ONLINE_SEARCH_SECONDS * 1000;
     setLobby('online');
     setRoom(null);
     localMatchRef.current = false;
@@ -2270,10 +2486,13 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
 
   function cancelSearch() {
     clearSearchTimer();
+    searchDeadlineRef.current = null;
     searchAttemptRef.current += 1;
     searchingRef.current = false;
     dropSocket();
     localMatchRef.current = false;
+    setRoom(null);
+    setLeaveAsk(false);
     setLobby('menu');
     setSearchSeconds(ONLINE_SEARCH_SECONDS);
     setNote('');
@@ -2325,7 +2544,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       setRoom((prev) => {
         if (!clientOwnsBotMatch(prev) || !prev?.started || prev.winnerId || prev.turn !== turnAtArm) return prev;
         const seat = prev.turn;
-        const moveSeconds = prev.moveSeconds || 30;
+        const moveSeconds = prev.moveSeconds || DUEL_HUMAN_MOVE_SECONDS;
         const hearts = { ...prev.hearts, [seat]: Math.max(0, (prev.hearts[seat] ?? 0) - 1) };
         if (hearts[seat] <= 0) {
           const winner = prev.players.find((player) => player.seat === otherNetSeat(seat));
@@ -2342,7 +2561,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     return () => clearTimeout(timer);
   }, [room?.started, room?.winnerId, room?.turn, room?.turnDeadline, room?.players]);
 
-  // Web human duels: enforce 30s move clock locally (some hosts still send 60s deadlines).
+  // Web human duels: enforce duel move clock locally (some hosts still send long deadlines).
   useEffect(() => {
     if (Platform.OS !== 'web' || !isHumanOnlineDuel(room) || !room?.started || room.winnerId) return;
     if (room.turn !== you || room.turnDeadline == null) return;
@@ -2363,7 +2582,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     const delayCycle = [2000, 5000, 3000];
     const botTurnIndex = Math.floor(room.removed.length / 2);
     const delay = botMissedTurnRef.current === turnKey ? 1500 : delayCycle[botTurnIndex % delayCycle.length];
-    const moveClockMs = (room.moveSeconds || 30) * 1000;
+    const moveClockMs = (room.moveSeconds || DUEL_HUMAN_MOVE_SECONDS) * 1000;
     const existingClock = botThinkClockRef.current?.turnKey === turnKey ? botThinkClockRef.current : null;
     const thinkDeadline = existingClock?.deadline ?? Date.now() + moveClockMs;
     const nextClock = { turnKey, deadline: thinkDeadline, durationMs: moveClockMs };
@@ -2526,7 +2745,11 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       exitMatch();
       return;
     }
-    if ((room && !room.winnerId) || (lobby === 'online' && !room)) {
+    if (lobby === 'online' && !room) {
+      cancelSearch();
+      return;
+    }
+    if (room && !room.winnerId) {
       setLeaveAsk(true);
       return;
     }
@@ -2543,12 +2766,18 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   }
 
   useEffect(() => {
+    goBackRef.current = goBack;
+    cancelSearchRef.current = cancelSearch;
+  });
+
+  useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      goBack();
+      if (searchingRef.current) cancelSearchRef.current();
+      else goBackRef.current();
       return true;
     });
     return () => sub.remove();
-  });
+  }, []);
 
   const foe = room?.players.find((player) => player.seat !== you);
   const foeLabel = foe ? `${foe.emoji} ${foe.name}` : '👥';
@@ -2569,7 +2798,15 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       ]}
     >
       <View style={styles.bar}>
-        <Pressable accessibilityRole="button" onPress={goBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={lobby === 'online' && !room ? 'Cancel search and go back' : 'Back'}
+          onPress={() => {
+            if (lobby === 'online' && !room) cancelSearch();
+            else goBack();
+          }}
+          style={[styles.chip, { backgroundColor: palette.soft }]}
+        >
           <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
         </Pressable>
         <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18, flex: 1, textAlign: 'center' }} numberOfLines={1}>
@@ -2643,23 +2880,34 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
         </View>
       ) : null}
       {!room && lobby === 'online' ? (
-        <View style={{ gap: 12, paddingTop: 28, alignItems: 'center' }}>
-          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22 }}>
-            {searchSeconds > 0 ? `Finding a player… ${searchSeconds}s` : 'Starting a match…'}
-          </Text>
-          {searchSeconds === 0 ? (
-            <Pressable accessibilityRole="button" onPress={startLocalBotMatch} style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}>
-              <Text style={[styles.ctaText, { color: palette.paper }]}>Start match now</Text>
+        <MultiplayerWaitAds ink={palette.mute} soft={palette.soft} style={{ flex: 1 }}>
+          <View style={{ gap: 12, paddingTop: 12, alignItems: 'center', width: '100%' }}>
+            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22, textAlign: 'center' }}>
+              {searchSeconds > 0 ? `Finding a player… ${searchSeconds}s` : 'No player found yet'}
+            </Text>
+            {searchSeconds === 0 ? (
+              <Pressable accessibilityRole="button" onPress={startLocalBotMatch} style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}>
+                <Text style={[styles.ctaText, { color: palette.paper }]}>Start match now</Text>
+              </Pressable>
+            ) : null}
+            <Pressable accessibilityRole="button" onPress={cancelSearch} style={[styles.cta, { backgroundColor: palette.soft, alignSelf: 'stretch' }]}>
+              <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
             </Pressable>
-          ) : null}
-          <Pressable accessibilityRole="button" onPress={cancelSearch} style={[styles.cta, { backgroundColor: palette.soft, alignSelf: 'stretch' }]}>
-            <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
-          </Pressable>
-        </View>
+          </View>
+        </MultiplayerWaitAds>
       ) : null}
       {room && !room.started ? (
         <View style={{ alignItems: 'center', gap: 16, paddingTop: 28 }}>
           <Text style={[styles.hero, { fontSize: 64, lineHeight: 68, color: palette.ink }]}>{room.code}</Text>
+          {room.hostId === myId ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void shareRoom(room.code)}
+              style={[styles.cta, { backgroundColor: '#2F6BFF', alignSelf: 'stretch' }]}
+            >
+              <Text style={[styles.ctaText, { color: '#fff' }]}>Share invite link</Text>
+            </Pressable>
+          ) : null}
           <Text style={{ fontSize: 42 }}>{room.players.length > 1 ? '👥' : '👤'}</Text>
         </View>
       ) : null}
@@ -2740,6 +2988,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
         onDeclineRematch={declineRematch}
         onDone={exitMatch}
       />
+      {room?.started ? <GameBottomBanner ink={palette.mute} soft={palette.soft} /> : null}
     </View>
   );
 }
@@ -2792,7 +3041,7 @@ function TapFinger({ x, y, cell }: { x: number; y: number; cell: number }) {
   );
 }
 
-const SOLO_THEME_MILESTONES = [29, 60, 90, 120, 150];
+const SOLO_THEME_MILESTONES = [30, 60, 90, 120, 150];
 /** First level of each solo world — shown on the level list, not in-game on mobile. */
 const SOLO_THEME_ZONE_STARTS = SOLO_THEME_MILESTONES;
 
@@ -2836,6 +3085,7 @@ function Game({
   levelNumber,
   daily,
   attempt,
+  worldTheme,
   hints,
   erasers,
   onBack,
@@ -2844,16 +3094,15 @@ function Game({
   onUseEraser,
   onWin,
   onLose,
-  navSpace = true,
 }: {
   palette: (typeof PALETTE)['paper'];
   wide: boolean;
   levelNumber: number;
   daily: boolean;
   attempt: number;
+  worldTheme: boolean;
   hints: number;
   erasers: number;
-  navSpace?: boolean;
   onBack: () => void;
   onHint: () => void;
   onBuyEraser: () => boolean;
@@ -2861,11 +3110,17 @@ function Game({
   onWin: (heartsLeft: number) => void;
   onLose: () => void;
 }) {
-  const level = useMemo(() => (daily ? makeDailyLevel() : makeLevel(levelNumber)), [daily, levelNumber]);
-  const soloTheme = useMemo(
-    () => soloThemeForLevel(daily ? 50 : levelNumber),
-    [daily, levelNumber],
-  );
+  const progress = useProgress();
+  const pathGuides = progress.pathGuides;
+  const level = useMemo(() => {
+    const base = daily ? makeDailyLevel() : makeLevel(levelNumber);
+    if (worldTheme) return base;
+    return { ...base, surface: '#FFFDF8' };
+  }, [daily, levelNumber, worldTheme]);
+  const soloTheme = useMemo(() => {
+    if (!worldTheme) return null;
+    return soloThemeForLevel(daily ? 50 : levelNumber);
+  }, [daily, levelNumber, worldTheme]);
   const bossLevel = !daily && soloIsBossLevel(levelNumber);
   const bigBoard = daily || bossLevel || level.rows >= 32;
   const introKey = `${daily ? 'd' : 'l'}-${levelNumber}-${attempt}`;
@@ -2992,6 +3247,7 @@ function Game({
   }
 
   function breakHeart() {
+    playSfx('heartBreak');
     const left = Math.max(0, heartsRef.current - 1);
     heartsRef.current = left;
     setHearts(left);
@@ -3051,6 +3307,7 @@ function Game({
         onClear={removeArrow}
         clearOnTap="start"
         animateBlockedImpact
+        showPathGuides={pathGuides}
         departPace="fast"
         touchBoost={1.5}
         tapSlop={20}
@@ -3086,72 +3343,83 @@ function Game({
   if (wide) {
     return (
       <View style={[desk.game, { backgroundColor: soloTheme?.stage ?? colors.bg }]}>
-        <View style={[desk.gameSide, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-          <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.chip, { backgroundColor: palette.soft, alignSelf: 'flex-start' }]}>
-            <Text style={[styles.chipText, { color: palette.ink }]}>Back</Text>
-          </Pressable>
-          <View style={{ gap: 8 }}>
-            <Text style={{ color: palette.mute, fontWeight: '800' }}>{daily ? 'Daily puzzle' : 'Solo'}</Text>
-            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 40 }}>{daily ? 'Today' : levelNumber}</Text>
-            {daily ? (
-              <Text style={{ color: palette.mute, fontWeight: '800' }}>🔥 Hard mode</Text>
-            ) : (
-              soloTheme ? <SoloThemeBanner theme={soloTheme} /> : null
-            )}
-            {bossLevel ? (
-              <Text style={{ color: palette.mute, fontWeight: '800' }}>Mega board · {SOLO_BOSS_ARROW_COUNT} arrows</Text>
-            ) : null}
-            {timerEnabled ? (
-              <>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Text style={{ color: '#2563EB', backgroundColor: '#DBEAFE', alignSelf: 'flex-start', overflow: 'hidden', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 5, fontSize: 22, fontWeight: '800' }}>
-                    {secondsLeft}s
-                  </Text>
-                  <TimerHandHint />
-                </View>
-                <Text style={{ color: palette.mute, fontWeight: '700', lineHeight: 20 }}>
-                  Beat the clock! Clear the board before time’s up!
-                </Text>
-              </>
-            ) : null}
-            <HeartMeter hearts={hearts} maxHearts={SOLO_HEARTS} impact={heartImpact} filledColor={palette.acc} emptyColor={palette.mute} size={22} />
-            <Text style={{ color: palette.mute, fontWeight: '700', lineHeight: 20 }}>
-              Tap an arrow when its path is clear. A blocked tap costs a heart.
-            </Text>
-          </View>
-          <View style={{ gap: 16 }}>
-            <View style={[styles.meter, { backgroundColor: palette.soft }]}>
-              <View
-                style={[
-                  styles.meterFill,
-                  { backgroundColor: soloTheme?.accent ?? colors.accent, width: `${total === 0 ? 0 : (cleared / total) * 100}%` },
-                ]}
-              />
-            </View>
-            <Pressable accessibilityRole="button" onPress={pressHint} style={[styles.cta, { backgroundColor: palette.ink, flexDirection: 'row', gap: 8 }]}>
-              <Text style={[styles.ctaText, { color: palette.paper }]}>Hint · {hints}</Text>
+        <View style={{ flex: 1, minHeight: 0, flexDirection: 'row', gap: 22 }}>
+          <View style={[desk.gameSide, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+            <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.chip, { backgroundColor: palette.soft, alignSelf: 'flex-start' }]}>
+              <Text style={[styles.chipText, { color: palette.ink }]}>Back</Text>
             </Pressable>
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: palette.mute, fontWeight: '800' }}>{daily ? 'Daily puzzle' : 'Solo'}</Text>
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 40 }}>{daily ? 'Today' : levelNumber}</Text>
+              {daily ? (
+                <Text style={{ color: palette.mute, fontWeight: '800' }}>🔥 Hard mode</Text>
+              ) : (
+                soloTheme ? <SoloThemeBanner theme={soloTheme} /> : null
+              )}
+              {bossLevel ? (
+                <Text style={{ color: palette.mute, fontWeight: '800' }}>Mega board · {SOLO_BOSS_ARROW_COUNT} arrows</Text>
+              ) : null}
+              {timerEnabled ? (
+                <>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Text style={{ color: '#2563EB', backgroundColor: '#DBEAFE', alignSelf: 'flex-start', overflow: 'hidden', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 5, fontSize: 22, fontWeight: '800' }}>
+                      {secondsLeft}s
+                    </Text>
+                    <TimerHandHint />
+                  </View>
+                  <Text style={{ color: palette.mute, fontWeight: '700', lineHeight: 20 }}>
+                    Beat the clock! Clear the board before time’s up!
+                  </Text>
+                </>
+              ) : null}
+              <HeartMeter hearts={hearts} maxHearts={SOLO_HEARTS} impact={heartImpact} filledColor={palette.acc} emptyColor={palette.mute} size={22} />
+              <Text style={{ color: palette.mute, fontWeight: '700', lineHeight: 20 }}>
+                Tap an arrow when its path is clear. A blocked tap costs a heart.
+              </Text>
+            </View>
+            <View style={{ gap: 16 }}>
+              <View style={[styles.meter, { backgroundColor: palette.soft }]}>
+                <View
+                  style={[
+                    styles.meterFill,
+                    { backgroundColor: soloTheme?.accent ?? colors.accent, width: `${total === 0 ? 0 : (cleared / total) * 100}%` },
+                  ]}
+                />
+              </View>
+              <Pressable accessibilityRole="button" onPress={pressHint} style={[styles.cta, { backgroundColor: palette.ink, flexDirection: 'row', gap: 8 }]}>
+                <Text style={[styles.ctaText, { color: palette.paper }]}>Hint · {hints}</Text>
+              </Pressable>
+            </View>
+          </View>
+          <View
+            style={[desk.gameStage, { backgroundColor: soloTheme?.stage ?? colors.bg }]}
+            onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
+          >
+            {!daily && soloTheme ? <SoloBoardTop theme={soloTheme} /> : null}
+            <GameStageIntro introKey={introKey} style={styles.themeStage}>
+              <View style={styles.boardStageWithToggle}>
+                <BoardZoom
+                  cellSize={cell}
+                  fitScreen={bigBoard || levelNumber !== 13 || daily}
+                  openPlayable={!bigBoard && levelNumber === 13 && !daily}
+                  introZoom={level.arrows.length > 30}
+                  autoZoomAfterReveal={level.arrows.length > 30 && introAutoZoomReady}
+                  autoZoomDuration={480}
+                  showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
+                >
+                  {board}
+                </BoardZoom>
+                <PathGuideToggle
+                  active={pathGuides}
+                  ink={palette.ink}
+                  accent={palette.acc}
+                  onPress={() => patchProgress({ pathGuides: !pathGuides })}
+                />
+              </View>
+            </GameStageIntro>
           </View>
         </View>
-        <View
-          style={[desk.gameStage, { backgroundColor: soloTheme?.stage ?? colors.bg }]}
-          onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
-        >
-          {!daily && soloTheme ? <SoloBoardTop theme={soloTheme} /> : null}
-          <GameStageIntro introKey={introKey} style={styles.themeStage}>
-            <BoardZoom
-              cellSize={cell}
-              fitScreen={bigBoard || levelNumber !== 13 || daily}
-              openPlayable={!bigBoard && levelNumber === 13 && !daily}
-              introZoom={level.arrows.length > 30}
-              autoZoomAfterReveal={level.arrows.length > 30 && introAutoZoomReady}
-              autoZoomDuration={480}
-              showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
-            >
-              {board}
-            </BoardZoom>
-          </GameStageIntro>
-        </View>
+        {!daily && levelNumber > 10 ? <GameBottomBanner ink={palette.mute} soft={palette.soft} /> : null}
         {leave}
       </View>
     );
@@ -3161,7 +3429,7 @@ function Game({
     <View
       style={[
         styles.pad,
-        { flex: 1, paddingBottom: navSpace ? 96 : 24, position: 'relative', backgroundColor: soloTheme?.stage ?? colors.bg },
+        { flex: 1, paddingBottom: 8, position: 'relative', backgroundColor: soloTheme?.stage ?? colors.bg },
       ]}
     >
       <GameChromeIntro introKey={introKey}>
@@ -3207,17 +3475,25 @@ function Game({
       <View style={styles.stage} onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}>
         {!daily && soloTheme ? <SoloBoardTop theme={soloTheme} /> : null}
         <GameStageIntro introKey={introKey} style={styles.themeStage}>
-          <BoardZoom
-            cellSize={cell}
-            fitScreen={bigBoard || levelNumber !== 13 || daily}
-            openPlayable={!bigBoard && levelNumber === 13 && !daily}
-            introZoom={level.arrows.length > 30}
-            autoZoomAfterReveal={level.arrows.length > 30 && introAutoZoomReady}
-            autoZoomDuration={480}
-            showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
-          >
-            {board}
-          </BoardZoom>
+          <View style={styles.boardStageWithToggle}>
+            <BoardZoom
+              cellSize={cell}
+              fitScreen={bigBoard || levelNumber !== 13 || daily}
+              openPlayable={!bigBoard && levelNumber === 13 && !daily}
+              introZoom={level.arrows.length > 30}
+              autoZoomAfterReveal={level.arrows.length > 30 && introAutoZoomReady}
+              autoZoomDuration={480}
+              showZoomHint={bigBoard || (levelNumber === 13 && !daily)}
+            >
+              {board}
+            </BoardZoom>
+            <PathGuideToggle
+              active={pathGuides}
+              ink={palette.ink}
+              accent={palette.acc}
+              onPress={() => patchProgress({ pathGuides: !pathGuides })}
+            />
+          </View>
         </GameStageIntro>
       </View>
       <GameChromeIntro introKey={introKey}>
@@ -3250,6 +3526,7 @@ function Game({
         </Pressable>
         </View>
       </GameChromeIntro>
+      {!daily && levelNumber > 10 ? <GameBottomBanner ink={palette.mute} soft={palette.soft} /> : null}
       {leave}
     </View>
   );
@@ -3399,6 +3676,7 @@ const styles = StyleSheet.create({
   themeBannerTitle: { fontWeight: '900', fontSize: 16 },
   themeBannerSub: { fontWeight: '700', fontSize: 11, opacity: 0.92, marginTop: 2 },
   themeStage: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', minHeight: 0 },
+  boardStageWithToggle: { flex: 1, width: '100%', position: 'relative', alignItems: 'center', justifyContent: 'center', minHeight: 0 },
   themeZoneChip: {
     flexDirection: 'row',
     alignItems: 'center',

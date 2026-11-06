@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { playArrowSlide, playSfx } from '../audio/sfx';
+import { playMoveHaptic } from '../audio/haptics';
 import { ARROW_LAYER_POP_MS, layerRevealDelays } from '../game/arrowReveal';
 import { canExit, firstExitBlocker, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { DELTA } from '../game/types';
 import { colors } from '../theme';
 import { ArrowGlyph } from './ArrowGlyph';
+import { ArrowPathGuides } from './ArrowPathGuides';
 
 const nativeDriver = Platform.OS !== 'web';
 /** Finger pad ~7–10mm; keep a floor so dense boards still catch near-miss taps. */
@@ -42,7 +44,7 @@ type Props = {
   onMiss?: () => void;
   /** Briefly lock repeated wrong taps while the miss feedback plays. */
   lockMissesDuringFeedback?: boolean;
-  /** Animate a blocked solo arrow hitting its first blocker before charging a heart. */
+  /** Animate a blocked arrow hitting its blocker, reversing, then calling `onMiss`. */
   animateBlockedImpact?: boolean;
   onBusyChange?: (busy: boolean) => void;
   /** An arrow the other player already launched. Slide it off instead of deleting it. */
@@ -72,6 +74,8 @@ type Props = {
   clearOnTap?: 'start' | 'end';
   /** Defer queued taps until the next frame after a slide completes. */
   deferQueuedTap?: boolean;
+  /** Light grid lines showing each arrow’s exit path (removed when that arrow clears). */
+  showPathGuides?: boolean;
 };
 
 type WaterMotion = {
@@ -85,6 +89,7 @@ type WaterMotion = {
 type BlockedCollision = {
   id: number;
   arrow: Arrow;
+  blocker: Arrow;
   distance: number;
   duration: number;
   impactX: number;
@@ -165,12 +170,17 @@ export function Board({
   animateArrowsOnLoad = false,
   clearOnTap = 'end',
   deferQueuedTap = false,
+  showPathGuides = false,
 }: Props) {
   const [leaving, setLeaving] = useState<Arrow | null>(null);
-  const [departure, setDeparture] = useState({ distance: 0, duration: 0 });
+  const [departure, setDeparture] = useState({ distance: 0, duration: 0, startedAt: 0 });
   const [waterMotion, setWaterMotion] = useState<WaterMotion | null>(null);
   const [blockedCollision, setBlockedCollision] = useState<BlockedCollision | null>(null);
-  const [blockedImpact, setBlockedImpact] = useState<{ id: number; x: number; y: number } | null>(null);
+  const [blockedImpact, setBlockedImpact] = useState<{
+    id: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const [clearedArrowIds, setClearedArrowIds] = useState<{
     stamp: string;
     ids: Set<string>;
@@ -178,6 +188,10 @@ export function Board({
   const missActiveRef = useRef(false);
   const missTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const blockedCollisionIdRef = useRef(0);
+  const lockMissesRef = useRef(lockMissesDuringFeedback);
+  const animateBlockedRef = useRef(animateBlockedImpact);
+  lockMissesRef.current = lockMissesDuringFeedback;
+  animateBlockedRef.current = animateBlockedImpact;
   const arrowsRef = useRef(arrows);
   const pendingTapIdsRef = useRef<string[]>([]);
   const tokenRef = useRef(0);
@@ -199,7 +213,7 @@ export function Board({
   if (stamp !== levelStamp) {
     setStamp(levelStamp);
     setLeaving(null);
-    setDeparture({ distance: 0, duration: 0 });
+    setDeparture({ distance: 0, duration: 0, startedAt: 0 });
     pendingTapIdsRef.current = [];
     tokenRef.current += 1;
   }
@@ -222,13 +236,14 @@ export function Board({
     const duration = slow
       ? Math.min(900, Math.max(420, (total / Math.max(speed, 1)) * 1000))
       : fast
-        ? Math.min(320, Math.max(90, (total / Math.max(speed, 1)) * 1000))
+        ? Math.min(280, Math.max(55, (total / Math.max(speed, 1)) * 1000))
         : clearOnTap === 'start'
-          ? Math.min(280, Math.max(100, (total / Math.max(speed, 1)) * 1000))
+          ? Math.min(240, Math.max(55, (total / Math.max(speed, 1)) * 1000))
           : Math.min(360, Math.max(180, (total / Math.max(speed, 1)) * 1000));
     animatingRef.current = true;
+    const startedAt = performance.now();
     setLeaving(arrow);
-    setDeparture({ distance: total, duration });
+    setDeparture({ distance: total, duration, startedAt });
     departureDoneRef.current = () => {
       if (tokenRef.current !== token) return;
       animatingRef.current = false;
@@ -236,7 +251,7 @@ export function Board({
       done();
       if (tokenRef.current !== token) return;
       setLeaving(null);
-      setDeparture({ distance: 0, duration: 0 });
+      setDeparture({ distance: 0, duration: 0, startedAt: 0 });
       if (clearOnTap === 'start' && pendingTapIdsRef.current.length > 0) {
         const nextId = pendingTapIdsRef.current.shift();
         if (nextId) {
@@ -323,7 +338,7 @@ export function Board({
       tokenRef.current += 1;
       animatingRef.current = false;
       setLeaving(null);
-      setDeparture({ distance: 0, duration: 0 });
+      setDeparture({ distance: 0, duration: 0, startedAt: 0 });
     };
   }, [releaseId]);
 
@@ -343,7 +358,7 @@ export function Board({
   const revealDelays = useMemo(() => layerRevealDelays(level.arrows, level), [level]);
   const clearedIds = clearedArrowIds?.stamp === levelStamp ? clearedArrowIds.ids : NO_CLEARED_ARROWS;
   const resting = arrows.filter(
-    (arrow) => arrow.id !== leaving?.id && arrow.id !== blockedCollision?.arrow.id && !clearedIds.has(arrow.id),
+    (arrow) => arrow.id !== leaving?.id && !clearedIds.has(arrow.id),
   );
 
   function paint(arrow: Arrow) {
@@ -360,43 +375,50 @@ export function Board({
     playArrowSlide(arrow.owner === seat ? 'self' : 'opponent');
   }
 
+  function lockMissFeedback(ms: number) {
+    if (missActiveRef.current) return false;
+    missActiveRef.current = true;
+    if (missTimeoutRef.current) clearTimeout(missTimeoutRef.current);
+    missTimeoutRef.current = setTimeout(() => {
+      missActiveRef.current = false;
+      missTimeoutRef.current = null;
+    }, ms);
+    return true;
+  }
+
   function reject(arrow?: Arrow, blocker?: Arrow) {
-    if (animateBlockedImpact && arrow && blocker) {
+    const wantsHeartMiss = Boolean(onMiss && (lockMissesRef.current || animateBlockedRef.current));
+    const shouldAnimateBlocked = wantsHeartMiss && Boolean(arrow && blocker);
+    if (shouldAnimateBlocked && arrow && blocker) {
       const step = DELTA[arrow.dir];
       const head = arrow.cells[arrow.cells.length - 1];
       const blockerDistance = blocker.cells.reduce((nearest, cell) => {
         const distance = (cell.r - head.r) * step.r + (cell.c - head.c) * step.c;
         return distance > 0 ? Math.min(nearest, distance) : nearest;
       }, Infinity);
-      if (blockerDistance > 0) {
-        if (missActiveRef.current) return;
-        missActiveRef.current = true;
-        missTimeoutRef.current = setTimeout(() => {
-          missActiveRef.current = false;
-          missTimeoutRef.current = null;
-        }, 650);
+      if (blockerDistance > 0 && Number.isFinite(blockerDistance)) {
+        const duration = Math.min(360, Math.max(140, (Math.max(cellSize * 0.35, (blockerDistance - 0.45) * cellSize) / (cellSize * 4)) * 1000));
+        const returnDuration = Math.min(260, Math.max(160, duration * 0.65));
+        const lockMs = duration + returnDuration + 320;
+        if (!lockMissFeedback(lockMs)) return;
         const distance = Math.max(cellSize * 0.35, (blockerDistance - 0.45) * cellSize);
         const id = ++blockedCollisionIdRef.current;
         setBlockedCollision({
           id,
           arrow,
+          blocker,
           distance,
-          duration: Math.min(360, Math.max(140, (distance / (cellSize * 4)) * 1000)),
+          duration,
           impactX: head.c * cellSize + cellSize / 2 + step.c * (blockerDistance - 0.5) * cellSize,
           impactY: head.r * cellSize + cellSize / 2 + step.r * (blockerDistance - 0.5) * cellSize,
         });
         return;
       }
     }
-    if (lockMissesDuringFeedback && arrow && onMiss) {
-      if (missActiveRef.current) return;
-      missActiveRef.current = true;
+    if (lockMissesRef.current && arrow && onMiss) {
+      if (!lockMissFeedback(650)) return;
       playSfx('heartBreak');
       onMiss();
-      missTimeoutRef.current = setTimeout(() => {
-        missActiveRef.current = false;
-        missTimeoutRef.current = null;
-      }, 650);
       return;
     }
     playSfx(arrow ? 'bump' : 'heartBreak');
@@ -433,7 +455,6 @@ export function Board({
       }
     }
 
-    slideSound(arrow);
     const snapshot = arrow;
     arrowsRef.current = withoutArrow(current, id);
     leavingIdRef.current = id;
@@ -442,6 +463,7 @@ export function Board({
     const commitClear = () => {
       const result = eraserArmed ? onErase?.(id) : onClear(id);
       if (result === false) return false;
+      if (!eraserArmed) playMoveHaptic();
       setClearedArrowIds((current) => {
         const ids = current?.stamp === levelStamp ? current.ids : NO_CLEARED_ARROWS;
         const next = new Set(ids);
@@ -451,14 +473,15 @@ export function Board({
       return true;
     };
 
-    if (clearOnTap === 'start') {
-      if (!commitClear()) {
-        arrowsRef.current = current;
-        leavingIdRef.current = null;
-        localDepartRef.current = false;
-        return;
-      }
-    }
+    const rollbackDepart = () => {
+      tokenRef.current += 1;
+      animatingRef.current = false;
+      localDepartRef.current = false;
+      leavingIdRef.current = null;
+      arrowsRef.current = current;
+      setLeaving(null);
+      setDeparture({ distance: 0, duration: 0, startedAt: 0 });
+    };
 
     depart(
       snapshot,
@@ -475,6 +498,14 @@ export function Board({
       },
       !eraserArmed && arrow.hammer ? arrow.hammerTargetId : undefined,
     );
+
+    queueMicrotask(() => slideSound(arrow));
+
+    if (clearOnTap === 'start') {
+      queueMicrotask(() => {
+        if (!commitClear()) rollbackDepart();
+      });
+    }
   }
 
   const touchStart = useRef({ x: 0, y: 0, moved: false, handled: false });
@@ -567,7 +598,7 @@ export function Board({
   function pressAt(x: number, y: number) {
     if (disabled || touchStart.current.handled || touchStart.current.moved) return;
     const now = Date.now();
-    if (now - lastPress.current.t < 140 && Math.hypot(x - lastPress.current.x, y - lastPress.current.y) < 6) return;
+    if (now - lastPress.current.t < 90 && Math.hypot(x - lastPress.current.x, y - lastPress.current.y) < 6) return;
     lastPress.current = { t: now, x, y };
     touchStart.current.handled = true;
     const arrow = arrowAt(x, y);
@@ -624,6 +655,7 @@ export function Board({
             return (
               <View
                 key={key}
+                pointerEvents="none"
                 style={{
                   position: 'absolute',
                   left: c * cellSize,
@@ -642,39 +674,37 @@ export function Board({
       {bare || mask || arena
         ? null
         : Array.from({ length: level.cols + 1 }, (_, c) =>
-            Array.from({ length: level.rows }, (_, r) => (
-              <Animated.View
-                key={`v${c}:${r}`}
-                style={[
-                  styles.gridV,
-                  {
-                    left: c * cellSize,
-                    top: r * cellSize,
-                    height: cellSize,
-                    backgroundColor: line,
-                  },
-                ]}
-              />
-            )),
+            <Animated.View
+              key={`v${c}`}
+              pointerEvents="none"
+              style={[
+                styles.gridV,
+                {
+                  left: c * cellSize,
+                  height,
+                  backgroundColor: line,
+                },
+              ]}
+            />
           )}
       {bare || mask || arena
         ? null
         : Array.from({ length: level.rows + 1 }, (_, r) =>
-            Array.from({ length: level.cols }, (_, c) => (
-              <Animated.View
-                key={`h${r}:${c}`}
-                style={[
-                  styles.gridH,
-                  {
-                    left: c * cellSize,
-                    top: r * cellSize,
-                    width: cellSize,
-                    backgroundColor: line,
-                  },
-                ]}
-              />
-            )),
+            <Animated.View
+              key={`h${r}`}
+              pointerEvents="none"
+              style={[
+                styles.gridH,
+                {
+                  top: r * cellSize,
+                  width,
+                  backgroundColor: line,
+                },
+              ]}
+            />
           )}
+
+      {showPathGuides ? <ArrowPathGuides level={level} arrows={arrows} cellSize={cellSize} /> : null}
 
       {resting.map((arrow) => {
         const color = paint(arrow);
@@ -720,6 +750,7 @@ export function Board({
             key={arrow.id}
             style={{
               pointerEvents: 'none',
+              opacity: arrow.id === blockedCollision?.arrow.id ? 0 : 1,
               transform: [
                 ...(moveX && moveY ? [{ translateX: moveX }, { translateY: moveY }] : []),
               ],
@@ -731,7 +762,7 @@ export function Board({
                 cell={cellSize}
                 width={width}
                 height={height}
-                color={monochrome ? '#000000' : arrow.frozen ? '#8EDCF5' : color}
+                color={arrow.id === hintId ? colors.teal : monochrome ? '#000000' : arrow.frozen ? '#8EDCF5' : color}
                 frozen={arrow.frozen}
               />
               {arrow.hammer ? (
@@ -818,6 +849,7 @@ export function Board({
           color={paint(leaving)}
           distance={departure.distance}
           duration={departure.duration}
+          startedAt={departure.startedAt}
           onDone={() => departureDoneRef.current()}
         />
       ) : null}
@@ -839,13 +871,12 @@ export function Board({
           onReturn={() => {
             setBlockedCollision(null);
             setBlockedImpact(null);
-            playSfx('heartBreak');
             onMiss?.();
           }}
         />
       ) : null}
       {blockedImpact ? (
-        <BlockedCollisionBurst key={blockedImpact.id} x={blockedImpact.x} y={blockedImpact.y} />
+        <BlockedCollisionBurst key={`${blockedImpact.id}-hit`} x={blockedImpact.x} y={blockedImpact.y} />
       ) : null}
 
     </View>
@@ -946,6 +977,7 @@ function DepartingArrow({
   color,
   distance,
   duration,
+  startedAt,
   onDone,
 }: {
   arrow: Arrow;
@@ -955,6 +987,7 @@ function DepartingArrow({
   color: string;
   distance: number;
   duration: number;
+  startedAt: number;
   onDone: () => void;
 }) {
   const [travel, setTravel] = useState(0);
@@ -964,22 +997,18 @@ function DepartingArrow({
     onDoneRef.current = onDone;
   }, [onDone]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let frame = 0;
-    let startedAt: number | null = null;
+    const origin = startedAt > 0 ? startedAt : performance.now();
     const tick = (now: number) => {
-      if (startedAt == null) startedAt = now;
-      const progress = Math.min(1, (now - startedAt) / duration);
+      const progress = Math.min(1, (now - origin) / duration);
       setTravel(distance * progress);
-      if (progress < 1) {
-        frame = requestAnimationFrame(tick);
-      } else {
-        onDoneRef.current();
-      }
+      if (progress < 1) frame = requestAnimationFrame(tick);
+      else onDoneRef.current();
     };
-    frame = requestAnimationFrame(tick);
+    tick(performance.now());
     return () => cancelAnimationFrame(frame);
-  }, [distance, duration]);
+  }, [distance, duration, startedAt]);
 
   return (
     <View

@@ -1,5 +1,5 @@
 import { canExit, cellsForArrow, firstExitBlocker, occupancy, solve } from './engine';
-import { DUEL_SHAPE_COUNT, duelShapeFromIndex } from './duelShapes';
+import { MULTIPLAYER_SHAPE_COUNT, duelShapeFromIndex } from './duelShapes';
 import { SHAPE_COLS, SHAPE_ROWS } from './shapes';
 import { Arrow, Cell, DELTA, Difficulty, Dir, Level } from './types';
 
@@ -53,7 +53,7 @@ const SOLO_THEMES: Record<SoloThemeId, SoloTheme> = {
     label: 'Meadow',
     emoji: '🌾',
     tagline: 'Soft fields & gentle puzzles',
-    fromLevel: 29,
+    fromLevel: 30,
     toLevel: 59,
     surfaces: ['#FFF8E8', '#F5EDD8', '#EEF6E4', '#F8EDE8', '#E8F0FA'],
     stage: '#C9D8A8',
@@ -120,10 +120,10 @@ const SOLO_THEMES: Record<SoloThemeId, SoloTheme> = {
   },
 };
 
-/** Every 8 levels: 8, 16, 24, 32… — full-size board, 60 arrows (hard spike). */
+/** Full-size solo challenge boards begin at level 32, then every 8 levels. */
 export function soloIsBossLevel(levelNumber: number): boolean {
   const n = Math.floor(levelNumber);
-  return n >= 8 && n % 8 === 0;
+  return n >= 32 && n % 8 === 0;
 }
 
 export const SOLO_BOSS_ARROW_COUNT = 60;
@@ -131,15 +131,12 @@ export const SOLO_BOSS_ARROW_COUNT = 60;
 /** Beat-the-clock limit from how many arrows are on the board (solo timed levels). */
 export function soloBeatClockSeconds(arrowCount: number): number {
   const n = Math.max(0, Math.floor(arrowCount));
-  if (n > 50) return 200;
-  if (n >= 50) return 120;
-  if (n >= 30) return 90;
-  return 30;
+  return Math.max(20, Math.ceil((n * 4) / 3));
 }
 
 export function soloThemeForLevel(levelNumber: number): SoloTheme | null {
   const n = Math.max(1, Math.floor(levelNumber));
-  if (n < 29) return null;
+  if (n < 30) return null;
   if (n < 60) return SOLO_THEMES.meadow;
   if (n < 90) return SOLO_THEMES.forest;
   if (n < 120) return SOLO_THEMES.winter;
@@ -147,9 +144,14 @@ export function soloThemeForLevel(levelNumber: number): SoloTheme | null {
   return SOLO_THEMES.ocean;
 }
 
-/** Rows grow from 12 at level 6 to 40 at level 40, and never pass 40. */
+/** Rows grow from 12 at level 6, then expand faster after level 10, capped at 40. */
 export function soloRows(levelNumber: number): number {
   const n = Math.max(6, Math.floor(levelNumber));
+  if (n > 10) {
+    if (n >= 32) return SOLO_MAX_ROWS;
+    const grown = 20 + Math.round(((Math.min(n, 40) - 11) * 20) / 29);
+    return Math.min(SOLO_MAX_ROWS, grown);
+  }
   const grown = 12 + Math.round(((n - 6) * (SOLO_MAX_ROWS - 12)) / (SOLO_MAX_ROWS - 6));
   return Math.min(SOLO_MAX_ROWS, grown);
 }
@@ -159,10 +161,15 @@ export function soloCols(rows: number): number {
   return Math.max(10, Math.min(SOLO_MAX_ROWS, Math.round((rows * SHAPE_COLS) / SHAPE_ROWS)));
 }
 
-/** A different, larger arrow count on every level after the easy five, holding at the level-40 board. */
+/** Arrow count ramps sharply after level 10, then grows each level up to 100. */
 export function soloArrowCount(levelNumber: number): number {
-  const step = Math.max(0, Math.min(34, Math.floor(levelNumber) - 6));
-  return 16 + step * 2 + (step % 2);
+  const n = Math.max(6, Math.floor(levelNumber));
+  if (n <= 10) {
+    const step = n - 6;
+    return 16 + step * 2 + (step % 2);
+  }
+  if (n <= 30) return 40 + Math.floor(((n - 11) * 10) / 19);
+  return Math.min(100, 50 + n - 30);
 }
 
 export function soloSurface(levelNumber: number): string {
@@ -362,11 +369,13 @@ function arrowHasTurn(arrow: Arrow): boolean {
 function makeBossSoloLevel(levelNumber: number): Level {
   const rows = SOLO_MAX_ROWS;
   const cols = soloCols(rows);
-  const count = SOLO_BOSS_ARROW_COUNT;
+  const count = soloArrowCount(levelNumber);
   const seed = seedForLevel(levelNumber);
+  const minLen = levelNumber >= 40 ? 6 : 5;
+  const maxLen = levelNumber >= 40 ? 10 : 9;
   let best: Level | null = null;
   for (let extra = 0; extra < 56; extra += 1) {
-    const level = generateSnakeLevel((seed + extra) >>> 0, rows, cols, count, 5, 9);
+    const level = generateSnakeLevel((seed + extra) >>> 0, rows, cols, count, minLen, maxLen);
     if (!best || level.arrows.length > best.arrows.length) best = level;
     if (level.arrows.length !== count) continue;
     lengthenToFill(level);
@@ -399,9 +408,11 @@ function makeTightSoloLevel(levelNumber: number): Level {
   const cols = soloCols(rows);
   const count = soloArrowCount(levelNumber);
   const seed = seedForLevel(levelNumber);
+  const minLen = levelNumber >= 30 ? 6 : 5;
+  const maxLen = levelNumber >= 30 ? 10 : levelNumber >= 20 ? 8 : 7;
   let best: Level | null = null;
-  for (let extra = 0; extra < 24; extra += 1) {
-    const level = generateSnakeLevel((seed + extra) >>> 0, rows, cols, count, 4, 6);
+  for (let extra = 0; extra < 32; extra += 1) {
+    const level = generateSnakeLevel((seed + extra) >>> 0, rows, cols, count, minLen, maxLen);
     if (!best || level.arrows.length > best.arrows.length) best = level;
     if (level.arrows.length !== count) continue;
     lengthenToFill(level);
@@ -422,6 +433,17 @@ export function countFilled(level: Level): number {
 
 export const DUEL_PER_PLAYER = 25;
 export const DUEL_ARROW_COUNT = DUEL_PER_PLAYER * 2;
+export const MULTIPLAYER_MIN_ARROWS = 50;
+export const MULTIPLAYER_MAX_ARROWS = 100;
+
+/** Deterministic arrow count for online 1v1 / Speed Race (always even, 50–100). */
+export function multiplayerArrowCount(seed: number): number {
+  const base = seed >>> 0;
+  const span = MULTIPLAYER_MAX_ARROWS - MULTIPLAYER_MIN_ARROWS + 1;
+  let count = MULTIPLAYER_MIN_ARROWS + (base % span);
+  if (count % 2 !== 0) count -= 1;
+  return Math.max(MULTIPLAYER_MIN_ARROWS, count);
+}
 
 function keyOf(cell: Cell): string {
   return `${cell.r},${cell.c}`;
@@ -582,26 +604,24 @@ function lengthenToFill(level: Level, mask?: Set<string>): void {
   }
 }
 
-/** One shared board of 50 arrows, 25 each. A legal clear order is black, red, black, red. */
-export function makeDuelLevel(seed: number): Level {
-  const base = seed >>> 0;
-  const start = base % DUEL_SHAPE_COUNT;
+function buildMultiplayerLevelForCount(base: number, count: number): Level {
+  const start = ((base >>> 6) + count) % MULTIPLAYER_SHAPE_COUNT;
   let lastBest = 0;
   let lastShape = 'Rectangle';
 
-  for (let offset = 0; offset < DUEL_SHAPE_COUNT; offset += 1) {
-    const shape = duelShapeFromIndex(start + offset);
+  for (let offset = 0; offset < MULTIPLAYER_SHAPE_COUNT; offset += 1) {
+    const shape = duelShapeFromIndex((start + offset) % MULTIPLAYER_SHAPE_COUNT);
     lastShape = shape.name;
     let best = 0;
-    const maxExtra = offset === 0 ? 1200 : 400;
+    const maxExtra = offset === 0 ? 900 : 320;
     for (let extra = 0; extra < maxExtra; extra += 1) {
-      const level = generateSnakeLevel((base + extra) >>> 0, shape.rows, shape.cols, DUEL_ARROW_COUNT, 5, 10, shape.mask);
+      const level = generateSnakeLevel((base + extra) >>> 0, shape.rows, shape.cols, count, 5, 10, shape.mask);
       if (level.arrows.length > best) best = level.arrows.length;
-      if (extra === 280 && best < DUEL_ARROW_COUNT - 4) break;
-      if (level.arrows.length !== DUEL_ARROW_COUNT) continue;
+      if (extra === 240 && best < count - 4) break;
+      if (level.arrows.length !== count) continue;
       lengthenToFill(level, shape.mask);
       const order = solve(level);
-      if (!order || order.length !== DUEL_ARROW_COUNT) continue;
+      if (!order || order.length !== count) continue;
       const stepOf = new Map(order.map((id, index) => [id, index]));
       return {
         ...level,
@@ -618,6 +638,30 @@ export function makeDuelLevel(seed: number): Level {
   }
 
   throw new Error(
-    `Could not place ${DUEL_ARROW_COUNT} arrows for seed ${seed} (best ${lastBest}, last shape ${lastShape})`,
+    `Could not place ${count} arrows for seed ${base} (best ${lastBest}, last shape ${lastShape})`,
   );
+}
+
+/**
+ * Tough shared board for 1v1 and Speed Race: 50–100 arrows, up to 20 outline shapes.
+ * 1v1 clear order alternates owners (black / red).
+ */
+export function makeMultiplayerLevel(seed: number): Level {
+  const base = seed >>> 0;
+  const target = multiplayerArrowCount(base);
+  for (let step = 0; step < 8; step += 1) {
+    const count = target - step * 2;
+    if (count < MULTIPLAYER_MIN_ARROWS) break;
+    try {
+      return buildMultiplayerLevelForCount(base, count);
+    } catch {
+      // Try a slightly smaller board when a shape cannot fit the target count.
+    }
+  }
+  throw new Error(`Could not place a multiplayer board for seed ${seed}`);
+}
+
+/** @deprecated alias — use makeMultiplayerLevel */
+export function makeDuelLevel(seed: number): Level {
+  return makeMultiplayerLevel(seed);
 }

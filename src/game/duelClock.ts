@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-export const DUEL_HUMAN_MOVE_SECONDS = 30;
+export const DUEL_HUMAN_MOVE_SECONDS = 10;
 
 type DuelRoomSlice = {
   started?: boolean;
@@ -16,7 +16,7 @@ export function isHumanOnlineDuel(room: DuelRoomSlice | null | undefined) {
   return !room.players?.some((player) => player.bot);
 }
 
-/** Web PvP: always 30s per move (mobile keeps server `moveSeconds`). */
+/** Web PvP: always 10s per move (mobile keeps server `moveSeconds`). */
 export function duelMoveSecondsForUi(room: DuelRoomSlice | null | undefined) {
   if (Platform.OS === 'web' && isHumanOnlineDuel(room)) return DUEL_HUMAN_MOVE_SECONDS;
   return room?.moveSeconds || DUEL_HUMAN_MOVE_SECONDS;

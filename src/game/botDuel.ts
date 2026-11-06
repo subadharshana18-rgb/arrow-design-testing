@@ -1,5 +1,6 @@
 import { chooseBotMove } from './bot';
 import { freeArrows } from './engine';
+import { DUEL_HUMAN_MOVE_SECONDS } from '../game/duelClock';
 import { makeQuickDuelLevel } from './quickDuel';
 import type { Seat, WinReason } from '../theme';
 import { MULTIPLAYER_HEARTS } from '../theme';
@@ -42,7 +43,7 @@ export function duelLevel(seed: number) {
 }
 
 export function makeBotDuelRoom(seed: number, humanId = 'local:human', botId = 'bot:1'): BotDuelRoom {
-  const moveSeconds = 30;
+  const moveSeconds = DUEL_HUMAN_MOVE_SECONDS;
   return {
     code: 'TEST',
     seed: seed >>> 0,
@@ -74,7 +75,7 @@ export function applyDuelLaunch(
   if (!room.started || room.winnerId) return room;
   if (room.turn !== seat || room.removed.includes(id)) return room;
   const removed = [...room.removed, id];
-  const moveSeconds = room.moveSeconds || 30;
+  const moveSeconds = room.moveSeconds || DUEL_HUMAN_MOVE_SECONDS;
   if (Number(ownedLeft) === 0) {
     const winner = room.players.find((player) => player.seat === seat);
     return { ...room, removed, winnerId: winner?.id ?? null, winReason: 'clear', turnDeadline: null };
@@ -129,7 +130,7 @@ export function resolveBotTurnState(
     move = retry;
   }
   const removed = [...room.removed, move.id];
-  const moveSeconds = room.moveSeconds || 30;
+  const moveSeconds = room.moveSeconds || DUEL_HUMAN_MOVE_SECONDS;
   if (Number(move.ownedLeft) === 0) {
     return { ...room, removed, winnerId: botPlayer.id, winReason: 'clear', turnDeadline: null };
   }

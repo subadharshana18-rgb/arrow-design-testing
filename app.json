@@ -27,7 +27,6 @@
       "favicon": "./assets/favicon.png",
       "bundler": "metro"
     },
-    
     "extra": {
       "apiUrl": "https://arrow.sharedboxchess.com"
     },
@@ -43,7 +42,14 @@
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false
         }
-      ]
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-4476483851535700~7579396017"
+        }
+      ],
+      "expo-asset"
     ]
   }
 }

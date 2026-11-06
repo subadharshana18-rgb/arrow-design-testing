@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -14,12 +14,14 @@ import { io, Socket } from 'socket.io-client';
 
 import { playSfx } from '../../audio/sfx';
 import { SharedDuel } from '../../components/SharedDuel';
+import { GameBottomBanner } from '../../components/MultiplayerWaitAds';
 import { Button, Chip, TopBar } from '../../components/ui';
 import { duelMoveSecondsForUi, duelTurnDeadlineForUi, normalizeWebHumanDuelRoom } from '../../game/duelClock';
 import { makeQuickDuelLevel } from '../../game/quickDuel';
 import { matchResultLabel, useOnlineMatchPurse } from '../../game/matchPurse';
 import { withRockets } from '../../game/rocket';
 import { apiBase, SOCKET_OPTIONS } from '../../net/server';
+import { shareRoomInvite } from '../../net/roomInvite';
 import { canAffordMatch, coinBalance, MATCH_ENTRY_COINS, useProgress } from '../../progress';
 import {
   colors,
@@ -84,6 +86,7 @@ function winLine(room: RoomState, myId: string): string {
 
 export default function OnlineScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ code?: string | string[] }>();
   const socketRef = useRef<Socket | null>(null);
   const packedRef = useRef<{ rocketIds: string[] } | null>(null);
   const [name, setName] = useState('');
@@ -98,6 +101,11 @@ export default function OnlineScreen() {
   const [myId, setMyId] = useState('');
   const progress = useProgress();
   const shortOfCoins = !canAffordMatch(progress.coins);
+
+  useEffect(() => {
+    const incomingCode = Array.isArray(params.code) ? params.code[0] : params.code;
+    if (incomingCode) setJoinCode(incomingCode.toUpperCase().slice(0, 4));
+  }, [params.code]);
 
   useOnlineMatchPurse(
     room,
@@ -168,6 +176,7 @@ export default function OnlineScreen() {
       setError('Enter the 4-character room code.');
       return;
     }
+
     if (!canAffordMatch()) {
       setError('You need 50 coins to play online.');
       return;
@@ -176,6 +185,14 @@ export default function OnlineScreen() {
     const send = () => socket.emit('join', { code, name: name.trim() || 'Player 2', emoji, coins: coinBalance() });
     if (socket.connected) send();
     else socket.once('connect', send);
+  }
+
+  async function shareRoom(code: string) {
+    try {
+      await shareRoomInvite(code);
+    } catch {
+      setError('Could not open the share menu. Please try again.');
+    }
   }
 
   const boardSeed = room?.seed;
@@ -351,6 +368,9 @@ export default function OnlineScreen() {
             <ScrollView style={styles.flex} contentContainerStyle={styles.lobby} keyboardShouldPersistTaps="handled">
               <Text style={styles.kicker}>Room code</Text>
               <Text style={styles.code}>{room.code}</Text>
+              {host ? (
+                <Button label="Share invite link" onPress={() => void shareRoom(room.code)} />
+              ) : null}
               <View style={styles.seatRow}>
                 {([1, 2] as const).map((seat) => {
                   const player = room.players.find((item) => item.seat === seat);
@@ -496,6 +516,7 @@ export default function OnlineScreen() {
           {mismatch ? (
             <Text style={styles.error}>The boards do not match. Ask the host for a rematch.</Text>
           ) : null}
+          {room?.started ? <GameBottomBanner ink={colors.muted} soft={colors.line} /> : null}
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
