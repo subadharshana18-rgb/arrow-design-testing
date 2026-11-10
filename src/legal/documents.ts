@@ -84,7 +84,7 @@ export const privacyPolicy: LegalSection[] = [
     heading: 'Overview',
     paragraphs: [
       'This policy explains what Dual Dart: Multiplayer Arrow stores when you play.',
-      'The game does not show ads and does not include a third-party analytics service. Play information is not sold.',
+      'On mobile, the game may show ads through Google AdMob. It may use Meta (Facebook) App Events to measure installs from advertising campaigns. Play information is not sold.',
     ],
   },
   {
