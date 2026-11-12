@@ -3,17 +3,17 @@
     "name": "Dual Dart: Multiplayer Arrow",
     "slug": "arrow-rush",
     "scheme": "arrowrush",
-    "version": "1.1.10",
+    "version": "1.1.13",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "11"
+      "buildNumber": "14"
     },
     "android": {
       "package": "com.dualdartmultiplayerarrow.app",
-      "versionCode": 11,
+      "versionCode": 14,
       "permissions": ["com.google.android.gms.permission.AD_ID"],
       "resizeableActivity": true,
       "adaptiveIcon": {

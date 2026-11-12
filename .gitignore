@@ -44,3 +44,5 @@ server/data/
 # generated native folders
 /ios
 /android
+
+.tools/
