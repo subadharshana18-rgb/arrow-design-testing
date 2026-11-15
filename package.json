@@ -5,6 +5,7 @@
   "dependencies": {
     "cors": "^2.8.6",
     "expo": "~57.0.25",
+    "expo-application": "~57.0.3",
     "expo-asset": "~57.0.21",
     "expo-audio": "~57.0.5",
     "expo-auth-session": "~57.0.13",
@@ -31,6 +32,7 @@
     "react-native-web": "^0.21.2",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
+    "sp-react-native-in-app-updates": "^2.0.0",
     "sql.js": "^1.14.2"
   },
   "devDependencies": {

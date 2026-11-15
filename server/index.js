@@ -4,7 +4,7 @@ const cors = require('cors');
 const { Server } = require('socket.io');
 const { openDatabase, saveDatabase } = require('./db');
 const { registerAdmin, bootstrapAdmins, sendMail, smtpReady } = require('./admin');
-const { createRaceBoard, raceMoveIsLegal, raceLimitMsForArrowCount } = require('./raceBoard');
+const { createRaceBoard, applyRaceMove, raceLimitMsForArrowCount } = require('./raceBoard');
 
 const MULTIPLAYER_HEARTS = 3;
 
@@ -13,6 +13,14 @@ app.use(cors());
 app.use(express.json());
 app.get('/health', (_req, res) => {
   res.json({ ok: true });
+});
+
+/** Android version gate for in-app update prompts (set on server when you publish a new Play release). */
+app.get('/api/app/version', (_req, res) => {
+  res.json({
+    minVersionCode: Number(process.env.ANDROID_MIN_VERSION_CODE || 0),
+    latestVersionCode: Number(process.env.ANDROID_LATEST_VERSION_CODE || 0),
+  });
 });
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_WEB_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
@@ -1070,17 +1078,18 @@ io.on('connection', (socket) => {
     const room = roomOf(socket.id);
     const seat = room ? seatOf(room, socket.id) : null;
     if (!room || room.mode !== 'race' || seat == null || !room.started || room.winnerId) return;
+    const move = applyRaceMove(room.raceArrows, room.raceRemoved[seat], String(id || ''));
     if (
       Date.now() < room.raceStartAt ||
       Date.now() >= room.raceStartAt + (room.raceLimitMs || 60_000) ||
-      !raceMoveIsLegal(room.raceArrows, room.raceRemoved[seat], String(id || ''))
+      !move
     ) {
       socket.emit('race_move_rejected', 'That arrow is not available.');
       socket.emit('room', publicRoom(room));
       return;
     }
-    room.raceRemoved[seat].push(String(id));
-    if (room.raceRemoved[seat].length === room.raceArrows.arrows.length) {
+    room.raceRemoved[seat] = move.removed;
+    if (move.cleared) {
       finish(room, seat, 'clear');
       return;
     }

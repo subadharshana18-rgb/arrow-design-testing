@@ -1,6 +1,6 @@
 import { canExit, occupancy } from './engine';
 import { makeQuickDuelLevel } from './quickDuel';
-import { chooseSpeedRaceBotMove, hasClearedSpeedRaceBoard, makeSpeedRaceBotPlan, speedRaceBotThinkMs, speedRaceLimitSeconds } from './speedRace';
+import { chooseSpeedRaceBotMove, hasClearedSpeedRaceBoard, hasDeclaredSpeedRaceWinner, makeSpeedRaceBotPlan, speedRaceBotThinkMs, speedRaceLimitSeconds } from './speedRace';
 import type { Level } from './types';
 
 declare function require(id: string): unknown;
@@ -16,6 +16,14 @@ function check(condition: unknown, message: string): asserts condition {
 check(speedRaceLimitSeconds(50) === 30, '50 arrows → 30s');
 check(speedRaceLimitSeconds(60) === 40, '60 arrows → 40s');
 check(speedRaceLimitSeconds(100) === 80, '100 arrows → 80s');
+check(
+  hasDeclaredSpeedRaceWinner('player-1', [{ id: 'player-1' }, { id: 'player-2' }]),
+  'an authoritative server clear result remains valid while the client move snapshot is behind',
+);
+check(
+  !hasDeclaredSpeedRaceWinner('unknown-player', [{ id: 'player-1' }, { id: 'player-2' }]),
+  'a server clear result must name a participant',
+);
 check(makeSpeedRaceBotPlan(() => 0.69).favorHuman, '70% bot-only races favor the player');
 check(!makeSpeedRaceBotPlan(() => 0.7).favorHuman, '30% bot-only races keep normal bot difficulty');
 

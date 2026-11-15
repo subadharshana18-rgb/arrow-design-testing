@@ -22,6 +22,13 @@ export function hasClearedSpeedRaceBoard(arrows: Level['arrows'], removed: reado
   return removedIds.size === arrows.length && arrows.every((arrow) => removedIds.has(arrow.id));
 }
 
+export function hasDeclaredSpeedRaceWinner(
+  winnerId: string | null,
+  players: readonly { id: string }[],
+): boolean {
+  return winnerId != null && players.some((player) => player.id === winnerId);
+}
+
 export type SpeedRaceBotPlan = {
   /** Give the player a larger advantage in the selected easier-bot matches. */
   favorHuman: boolean;

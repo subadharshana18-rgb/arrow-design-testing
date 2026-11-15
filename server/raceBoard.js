@@ -44,4 +44,16 @@ function raceMoveIsLegal(board, removed, id) {
   return true;
 }
 
-module.exports = { createRaceBoard, raceMoveIsLegal, raceLimitMsForArrowCount };
+function applyRaceMove(board, removed, id) {
+  if (!raceMoveIsLegal(board, removed, id)) return null;
+  const nextRemoved = [...removed, id];
+  const removedIds = new Set(nextRemoved);
+  return {
+    removed: nextRemoved,
+    cleared:
+      removedIds.size === board.arrows.length &&
+      board.arrows.every((arrow) => removedIds.has(arrow.id)),
+  };
+}
+
+module.exports = { createRaceBoard, raceMoveIsLegal, applyRaceMove, raceLimitMsForArrowCount };

@@ -68,7 +68,7 @@ export function HeartMeter({
   );
 }
 
-export function HeartBreakImpact() {
+export function HeartBreakImpact({ inline = false }: { inline?: boolean } = {}) {
   const [scale] = useState(() => new Animated.Value(0.55));
   const [opacity] = useState(() => new Animated.Value(0));
   const [visible, setVisible] = useState(true);
@@ -93,23 +93,29 @@ export function HeartBreakImpact() {
 
   if (!visible) return null;
 
+  const impact = (
+    <Animated.Text
+      accessibilityLabel="Heart broken"
+      style={{
+        opacity,
+        fontSize: 76,
+        textShadowColor: 'rgba(0,0,0,0.28)',
+        textShadowRadius: 8,
+        textShadowOffset: { width: 0, height: 3 },
+        transform: [{ scale }],
+      }}
+    >
+      💔
+    </Animated.Text>
+  );
+
+  if (inline) {
+    return <View pointerEvents="none" style={styles.heartBreakInline}>{impact}</View>;
+  }
+
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => setVisible(false)}>
-      <View pointerEvents="none" style={styles.heartBreakScreen}>
-        <Animated.Text
-          accessibilityLabel="Heart broken"
-          style={{
-            opacity,
-            fontSize: 76,
-            textShadowColor: 'rgba(0,0,0,0.28)',
-            textShadowRadius: 8,
-            textShadowOffset: { width: 0, height: 3 },
-            transform: [{ scale }],
-          }}
-        >
-          💔
-        </Animated.Text>
-      </View>
+      <View pointerEvents="none" style={styles.heartBreakScreen}>{impact}</View>
     </Modal>
   );
 }
@@ -120,5 +126,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'transparent',
+  },
+  heartBreakInline: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 30,
   },
 });

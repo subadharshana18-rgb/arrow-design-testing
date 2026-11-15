@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { canExit, firstExitBlocker, freeArrows, occupancy, solve, withoutArrow } from './engine';
+import { arrowsAfterErase, canExit, firstExitBlocker, freeArrows, occupancy, solve, withoutArrow } from './engine';
 import { DUEL_SHAPE_COUNT, DUEL_SHAPE_NAMES, MULTIPLAYER_SHAPE_COUNT } from './duelShapes';
 import {
   generateLevel,
@@ -149,6 +149,14 @@ const clearHammerLane = { ...hammerLane, arrows: [hammerLane.arrows[0], hammerLa
 assert.ok(freeArrows(clearHammerLane).some((arrow) => arrow.id === 'hammer'), 'hammer can exit when its lane is clear');
 assert.ok(solve(clearHammerLane)?.includes('ice'), 'hammer exit must unlock its separate ice target');
 
+const afterEraseHammer = arrowsAfterErase(hammerLane.arrows, 'hammer');
+assert.equal(afterEraseHammer.length, 2);
+const thawedIce = afterEraseHammer.find((arrow) => arrow.id === 'ice');
+assert.ok(thawedIce && !thawedIce.frozen, 'erasing hammer should thaw its ice arrow');
+const afterEraseIce = arrowsAfterErase(hammerLane.arrows, 'ice');
+const plainHammer = afterEraseIce.find((arrow) => arrow.id === 'hammer');
+assert.ok(plainHammer && !plainHammer.hammer && !plainHammer.hammerTargetId, 'erasing ice should turn hammer into a normal arrow');
+
 const last = makeLevel(SOLO_LEVEL_COUNT);
 assert.equal(last.rows, 40);
 assert.notDeepEqual(last, makeLevel(40));
@@ -169,6 +177,7 @@ assertPlayable('daily', daily);
 assert.equal(daily.rows, 40, 'daily should use the level-97 board height');
 assert.equal(daily.arrows.length, 100, 'daily should use the level-97 arrow count');
 assert.deepEqual(makeDailyLevel(new Date(2026, 9, 25)), daily, 'daily is stable per date');
+assert.strictEqual(makeDailyLevel(new Date(2026, 9, 25)), daily, 'daily reuses the generated board');
 
 for (const seed of [1, 7, 99]) {
   const duel = makeDuelLevel(seed);

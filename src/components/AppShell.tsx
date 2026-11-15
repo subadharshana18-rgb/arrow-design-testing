@@ -29,7 +29,7 @@ import {
   normalizeWebHumanDuelRoom,
 } from '../game/duelClock';
 import { resolveBotTurnState as resolveBotDuelTurn } from '../game/botDuel';
-import { freeArrows, withoutArrow } from '../game/engine';
+import { arrowsAfterErase, freeArrows, withoutArrow } from '../game/engine';
 import {
   makeDailyLevel,
   makeLevel,
@@ -52,7 +52,7 @@ import { BoardZoom } from './BoardZoom';
 import { MatchEntryPrompt } from './MatchEntryPrompt';
 import { PathGuideToggle } from './ArrowPathGuides';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
-import { GameBottomBanner, MultiplayerWaitAds } from './MultiplayerWaitAds';
+import { GameBottomBanner, MultiplayerWaitAds, MultiplayerWaitBanner } from './MultiplayerWaitAds';
 import { ResultEmoji } from './ResultEmoji';
 import { LeaveConfirm } from './LeaveConfirm';
 import { GameChromeIntro, GameStageIntro, useStageAutoZoom, useStageIntroArrows } from './GameStageIntro';
@@ -62,6 +62,7 @@ import { SpeedRace } from './SpeedRace';
 import { io, type Socket } from 'socket.io-client';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
 import { shareRoomInvite } from '../net/roomInvite';
+import { showMultiplayerInterstitialIfDue } from '../ads/showMultiplayerInterstitial';
 
 type ScreenName = 'home' | 'levels' | 'daily' | 'shop' | 'settings' | 'game' | 'multiplayer' | 'duel' | 'race';
 
@@ -417,7 +418,7 @@ export function AppShell() {
             onPress={() => go('race', 1)}
             style={[styles.cta, { backgroundColor: palette.acc, marginBottom: 12 }]}
           >
-            <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ Speed Race</Text>
+            <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ 1v1</Text>
             <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Clear your own board as fast as you can</Text>
           </Pressable>
           <Pressable
@@ -425,7 +426,7 @@ export function AppShell() {
             onPress={() => go('duel', 1)}
             style={[styles.cta, { backgroundColor: palette.ink }]}
           >
-            <Text style={[styles.ctaText, { color: palette.paper }]}>⚔️ 1v1 Battle</Text>
+            <Text style={[styles.ctaText, { color: palette.paper }]}>⚔️ Two player</Text>
             <Text style={{ color: palette.paper, fontWeight: '600', marginTop: 4 }}>Take turns on one shared board</Text>
           </Pressable>
         </View>
@@ -1168,7 +1169,7 @@ function Home({
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={{ color: twoPlayer ? '#fff' : palette.ink, fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
               <Text style={{ color: twoPlayer ? 'rgba(255,255,255,0.85)' : palette.mute, fontWeight: '700' }}>
-                {twoPlayer ? 'Speed Race or 1v1 Battle' : `Unlocks at level ${TWO_PLAYER_LEVEL}`}
+                {twoPlayer ? '1v1 or Two player' : `Unlocks at level ${TWO_PLAYER_LEVEL}`}
               </Text>
             </View>
             <Text style={{ color: twoPlayer ? '#fff' : palette.ink, fontWeight: '800', fontSize: 22 }}>{twoPlayer ? 'Play' : 'Locked'}</Text>
@@ -1410,6 +1411,9 @@ function Daily({
   const days = new Date(year, month + 1, 0).getDate();
   const first = (new Date(year, month, 1).getDay() + 6) % 7;
   const today = now.getDate();
+  useEffect(() => {
+    if (!done) makeDailyLevel(new Date(year, month, today));
+  }, [done, month, today, year]);
   const joined = new Date(progress.joinedOn || todayKey());
   const joinedTime = new Date(joined.getFullYear(), joined.getMonth(), joined.getDate()).getTime();
   const todayTime = new Date(year, month, today).getTime();
@@ -1453,7 +1457,7 @@ function Daily({
     return (
       <ScrollView style={{ flex: 1 }} contentContainerStyle={desk.pagePad}>
         <Text style={[desk.pageTitle, { color: palette.ink }]}>
-          {now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+          {now.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
         </Text>
         <View style={desk.split}>
           <View style={[desk.panel, { flex: 1.3, backgroundColor: palette.card, borderColor: palette.soft }]}>
@@ -1482,7 +1486,7 @@ function Daily({
   return (
     <ScrollView contentContainerStyle={styles.pad}>
       <Text style={[styles.h, { color: palette.ink }]}>
-        {now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+        {now.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
       </Text>
       <Rise index={0}>
         <Text style={[styles.hero, { fontSize: 56, lineHeight: 60, color: palette.ink }]}>🔥 {progress.streak}</Text>
@@ -2124,6 +2128,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const [leaveAsk, setLeaveAsk] = useState(false);
   const [entryPromptVisible, setEntryPromptVisible] = useState(false);
   const pendingEntryActionRef = useRef<(() => void) | null>(null);
+  const entryConfirmationRef = useRef(false);
   const roomCodeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const roomCodeConnectHandlerRef = useRef<(() => void) | null>(null);
   myIdRef.current = myId;
@@ -2139,15 +2144,23 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     setEntryPromptVisible(true);
   }
 
-  function confirmMatchEntry() {
-    if (!canAffordMatch(coinBalance())) return;
+  async function confirmMatchEntry() {
+    if (!canAffordMatch(coinBalance()) || entryConfirmationRef.current) return;
     const action = pendingEntryActionRef.current;
+    if (!action) return;
     pendingEntryActionRef.current = null;
-    setEntryPromptVisible(false);
-    action?.();
+    entryConfirmationRef.current = true;
+    try {
+      await showMultiplayerInterstitialIfDue();
+      setEntryPromptVisible(false);
+      action();
+    } finally {
+      entryConfirmationRef.current = false;
+    }
   }
 
   function cancelMatchEntry() {
+    if (entryConfirmationRef.current) return;
     pendingEntryActionRef.current = null;
     setEntryPromptVisible(false);
   }
@@ -2853,6 +2866,9 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
         },
       ]}
     >
+      {!room && lobby === 'online' ? (
+        <MultiplayerWaitBanner ink={palette.mute} soft={palette.soft} />
+      ) : null}
       <View style={styles.bar}>
         <Pressable
           accessibilityRole="button"
@@ -3025,7 +3041,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
             : lobby === 'online'
               ? 'Stop searching for an online player.'
               : !room && lobby === 'menu'
-                ? 'Leave 1v1 Battle and return to multiplayer.'
+                ? 'Leave Two player and return to multiplayer.'
                 : undefined
         }
         onLeave={confirmLeave}
@@ -3346,7 +3362,11 @@ function Game({
   function eraseArrow(id: string) {
     if (!onUseEraser()) return false;
     setEraserArmed(false);
-    removeArrow(id);
+    const next = arrowsAfterErase(arrowsRef.current, id);
+    arrowsRef.current = next;
+    setArrows(next);
+    setHintId(null);
+    if (next.length === 0) finish('win');
     return true;
   }
 

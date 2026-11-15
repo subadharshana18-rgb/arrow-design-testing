@@ -44,6 +44,8 @@ type Props = {
   onMiss?: () => void;
   /** Briefly lock repeated wrong taps while the miss feedback plays. */
   lockMissesDuringFeedback?: boolean;
+  /** Allow legal moves while repeated misses remain locked. */
+  allowValidTapsDuringFeedback?: boolean;
   /** Animate a blocked arrow hitting its blocker, reversing, then calling `onMiss`. */
   animateBlockedImpact?: boolean;
   onBusyChange?: (busy: boolean) => void;
@@ -166,6 +168,7 @@ export function Board({
   monochrome = false,
   viewerSeat,
   lockMissesDuringFeedback = false,
+  allowValidTapsDuringFeedback = false,
   animateBlockedImpact = false,
   animateArrowsOnLoad = false,
   clearOnTap = 'end',
@@ -426,7 +429,7 @@ export function Board({
   }
 
   function tap(id: string) {
-    if (disabled || missActiveRef.current) return;
+    if (disabled || (missActiveRef.current && !allowValidTapsDuringFeedback)) return;
     if (blockedCollision || blockedImpact) return;
     if (animatingRef.current) {
       if (clearOnTap === 'start' && !pendingTapIdsRef.current.includes(id)) {

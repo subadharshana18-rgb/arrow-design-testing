@@ -36,6 +36,10 @@ export type Progress = {
   matchStakes: string[];
   /** Online matches that already received a result payout. */
   matchPayouts: string[];
+  /** Number of completed multiplayer matches on this account. */
+  multiplayerCompletedMatches: number;
+  /** Completed-match count when the last multiplayer interstitial was attempted. */
+  multiplayerInterstitialAt: number;
 };
 
 const LEGACY_KEY = 'arrows_app';
@@ -65,6 +69,8 @@ const initial: Progress = {
   signupBonusIds: [],
   matchStakes: [],
   matchPayouts: [],
+  multiplayerCompletedMatches: 0,
+  multiplayerInterstitialAt: 0,
 };
 
 function blank(): Progress {
@@ -88,6 +94,14 @@ function hydrate(saved: Partial<Progress> | null): Progress {
   next.signupBonusIds = Array.isArray(saved.signupBonusIds) ? saved.signupBonusIds.filter((id) => typeof id === 'string' && id) : [];
   next.matchStakes = Array.isArray(saved.matchStakes) ? saved.matchStakes : [];
   next.matchPayouts = Array.isArray(saved.matchPayouts) ? saved.matchPayouts : [];
+  next.multiplayerCompletedMatches =
+    typeof saved.multiplayerCompletedMatches === 'number' && Number.isInteger(saved.multiplayerCompletedMatches)
+      ? Math.max(0, saved.multiplayerCompletedMatches)
+      : initial.multiplayerCompletedMatches;
+  next.multiplayerInterstitialAt =
+    typeof saved.multiplayerInterstitialAt === 'number' && Number.isInteger(saved.multiplayerInterstitialAt)
+      ? Math.max(0, Math.min(saved.multiplayerInterstitialAt, next.multiplayerCompletedMatches))
+      : initial.multiplayerInterstitialAt;
   next.dailyDone = Array.isArray(saved.dailyDone) ? saved.dailyDone.filter((day) => typeof day === 'string') : [];
   if (typeof saved.daily === 'string' && saved.daily && !next.dailyDone.includes(saved.daily)) {
     next.dailyDone = [...next.dailyDone, saved.daily];
@@ -397,7 +411,17 @@ export function settleMatchPayout(matchKey: string, result: MatchResult) {
   patchProgress({
     coins: state.coins + gain,
     matchPayouts: [...state.matchPayouts, matchKey].slice(-40),
+    multiplayerCompletedMatches: state.multiplayerCompletedMatches + 1,
   });
+  return true;
+}
+
+export function claimMultiplayerInterstitialOpportunity() {
+  const completed = state.multiplayerCompletedMatches;
+  const lastAttempt = state.multiplayerInterstitialAt;
+  const requiredMatches = lastAttempt === 0 ? 10 : 3;
+  if (completed < 10 || completed - lastAttempt < requiredMatches) return false;
+  patchProgress({ multiplayerInterstitialAt: completed });
   return true;
 }
 

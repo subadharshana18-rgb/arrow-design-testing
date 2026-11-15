@@ -73,6 +73,30 @@ export function withoutArrow(arrows: Arrow[], id: string): Arrow[] {
   return arrows.filter((arrow) => arrow.id !== id);
 }
 
+/** Erasing a hammer thaws its ice partner; erasing ice turns its hammer into a normal arrow. */
+export function arrowsAfterErase(arrows: Arrow[], erasedId: string): Arrow[] {
+  const erased = arrows.find((arrow) => arrow.id === erasedId);
+  if (!erased) return arrows;
+  const rest = withoutArrow(arrows, erasedId);
+  if (erased.hammer && erased.hammerTargetId) {
+    return rest.map((arrow) =>
+      arrow.id === erased.hammerTargetId ? { ...arrow, frozen: false } : arrow,
+    );
+  }
+  if (erased.frozen) {
+    return rest.map((arrow) => {
+      if (arrow.hammer && arrow.hammerTargetId === erasedId) {
+        const next = { ...arrow };
+        delete next.hammer;
+        delete next.hammerTargetId;
+        return next;
+      }
+      return arrow;
+    });
+  }
+  return rest;
+}
+
 /**
  * Removing arrows opens paths; hammer hits also thaw their first frozen blocker.
  * Returns the removal order, or null if a generated board is somehow blocked.

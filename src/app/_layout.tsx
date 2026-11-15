@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { initMetaAppEvents } from '../ads/initMeta';
 import { initSfx } from '../audio/sfx';
+import { PlayUpdateGate } from '../components/PlayUpdateGate';
 import { SessionProvider, useSession } from '../auth/session';
 import { colors } from '../theme';
 
@@ -20,6 +21,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <SessionProvider>
         <StatusBar style="dark" />
+        <PlayUpdateGate />
         <RootNavigator />
       </SessionProvider>
     </SafeAreaProvider>

@@ -44,8 +44,13 @@ export function MatchEntryPrompt({
 }: Props) {
   const [adMessage, setAdMessage] = useState('');
   const adCleanupRef = useRef<(() => void) | null>(null);
+  const adCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function cleanupAd() {
+    if (adCloseTimerRef.current) {
+      clearTimeout(adCloseTimerRef.current);
+      adCloseTimerRef.current = null;
+    }
     adCleanupRef.current?.();
     adCleanupRef.current = null;
   }
@@ -83,6 +88,7 @@ export function MatchEntryPrompt({
     const unitId = isAdUnitConfigured(configuredUnit) ? configuredUnit : ads.TestIds.REWARDED;
     const ad = ads.RewardedAd.createForAdRequest(unitId);
     let rewarded = false;
+    let closed = false;
     const unsubscribe = [
       ad.addAdEventListener(ads.RewardedAdEventType.LOADED, () => {
         setAdMessage('Ad loaded. Showing now…');
@@ -98,10 +104,17 @@ export function MatchEntryPrompt({
           grantMatchAdCoins();
           setAdMessage(`${MATCH_AD_REWARD_COINS} coins added. You can now join a match.`);
         }
+        if (closed) cleanupAd();
       }),
       ad.addAdEventListener(ads.AdEventType.CLOSED, () => {
-        if (!rewarded) setAdMessage('Ad closed before the reward was earned. No coins were added.');
-        cleanupAd();
+        closed = true;
+        adCloseTimerRef.current = setTimeout(() => {
+          adCloseTimerRef.current = null;
+          if (!rewarded) {
+            setAdMessage('Ad closed without reward confirmation. No coins were added.');
+          }
+          cleanupAd();
+        }, 1000);
       }),
       ad.addAdEventListener(ads.AdEventType.ERROR, (error) => {
         if (__DEV__) console.warn('Match rewarded ad failed to load', error);

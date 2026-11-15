@@ -6,6 +6,7 @@ import { makeQuickDuelLevel } from '../game/quickDuel';
 import {
   chooseSpeedRaceBotMove,
   hasClearedSpeedRaceBoard,
+  hasDeclaredSpeedRaceWinner,
   makeSpeedRaceBotPlan,
   RACE_LIMIT_MS,
   RACE_QUEUE_SECONDS,
@@ -21,10 +22,11 @@ import { BoardZoom } from './BoardZoom';
 import { ResultEmoji } from './ResultEmoji';
 import { GameChromeIntro, GameStageIntro } from './GameStageIntro';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
-import { GameBottomBanner, MultiplayerWaitAds } from './MultiplayerWaitAds';
+import { GameBottomBanner, MultiplayerWaitAds, MultiplayerWaitBanner } from './MultiplayerWaitAds';
 import { LeaveConfirm } from './LeaveConfirm';
 import { MatchEntryPrompt } from './MatchEntryPrompt';
 import { SfxPressable as Pressable } from './SfxPressable';
+import { showMultiplayerInterstitialIfDue } from '../ads/showMultiplayerInterstitial';
 import { io, type Socket } from 'socket.io-client';
 
 type RacePlayer = { id: string; name: string; emoji: string; seat: Seat; bot?: boolean };
@@ -140,6 +142,7 @@ export function SpeedRace({
   searchingRef.current = searching;
   const [entryConfirmed, setEntryConfirmed] = useState(false);
   const [entryPromptVisible, setEntryPromptVisible] = useState(true);
+  const entryConfirmationRef = useRef(false);
   const [secondsLeft, setSecondsLeft] = useState(RACE_QUEUE_SECONDS);
   const [serverReachable, setServerReachable] = useState(false);
   const [inQueue, setInQueue] = useState(false);
@@ -358,19 +361,13 @@ export function SpeedRace({
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
       searchTimerRef.current = null;
       let merged = mergeRaceRoomFromServer(next, roomRef.current, socket.id);
-      const declaredWinner = merged.players.find((player) => player.id === merged.winnerId);
       const invalidClearResult =
         merged.winReason === 'clear' &&
-        (!declaredWinner ||
-          !hasClearedSpeedRaceBoard(
-            makeQuickDuelLevel(merged.seed).arrows,
-            merged.raceRemoved[declaredWinner.seat] ?? [],
-          ));
+        !hasDeclaredSpeedRaceWinner(merged.winnerId, merged.players);
       if (invalidClearResult) {
-        console.error('Ignoring Speed Race clear result before the winner cleared every arrow.', {
+        console.error('Ignoring Speed Race clear result without a winner in the room.', {
           room: merged.code,
           winnerId: merged.winnerId,
-          cleared: declaredWinner ? (merged.raceRemoved[declaredWinner.seat] ?? []).length : 0,
         });
         merged = { ...merged, winnerId: null, winReason: null };
       }
@@ -651,8 +648,14 @@ export function SpeedRace({
     setAttempt((value) => value + 1);
   }
 
-  function confirmRaceEntry() {
-    if (!canAffordMatch(coinBalance())) return;
+  async function confirmRaceEntry() {
+    if (!canAffordMatch(coinBalance()) || entryConfirmationRef.current) return;
+    entryConfirmationRef.current = true;
+    try {
+      await showMultiplayerInterstitialIfDue();
+    } finally {
+      entryConfirmationRef.current = false;
+    }
     setEntryPromptVisible(false);
     setEntryConfirmed(true);
     setSearching(true);
@@ -665,12 +668,13 @@ export function SpeedRace({
 
   return (
     <View style={[styles.root, { backgroundColor: palette.paper }]}>
+      {searching ? <MultiplayerWaitBanner ink={palette.mute} soft={palette.soft} /> : null}
       <View style={styles.header}>
         <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.back, { backgroundColor: palette.soft }]}>
           <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>←</Text>
         </Pressable>
         <Text style={[styles.title, { color: palette.ink }]} numberOfLines={1}>
-          {resultPopup ? resultPopup.title : '⚡ Speed Race'}
+          {resultPopup ? resultPopup.title : '⚡ 1v1'}
         </Text>
         {raceHud ? (
           <HeartMeter
@@ -754,7 +758,7 @@ export function SpeedRace({
           </Text>
           </GameChromeIntro>
           <GameStageIntro introKey={raceIntroKey} style={styles.boardStage}>
-            {heartImpact ? <HeartBreakImpact key={heartImpact.id} /> : null}
+            {heartImpact ? <HeartBreakImpact key={heartImpact.id} inline /> : null}
             <BoardZoom
               key={raceIntroKey}
               cellSize={cellSize}
@@ -768,6 +772,7 @@ export function SpeedRace({
                   cellSize={cellSize}
                   bare
                   lockMissesDuringFeedback
+                  allowValidTapsDuringFeedback
                   disabled={Boolean(raceOver || startIn > 0 || watchingOpponent || raceSecondsLeft <= 0 || hearts <= 0)}
                   colorFor={() => palette.ink}
                   onClear={clearArrow}
@@ -829,7 +834,7 @@ export function SpeedRace({
         softColor={palette.soft}
         detail={
           searching
-            ? 'Stop searching for a Speed Race opponent.'
+            ? 'Stop searching for a 1v1 opponent.'
             : room?.started
               ? 'You will leave this race.'
               : undefined

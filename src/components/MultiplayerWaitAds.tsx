@@ -10,12 +10,10 @@ import {
 
 import {
   ADMOB_WAIT_BANNER_UNIT,
-  ADMOB_WAIT_RAIL_UNIT,
   isAdUnitConfigured,
 } from '../ads/admobConfig';
 
-const RAIL_WIDTH = 112;
-const BANNER_HEIGHT = 52;
+const BANNER_MIN_HEIGHT = 50;
 
 type Props = {
   children: ReactNode;
@@ -26,59 +24,73 @@ type Props = {
 
 function PlaceholderSlot({
   label,
-  horizontal,
+  hint = 'Ads unavailable',
   soft = '#E9E5DA',
   ink = '#8D8A82',
+  style,
 }: {
   label: string;
-  horizontal: boolean;
+  hint?: string;
   soft?: string;
   ink?: string;
+  style?: ViewStyle;
 }) {
   return (
     <View
       style={[
-        horizontal ? styles.bannerSlot : styles.railSlot,
+        styles.bannerSlot,
+        style,
         { backgroundColor: soft, borderColor: ink },
       ]}
     >
       <Text style={[styles.slotLabel, { color: ink }]}>{label}</Text>
       <Text style={[styles.slotHint, { color: ink }]} numberOfLines={2}>
-        Ads unavailable
+        {hint}
       </Text>
     </View>
   );
 }
 
-function LiveAdSlot({
+type NativeAdsModule = typeof import('react-native-google-mobile-ads');
+let nativeAdsModule: NativeAdsModule | null = null;
+
+function getNativeAdsModule(): NativeAdsModule {
+  if (!nativeAdsModule) {
+    // Load lazily so web and binaries without the native module can use the fallback UI.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    nativeAdsModule = require('react-native-google-mobile-ads') as NativeAdsModule;
+  }
+  return nativeAdsModule;
+}
+
+function LiveBannerAdSlot({
   unitId,
-  horizontal,
+  size,
 }: {
   unitId: string;
-  horizontal: boolean;
+  size: 'adaptive' | 'standard';
 }) {
-  const { BannerAd, BannerAdSize } =
-    require('react-native-google-mobile-ads') as typeof import('react-native-google-mobile-ads');
-  const size = horizontal
-    ? BannerAdSize.ANCHORED_ADAPTIVE_BANNER
-    : BannerAdSize.MEDIUM_RECTANGLE;
+  const { BannerAd, BannerAdSize } = getNativeAdsModule();
   return (
-    <View style={horizontal ? styles.bannerLive : styles.railLive}>
-      <BannerAd unitId={unitId} size={size} />
+    <View style={[styles.bannerLive, size === 'standard' ? styles.standardBanner : null]}>
+      <BannerAd
+        unitId={unitId}
+        size={size === 'standard' ? BannerAdSize.BANNER : BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+      />
     </View>
   );
 }
 
 function AdLeg({
   unitId,
-  horizontal,
   label,
+  size = 'adaptive',
   ink,
   soft,
 }: {
   unitId: string;
-  horizontal: boolean;
   label: string;
+  size?: 'adaptive' | 'standard';
   ink?: string;
   soft?: string;
 }) {
@@ -87,27 +99,43 @@ function AdLeg({
     Platform.OS !== 'web' && TurboModuleRegistry.get('RNGoogleMobileAdsModule') != null;
 
   if (!configured || !nativeAdsAvailable) {
-    return <PlaceholderSlot label={label} horizontal={horizontal} ink={ink} soft={soft} />;
+    return (
+      <PlaceholderSlot
+        label={label}
+        ink={ink}
+        soft={soft}
+        style={size === 'standard' ? styles.standardBanner : undefined}
+      />
+    );
   }
-  return <LiveAdSlot unitId={unitId} horizontal={horizontal} />;
+  return <LiveBannerAdSlot unitId={unitId} size={size} />;
 }
 
-/** L-shaped ad frame: vertical rail left, content center-right, horizontal banner bottom. */
+/** Matchmaking status area; its ad is placed above the screen header. */
 export function MultiplayerWaitAds({ children, ink, soft, style }: Props) {
   return (
     <View style={[styles.frame, style]}>
-      <View style={styles.row}>
-        <AdLeg
-          unitId={ADMOB_WAIT_RAIL_UNIT}
-          horizontal={false}
-          label="Rail ad"
-          ink={ink}
-          soft={soft}
-        />
-        <View style={styles.content}>{children}</View>
-      </View>
-      <AdLeg unitId={ADMOB_WAIT_BANNER_UNIT} horizontal label="Banner ad" ink={ink} soft={soft} />
+      <View style={styles.content}>{children}</View>
+      <AdLeg
+        unitId={ADMOB_WAIT_BANNER_UNIT}
+        label="Banner ad"
+        size="standard"
+        ink={ink}
+        soft={soft}
+      />
     </View>
+  );
+}
+
+export function MultiplayerWaitBanner({ ink, soft }: Pick<Props, 'ink' | 'soft'>) {
+  return (
+    <AdLeg
+      unitId={ADMOB_WAIT_BANNER_UNIT}
+      label="Banner ad"
+      size="standard"
+      ink={ink}
+      soft={soft}
+    />
   );
 }
 
@@ -115,8 +143,8 @@ export function GameBottomBanner({ ink, soft }: Pick<Props, 'ink' | 'soft'>) {
   return (
     <AdLeg
       unitId={ADMOB_WAIT_BANNER_UNIT}
-      horizontal
       label="Banner ad"
+      size="standard"
       ink={ink}
       soft={soft}
     />
@@ -129,11 +157,6 @@ const styles = StyleSheet.create({
     width: '100%',
     minHeight: 0,
   },
-  row: {
-    flex: 1,
-    flexDirection: 'row',
-    minHeight: 0,
-  },
   content: {
     flex: 1,
     minWidth: 0,
@@ -141,23 +164,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 8,
   },
-  railSlot: {
-    width: RAIL_WIDTH,
-    borderLeftWidth: 1,
-    borderStyle: 'dashed',
-    paddingHorizontal: 6,
-    paddingVertical: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  railLive: {
-    width: RAIL_WIDTH,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
   bannerSlot: {
-    height: BANNER_HEIGHT,
+    minHeight: BANNER_MIN_HEIGHT,
     borderTopWidth: 1,
     borderStyle: 'dashed',
     justifyContent: 'center',
@@ -165,11 +173,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   bannerLive: {
-    height: BANNER_HEIGHT,
+    minHeight: BANNER_MIN_HEIGHT,
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  standardBanner: {
+    height: 50,
+    minHeight: 50,
   },
   slotLabel: {
     fontSize: 11,

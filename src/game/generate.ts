@@ -260,8 +260,13 @@ function dailyPuzzleSeed(date = new Date()): number {
   return Math.imul(y * 10_000 + m * 100 + d, 0x9e3779b1) >>> 0;
 }
 
+let cachedDailyLevel: { date: string; level: Level } | null = null;
+
 /** Calendar daily — level-97-sized board, more arrows, often hammer/ice. */
 export function makeDailyLevel(date = new Date()): Level {
+  const dateKey = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+  if (cachedDailyLevel?.date === dateKey) return cachedDailyLevel.level;
+
   const seed = dailyPuzzleSeed(date);
   const rows = 40;
   const cols = soloCols(rows);
@@ -283,6 +288,7 @@ export function makeDailyLevel(date = new Date()): Level {
     } catch {
       /* still playable without power-ups */
     }
+    cachedDailyLevel = { date: dateKey, level: finished };
     return finished;
   }
   throw new Error(`Could not generate daily puzzle for seed ${seed}`);

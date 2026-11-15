@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { io, Socket } from 'socket.io-client';
 
 import { playSfx } from '../../audio/sfx';
+import { showMultiplayerInterstitialIfDue } from '../../ads/showMultiplayerInterstitial';
 import { SharedDuel } from '../../components/SharedDuel';
 import { GameBottomBanner } from '../../components/MultiplayerWaitAds';
 import { MatchEntryPrompt } from '../../components/MatchEntryPrompt';
@@ -91,6 +92,7 @@ export default function OnlineScreen() {
   const socketRef = useRef<Socket | null>(null);
   const packedRef = useRef<{ rocketIds: string[] } | null>(null);
   const pendingEntryActionRef = useRef<(() => void) | null>(null);
+  const entryConfirmationRef = useRef(false);
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState<string>('🚀');
   const [serverUrl, setServerUrl] = useState(apiBase());
@@ -109,15 +111,23 @@ export default function OnlineScreen() {
     setEntryPromptVisible(true);
   }
 
-  function confirmMatchEntry() {
-    if (!canAffordMatch(coinBalance())) return;
+  async function confirmMatchEntry() {
+    if (!canAffordMatch(coinBalance()) || entryConfirmationRef.current) return;
     const action = pendingEntryActionRef.current;
+    if (!action) return;
     pendingEntryActionRef.current = null;
-    setEntryPromptVisible(false);
-    action?.();
+    entryConfirmationRef.current = true;
+    try {
+      await showMultiplayerInterstitialIfDue();
+      setEntryPromptVisible(false);
+      action();
+    } finally {
+      entryConfirmationRef.current = false;
+    }
   }
 
   function cancelMatchEntry() {
+    if (entryConfirmationRef.current) return;
     pendingEntryActionRef.current = null;
     setEntryPromptVisible(false);
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { applyDailyLogin, applyGameClear, buyEraser, claimDailyGift, coinBalance, consumeEraser, grantMatchAdCoins, grantSignupCoins, resetProgress, settleMatchEntry, settleMatchPayout, type Progress } from './progress';
+import { applyDailyLogin, applyGameClear, buyEraser, claimDailyGift, claimMultiplayerInterstitialOpportunity, coinBalance, consumeEraser, grantMatchAdCoins, grantSignupCoins, resetProgress, settleMatchEntry, settleMatchPayout, type Progress } from './progress';
 
 function fresh(): Progress {
   return {
@@ -20,6 +20,8 @@ function fresh(): Progress {
     rem: false,
     daily: '',
     claimed: '',
+    multiplayerCompletedMatches: 0,
+    multiplayerInterstitialAt: 0,
   };
 }
 
@@ -81,6 +83,23 @@ assert.equal(settleMatchEntry('room:1'), 'already');
 assert.equal(coinBalance(), 450);
 assert.equal(settleMatchPayout('room:1', 'win'), true);
 assert.equal(coinBalance(), 500);
+assert.equal(settleMatchPayout('room:1', 'win'), false);
+
+resetProgress();
+for (let match = 1; match <= 9; match += 1) {
+  assert.equal(settleMatchPayout(`frequency:${match}`, 'win'), true);
+  assert.equal(claimMultiplayerInterstitialOpportunity(), false);
+}
+assert.equal(settleMatchPayout('frequency:10', 'win'), true);
+assert.equal(claimMultiplayerInterstitialOpportunity(), true);
+assert.equal(claimMultiplayerInterstitialOpportunity(), false);
+for (let match = 11; match <= 12; match += 1) {
+  assert.equal(settleMatchPayout(`frequency:${match}`, 'draw'), true);
+  assert.equal(claimMultiplayerInterstitialOpportunity(), false);
+}
+assert.equal(settleMatchPayout('frequency:13', 'lose'), true);
+assert.equal(claimMultiplayerInterstitialOpportunity(), true);
+assert.equal(claimMultiplayerInterstitialOpportunity(), false);
 
 resetProgress();
 grantSignupCoins('bea');
