@@ -12,6 +12,7 @@ import {
   ADMOB_WAIT_BANNER_UNIT,
   isAdUnitConfigured,
 } from '../ads/admobConfig';
+import { getMobileAdsModule } from '../ads/mobileAds';
 
 const BANNER_MIN_HEIGHT = 50;
 
@@ -51,18 +52,6 @@ function PlaceholderSlot({
   );
 }
 
-type NativeAdsModule = typeof import('react-native-google-mobile-ads');
-let nativeAdsModule: NativeAdsModule | null = null;
-
-function getNativeAdsModule(): NativeAdsModule {
-  if (!nativeAdsModule) {
-    // Load lazily so web and binaries without the native module can use the fallback UI.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    nativeAdsModule = require('react-native-google-mobile-ads') as NativeAdsModule;
-  }
-  return nativeAdsModule;
-}
-
 function LiveBannerAdSlot({
   unitId,
   size,
@@ -70,7 +59,9 @@ function LiveBannerAdSlot({
   unitId: string;
   size: 'adaptive' | 'standard';
 }) {
-  const { BannerAd, BannerAdSize } = getNativeAdsModule();
+  const ads = getMobileAdsModule();
+  if (!ads) return null;
+  const { BannerAd, BannerAdSize } = ads;
   return (
     <View style={[styles.bannerLive, size === 'standard' ? styles.standardBanner : null]}>
       <BannerAd

@@ -14,6 +14,7 @@ import {
   ADMOB_MATCH_REWARDED_IOS,
   isAdUnitConfigured,
 } from '../ads/admobConfig';
+import { getMobileAdsModule } from '../ads/mobileAds';
 import {
   canAffordMatch,
   grantMatchAdCoins,
@@ -44,13 +45,8 @@ export function MatchEntryPrompt({
 }: Props) {
   const [adMessage, setAdMessage] = useState('');
   const adCleanupRef = useRef<(() => void) | null>(null);
-  const adCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function cleanupAd() {
-    if (adCloseTimerRef.current) {
-      clearTimeout(adCloseTimerRef.current);
-      adCloseTimerRef.current = null;
-    }
     adCleanupRef.current?.();
     adCleanupRef.current = null;
   }
@@ -84,12 +80,26 @@ export function MatchEntryPrompt({
       return;
     }
 
-    const ads = require('react-native-google-mobile-ads') as typeof import('react-native-google-mobile-ads');
+    const ads = getMobileAdsModule();
+    if (!ads) {
+      setAdMessage('Ads need an installed Android or iOS build with AdMob enabled.');
+      return;
+    }
     const unitId = isAdUnitConfigured(configuredUnit) ? configuredUnit : ads.TestIds.REWARDED;
     const ad = ads.RewardedAd.createForAdRequest(unitId);
     let rewarded = false;
     let closed = false;
-    const unsubscribe = [
+    let closeTimer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe: (() => void)[] = [];
+    const cleanup = () => {
+      if (closeTimer) {
+        clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+      unsubscribe.forEach((removeListener) => removeListener());
+      ad.destroy();
+    };
+    unsubscribe.push(
       ad.addAdEventListener(ads.RewardedAdEventType.LOADED, () => {
         setAdMessage('Ad loaded. Showing now…');
         void ad.show().catch((error: unknown) => {
@@ -108,23 +118,28 @@ export function MatchEntryPrompt({
       }),
       ad.addAdEventListener(ads.AdEventType.CLOSED, () => {
         closed = true;
-        adCloseTimerRef.current = setTimeout(() => {
-          adCloseTimerRef.current = null;
+        if (rewarded) {
+          cleanupAd();
+          return;
+        }
+        setAdMessage('Checking reward confirmation…');
+        closeTimer = setTimeout(() => {
+          closeTimer = null;
           if (!rewarded) {
-            setAdMessage('Ad closed without reward confirmation. No coins were added.');
+            setAdMessage('Google did not confirm the reward. No coins were added; please try again.');
+            if (__DEV__) console.warn('Match rewarded ad closed without an earned-reward event.');
           }
           cleanupAd();
-        }, 1000);
+        }, 2000);
       }),
       ad.addAdEventListener(ads.AdEventType.ERROR, (error) => {
         if (__DEV__) console.warn('Match rewarded ad failed to load', error);
         setAdMessage('No ad is available right now. Please try again later.');
         cleanupAd();
       }),
-    ];
+    );
     adCleanupRef.current = () => {
-      unsubscribe.forEach((removeListener) => removeListener());
-      ad.destroy();
+      cleanup();
     };
     setAdMessage('Loading ad…');
     try {
