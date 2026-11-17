@@ -45,6 +45,7 @@ export function MatchEntryPrompt({
 }: Props) {
   const [adMessage, setAdMessage] = useState('');
   const adCleanupRef = useRef<(() => void) | null>(null);
+  const adsInitializationRef = useRef<Promise<unknown> | null>(null);
 
   function cleanupAd() {
     adCleanupRef.current?.();
@@ -66,7 +67,7 @@ export function MatchEntryPrompt({
     onConfirm();
   }
 
-  function watchAd() {
+  async function watchAd() {
     if (adCleanupRef.current) return;
     if (Platform.OS === 'web' || TurboModuleRegistry.get('RNGoogleMobileAdsModule') == null) {
       setAdMessage('Ads need an installed Android or iOS build with AdMob enabled.');
@@ -85,19 +86,50 @@ export function MatchEntryPrompt({
       setAdMessage('Ads need an installed Android or iOS build with AdMob enabled.');
       return;
     }
-    const unitId = isAdUnitConfigured(configuredUnit) ? configuredUnit : ads.TestIds.REWARDED;
+
+    let cancelled = false;
+    const cancelInitialization = () => {
+      cancelled = true;
+      if (adCleanupRef.current === cancelInitialization) {
+        adCleanupRef.current = null;
+      }
+    };
+    adCleanupRef.current = cancelInitialization;
+    setAdMessage('Initializing ads…');
+    try {
+      if (!adsInitializationRef.current) {
+        adsInitializationRef.current = ads.default().initialize();
+      }
+      await adsInitializationRef.current;
+    } catch (error) {
+      adsInitializationRef.current = null;
+      if (!cancelled) {
+        if (__DEV__) console.warn('Match rewarded ad SDK failed to initialize', error);
+        setAdMessage('Ads could not be initialized. Please try again.');
+        cancelInitialization();
+      }
+      return;
+    }
+    if (cancelled) return;
+
+    const unitId =
+      __DEV__ || !isAdUnitConfigured(configuredUnit) ? ads.TestIds.REWARDED : configuredUnit;
     const ad = ads.RewardedAd.createForAdRequest(unitId);
     let rewarded = false;
     let closed = false;
     let closeTimer: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe: (() => void)[] = [];
     const cleanup = () => {
+      cancelled = true;
       if (closeTimer) {
         clearTimeout(closeTimer);
         closeTimer = null;
       }
       unsubscribe.forEach((removeListener) => removeListener());
       ad.destroy();
+      if (adCleanupRef.current === cleanup) {
+        adCleanupRef.current = null;
+      }
     };
     unsubscribe.push(
       ad.addAdEventListener(ads.RewardedAdEventType.LOADED, () => {
