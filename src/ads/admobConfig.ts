@@ -17,8 +17,8 @@ export const ADMOB_APP_ID_IOS = 'ca-app-pub-4476483851535700~6630210131';
 export const ADMOB_WAIT_BANNER_UNIT = 'ca-app-pub-4476483851535700/2292704884';
 
 /** Set these after creating platform-specific rewarded units in AdMob. */
-export const ADMOB_MATCH_REWARDED_ANDROID = 'ca-app-pub-4476483851535700/4189677275';
-export const ADMOB_MATCH_REWARDED_IOS = '';
+export const ADMOB_MATCH_REWARDED_ANDROID = 'ca-app-pub-4476483851535700/6908341979';
+export const ADMOB_MATCH_REWARDED_IOS = 'ca-app-pub-4476483851535700/6908341979';
 
 /** Set these after creating platform-specific interstitial units in AdMob. */
 export const ADMOB_MULTIPLAYER_INTERSTITIAL_ANDROID = '';

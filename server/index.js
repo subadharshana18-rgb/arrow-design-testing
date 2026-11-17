@@ -6,7 +6,7 @@ const { Server } = require('socket.io');
 const { openDatabase, saveDatabase } = require('./db');
 const { registerAdmin, bootstrapAdmins, sendMail, smtpReady } = require('./admin');
 const { createRaceBoard, applyRaceMove, raceLimitMsForArrowCount } = require('./raceBoard');
-const MATCH_REWARDED_UNIT_ID = '4189677275';
+const MATCH_REWARDED_UNIT_ID = '6908341979';
 const {
   claimReward,
   createRewardSession,
