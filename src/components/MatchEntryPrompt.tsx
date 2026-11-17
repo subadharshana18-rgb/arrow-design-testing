@@ -15,6 +15,7 @@ import {
   isAdUnitConfigured,
 } from '../ads/admobConfig';
 import { getMobileAdsModule } from '../ads/mobileAds';
+import { apiBase } from '../net/server';
 import {
   canAffordMatch,
   grantMatchAdCoins,
@@ -46,6 +47,7 @@ export function MatchEntryPrompt({
   const [adMessage, setAdMessage] = useState('');
   const adCleanupRef = useRef<(() => void) | null>(null);
   const adsInitializationRef = useRef<Promise<unknown> | null>(null);
+  const useTestRewardedAd = __DEV__ || process.env.EXPO_PUBLIC_ADMOB_TEST_MODE === 'true';
 
   function cleanupAd() {
     adCleanupRef.current?.();
@@ -76,7 +78,7 @@ export function MatchEntryPrompt({
 
     const configuredUnit =
       Platform.OS === 'android' ? ADMOB_MATCH_REWARDED_ANDROID : ADMOB_MATCH_REWARDED_IOS;
-    if (!isAdUnitConfigured(configuredUnit) && !__DEV__) {
+    if (!isAdUnitConfigured(configuredUnit) && !useTestRewardedAd) {
       setAdMessage('The rewarded ad unit ID has not been configured yet.');
       return;
     }
@@ -113,12 +115,98 @@ export function MatchEntryPrompt({
     if (cancelled) return;
 
     const unitId =
-      __DEV__ || !isAdUnitConfigured(configuredUnit) ? ads.TestIds.REWARDED : configuredUnit;
-    const ad = ads.RewardedAd.createForAdRequest(unitId);
+      useTestRewardedAd || !isAdUnitConfigured(configuredUnit)
+        ? ads.TestIds.REWARDED
+        : configuredUnit;
+    let rewardNonce: string | null = null;
+    if (!useTestRewardedAd) {
+      try {
+        setAdMessage('Preparing secure reward verification…');
+        const response = await fetch(`${apiBase()}/api/admob/rewards/start`, {
+          method: 'POST',
+        });
+        if (!response.ok) {
+          throw new Error(`Reward verification setup failed (${response.status}).`);
+        }
+        const body = (await response.json()) as { nonce?: string };
+        if (!body.nonce) throw new Error('Reward verification setup returned no session.');
+        rewardNonce = body.nonce;
+      } catch (error) {
+        if (__DEV__) console.warn('Match reward verification could not start', error);
+        setAdMessage('Secure reward verification is unavailable. Please try again later.');
+        cleanupAd();
+        return;
+      }
+    }
+    if (cancelled) return;
+
+    const ad = ads.RewardedAd.createForAdRequest(
+      unitId,
+      rewardNonce
+        ? { serverSideVerificationOptions: { customData: rewardNonce } }
+        : undefined,
+    );
     let rewarded = false;
     let closed = false;
     let closeTimer: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe: (() => void)[] = [];
+    async function waitForServerReward() {
+      if (!rewardNonce) return;
+      const deadline = Date.now() + 60_000;
+      while (!rewarded && !cancelled && Date.now() < deadline) {
+        try {
+          const statusResponse = await fetch(
+            `${apiBase()}/api/admob/rewards/${encodeURIComponent(rewardNonce)}`,
+          );
+          if (statusResponse.status === 404 || statusResponse.status === 410) {
+            setAdMessage('Reward verification expired. Please try again.');
+            cleanupAd();
+            return;
+          }
+          if (!statusResponse.ok) {
+            throw new Error(`Reward status check failed (${statusResponse.status}).`);
+          }
+          const status = (await statusResponse.json()) as { status?: string };
+          if (status.status === 'earned' || status.status === 'claimed') {
+            const claimResponse = await fetch(
+              `${apiBase()}/api/admob/rewards/${encodeURIComponent(rewardNonce)}/claim`,
+              { method: 'POST' },
+            );
+            if (!claimResponse.ok && claimResponse.status !== 202) {
+              throw new Error(`Reward claim failed (${claimResponse.status}).`);
+            }
+            const claim = (await claimResponse.json()) as {
+              status?: string;
+              coins?: number;
+            };
+            if (claim.status === 'claimed' && !rewarded) {
+              rewarded = true;
+              grantMatchAdCoins();
+              setAdMessage(
+                `${claim.coins ?? MATCH_AD_REWARD_COINS} coins added. You can now join a match.`,
+              );
+              cleanupAd();
+              return;
+            }
+          }
+        } catch (error) {
+          if (__DEV__) console.warn('Match server-side reward check failed', error);
+          setAdMessage('Waiting for Google’s verified reward…');
+        }
+
+        if (rewarded || cancelled) return;
+        await new Promise<void>((resolve) => {
+          closeTimer = setTimeout(() => {
+            closeTimer = null;
+            resolve();
+          }, 2000);
+        });
+      }
+      if (!rewarded && !cancelled) {
+        setAdMessage('Google has not verified the reward yet. Please try again later.');
+        cleanupAd();
+      }
+    }
     const cleanup = () => {
       cancelled = true;
       if (closeTimer) {
@@ -132,8 +220,10 @@ export function MatchEntryPrompt({
       }
     };
     unsubscribe.push(
-      ad.addAdEventListener(ads.RewardedAdEventType.LOADED, () => {
-        setAdMessage('Ad loaded. Showing now…');
+      ad.addAdEventListener(ads.RewardedAdEventType.LOADED, (reward) => {
+        const adLabel = useTestRewardedAd ? 'Test ad' : 'Ad';
+        const rewardLabel = reward ? ` (${reward.amount} ${reward.type})` : '';
+        setAdMessage(`${adLabel} loaded${rewardLabel}. Showing now…`);
         void ad.show().catch((error: unknown) => {
           if (__DEV__) console.warn('Match rewarded ad failed to show', error);
           setAdMessage('The ad could not be shown. Please try again.');
@@ -154,15 +244,22 @@ export function MatchEntryPrompt({
           cleanupAd();
           return;
         }
+        if (rewardNonce) {
+          setAdMessage('Waiting for Google’s verified reward…');
+          void waitForServerReward();
+          return;
+        }
         setAdMessage('Checking reward confirmation…');
         closeTimer = setTimeout(() => {
           closeTimer = null;
           if (!rewarded) {
-            setAdMessage('Google did not confirm the reward. No coins were added; please try again.');
+            setAdMessage(
+              'The ad closed without an earned-reward callback. No coins were added; please try again.',
+            );
             if (__DEV__) console.warn('Match rewarded ad closed without an earned-reward event.');
           }
           cleanupAd();
-        }, 2000);
+        }, 10_000);
       }),
       ad.addAdEventListener(ads.AdEventType.ERROR, (error) => {
         if (__DEV__) console.warn('Match rewarded ad failed to load', error);
@@ -206,7 +303,9 @@ export function MatchEntryPrompt({
               onPress={watchAd}
               style={[styles.button, { backgroundColor: accentColor }]}
             >
-              <Text style={styles.primaryText}>Watch ad · get {MATCH_AD_REWARD_COINS} coins</Text>
+              <Text style={styles.primaryText}>
+                {useTestRewardedAd ? 'Watch TEST ad' : 'Watch ad'} · get {MATCH_AD_REWARD_COINS} coins
+              </Text>
             </Pressable>
           )}
           {adMessage ? <Text style={[styles.status, { color: inkColor }]}>{adMessage}</Text> : null}

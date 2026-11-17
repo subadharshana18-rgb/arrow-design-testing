@@ -1,10 +1,19 @@
 const express = require('express');
 const http = require('http');
 const cors = require('cors');
+const { Buffer } = require('node:buffer');
 const { Server } = require('socket.io');
 const { openDatabase, saveDatabase } = require('./db');
 const { registerAdmin, bootstrapAdmins, sendMail, smtpReady } = require('./admin');
 const { createRaceBoard, applyRaceMove, raceLimitMsForArrowCount } = require('./raceBoard');
+const MATCH_REWARDED_UNIT_ID = '4189677275';
+const {
+  claimReward,
+  createRewardSession,
+  recordVerifiedReward,
+  rewardSessionStatus,
+  verifyAdMobSsvCallback,
+} = require('./admobRewards');
 
 const MULTIPLAYER_HEARTS = 3;
 
@@ -138,6 +147,86 @@ app.post('/auth/google', async (req, res) => {
 });
 
 let database = null;
+const ADMOB_MATCH_REWARDED_UNIT_ID =
+  process.env.ADMOB_MATCH_REWARDED_UNIT_ID || MATCH_REWARDED_UNIT_ID;
+
+app.post('/api/admob/rewards/start', (_req, res) => {
+  if (!database) {
+    res.status(503).json({ error: 'storage' });
+    return;
+  }
+  try {
+    const nonce = createRewardSession(database);
+    saveDatabase(database);
+    res.status(201).json({ nonce });
+  } catch (error) {
+    console.error('Could not create an AdMob reward session.', error);
+    res.status(500).json({ error: 'reward_session' });
+  }
+});
+
+app.get('/api/admob/rewards/:nonce', (req, res) => {
+  if (!database) {
+    res.status(503).json({ error: 'storage' });
+    return;
+  }
+  const status = rewardSessionStatus(database, req.params.nonce);
+  if (!status) {
+    res.status(404).json({ error: 'reward_session' });
+    return;
+  }
+  res.json(status);
+});
+
+app.post('/api/admob/rewards/:nonce/claim', (req, res) => {
+  if (!database) {
+    res.status(503).json({ error: 'storage' });
+    return;
+  }
+  const claim = claimReward(database, req.params.nonce);
+  if (!claim) {
+    res.status(404).json({ error: 'reward_session' });
+    return;
+  }
+  if (claim.status === 'expired') {
+    res.status(410).json(claim);
+    return;
+  }
+  if (claim.status === 'pending') {
+    res.status(202).json(claim);
+    return;
+  }
+  saveDatabase(database);
+  res.json(claim);
+});
+
+app.get('/api/admob/ssv', async (req, res) => {
+  if (!database) {
+    res.status(503).send('storage unavailable');
+    return;
+  }
+  let params;
+  try {
+    params = await verifyAdMobSsvCallback(req.originalUrl);
+  } catch (error) {
+    console.warn('Rejected an invalid AdMob SSV callback.', error);
+    res.status(400).send('invalid callback');
+    return;
+  }
+  if (params.get('ad_unit') !== ADMOB_MATCH_REWARDED_UNIT_ID) {
+    res.sendStatus(200);
+    return;
+  }
+  try {
+    if (recordVerifiedReward(database, params, ADMOB_MATCH_REWARDED_UNIT_ID)) {
+      saveDatabase(database);
+    }
+    res.sendStatus(200);
+  } catch (error) {
+    console.error('Could not record a verified AdMob reward.', error);
+    res.status(500).send('reward storage failed');
+  }
+});
 
 app.post('/auth/username', (req, res) => {
   if (!database) {

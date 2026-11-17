@@ -56,6 +56,17 @@ CREATE TABLE IF NOT EXISTS progress (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+-- One-time Google AdMob rewarded-ad sessions verified by server-side callbacks.
+CREATE TABLE IF NOT EXISTS admob_reward_sessions (
+  nonce TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'earned', 'claimed')),
+  transaction_id TEXT UNIQUE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  earned_at INTEGER,
+  claimed_at INTEGER
+);
+
 -- Stars earned on each of the 40 solo levels.
 CREATE TABLE IF NOT EXISTS level_stars (
   user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
