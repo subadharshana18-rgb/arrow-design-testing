@@ -34,5 +34,18 @@ function metaPlugins(): NonNullable<ExpoConfig['plugins']> {
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
+  name: config.name ?? 'Dual Dart: Multiplayer Arrow',
+  slug: config.slug ?? 'arrow-rush',
+  ...(process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim()
+    ? {
+        extra: {
+          ...config.extra,
+          eas: {
+            ...config.extra?.eas,
+            projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID.trim(),
+          },
+        },
+      }
+    : {}),
   plugins: [...(config.plugins ?? []), ...metaPlugins()],
 });

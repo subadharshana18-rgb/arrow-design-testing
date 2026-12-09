@@ -1,5 +1,6 @@
 import { canExit, cellsForArrow, firstExitBlocker, occupancy, solve } from './engine';
 import {
+  detailedShapeForGrid,
   multiplayerDuelShapeFromIndex,
   MULTIPLAYER_SHAPE_COUNT,
   MULTIPLAYER_SHAPE_INDICES,
@@ -26,7 +27,7 @@ export function seedForLevel(levelNumber: number): number {
   return Math.imul(n, 0x9e3779b1) >>> 0;
 }
 
-const SOLO_MAX_ROWS = 40;
+const SOLO_MAX_ROWS = 56;
 /** Playable solo levels. The level list ends with a coming-soon note after this. */
 export const SOLO_LEVEL_COUNT = 1000;
 export type SoloThemeId = 'meadow' | 'forest' | 'winter' | 'desert' | 'ocean';
@@ -124,13 +125,13 @@ const SOLO_THEMES: Record<SoloThemeId, SoloTheme> = {
   },
 };
 
-/** Full-size solo challenge boards begin at level 32, then every 8 levels. */
+/** Full-size solo challenge boards begin at level 32, then every 8 levels, capped at level 200. */
 export function soloIsBossLevel(levelNumber: number): boolean {
   const n = Math.floor(levelNumber);
-  return n >= 32 && n % 8 === 0;
+  return n >= 32 && n <= 200 && n % 8 === 0;
 }
 
-export const SOLO_BOSS_ARROW_COUNT = 60;
+export const SOLO_BOSS_ARROW_COUNT = 80;
 
 /** Beat-the-clock limit from how many arrows are on the board (solo timed levels). */
 export function soloBeatClockSeconds(arrowCount: number): number {
@@ -148,16 +149,20 @@ export function soloThemeForLevel(levelNumber: number): SoloTheme | null {
   return SOLO_THEMES.ocean;
 }
 
-/** Rows grow from 12 at level 6, then expand faster after level 10, capped at 40. */
+/** Rows grow from 12 at level 6, expanding faster after level 10, capped at 56.
+ *  Levels 15–29 get a bigger grid to house the increased arrow density.
+ */
 export function soloRows(levelNumber: number): number {
   const n = Math.max(6, Math.floor(levelNumber));
   if (n > 10) {
     if (n >= 32) return SOLO_MAX_ROWS;
-    const grown = 20 + Math.round(((Math.min(n, 40) - 11) * 20) / 29);
-    return Math.min(SOLO_MAX_ROWS, grown);
+    // Levels 11–14 grow to 24, levels 15–29 grow from 24 → 44, levels 30–31 → 56.
+    if (n <= 14) return 20 + (n - 10) * 1;
+    if (n <= 29) return 24 + Math.round(((n - 15) * 20) / 14);
+    return SOLO_MAX_ROWS;
   }
-  const grown = 12 + Math.round(((n - 6) * (SOLO_MAX_ROWS - 12)) / (SOLO_MAX_ROWS - 6));
-  return Math.min(SOLO_MAX_ROWS, grown);
+  const grown = 12 + Math.round(((n - 6) * (20 - 12)) / 4);
+  return Math.min(20, grown);
 }
 
 /** Same tall proportion as the multiplayer picture, capped at 40. */
@@ -165,15 +170,21 @@ export function soloCols(rows: number): number {
   return Math.max(10, Math.min(SOLO_MAX_ROWS, Math.round((rows * SHAPE_COLS) / SHAPE_ROWS)));
 }
 
-/** Arrow count ramps sharply after level 10, then grows each level up to 100. */
+/** Arrow count ramps sharply after level 10, then grows each level up to 160.
+ *  Levels 1–10:  16 → 24   (gentle intro)
+ *  Levels 11–14: 48 → 57   (hard-mode warm-up)
+ *  Levels 15–29: 60 → 80   (steady ramp)
+ *  Levels 30+:   80 + (n-30) → cap at 160
+ */
 export function soloArrowCount(levelNumber: number): number {
   const n = Math.max(6, Math.floor(levelNumber));
   if (n <= 10) {
     const step = n - 6;
     return 16 + step * 2 + (step % 2);
   }
-  if (n <= 30) return 40 + Math.floor(((n - 11) * 10) / 19);
-  return Math.min(100, 50 + n - 30);
+  if (n <= 14) return 48 + (n - 11) * 3;
+  if (n <= 29) return 60 + Math.floor(((n - 15) * 20) / 14);
+  return Math.min(160, 80 + (n - 30));
 }
 
 export function soloSurface(levelNumber: number): string {
@@ -262,26 +273,38 @@ function dailyPuzzleSeed(date = new Date()): number {
 
 let cachedDailyLevel: { date: string; level: Level } | null = null;
 
-/** Calendar daily — level-97-sized board, more arrows, often hammer/ice. */
+/** Calendar daily — large board with 100 arrows, often hammer/ice. */
 export function makeDailyLevel(date = new Date()): Level {
   const dateKey = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
   if (cachedDailyLevel?.date === dateKey) return cachedDailyLevel.level;
 
   const seed = dailyPuzzleSeed(date);
-  const rows = 40;
+  const rows = SOLO_MAX_ROWS;
   const cols = soloCols(rows);
-  const count = soloArrowCount(97);
-  for (let extra = 0; extra < 64; extra += 1) {
-    const level = generateSnakeLevel((seed + extra) >>> 0, rows, cols, count, 5, 8);
+  const count = 100;
+  const shape = detailedShapeForGrid(seed, rows, cols);
+  for (let extra = 0; extra < 96; extra += 1) {
+    const mask = extra < 32 ? shape.mask : undefined;
+    const generationSeed = (seed + (extra < 32 ? extra : extra + 32)) >>> 0;
+    const level = generateSnakeLevel(
+      generationSeed,
+      rows,
+      cols,
+      count,
+      5,
+      8,
+      mask,
+    );
     if (level.arrows.length !== count) continue;
-    lengthenToFill(level);
+    lengthenToFill(level, mask);
     const order = solve(level);
     if (!order || order.length !== count) continue;
     let finished: Level = {
       ...level,
       seed,
       surface: soloSurface(50),
-      shape: 'Daily challenge',
+      shape: mask ? `Daily · ${shape.name}` : 'Daily challenge',
+      ...(mask ? { mask: [...mask] } : {}),
     };
     try {
       finished = addHammerAndIce(finished);
@@ -292,6 +315,30 @@ export function makeDailyLevel(date = new Date()): Level {
     return finished;
   }
   throw new Error(`Could not generate daily puzzle for seed ${seed}`);
+}
+
+/** A compact, solvable board in today's ten-round Daily Blitz. */
+export function makeDailyBlitzLevel(date = new Date(), boardIndex = 0): Level {
+  const index = Math.max(0, Math.floor(boardIndex));
+  const seed = (dailyPuzzleSeed(date) ^ Math.imul(index + 1, 0x85ebca6b)) >>> 0;
+  const rows = 6;
+  const cols = 6;
+  const count = 11 + Math.floor(index / 3);
+
+  for (let extra = 0; extra < 96; extra += 1) {
+    const generationSeed = (seed + extra) >>> 0;
+    const level = generateSnakeLevel(generationSeed, rows, cols, count, 2, 3);
+    if (level.arrows.length !== count) continue;
+    const order = solve(level);
+    if (!order || order.length !== count) continue;
+    return {
+      ...level,
+      surface: soloSurface(50),
+      shape: `Daily Blitz · Board ${index + 1}`,
+    };
+  }
+
+  throw new Error(`Could not generate Daily Blitz board ${index + 1} for seed ${seed}`);
 }
 
 function addHammerAndIce(level: Level): Level {
@@ -376,19 +423,52 @@ function arrowHasTurn(arrow: Arrow): boolean {
   });
 }
 
+function initiallyFreeArrowCount(level: Level): number {
+  const occupied = occupancy(level.arrows);
+  return level.arrows.reduce(
+    (count, arrow) => count + (canExit(arrow, occupied, level.rows, level.cols) ? 1 : 0),
+    0,
+  );
+}
+
+function solutionBranchingScore(level: Level, solution: readonly string[]): number {
+  let remaining = level.arrows;
+  let availableMoves = 0;
+  for (const id of solution) {
+    const occupied = occupancy(remaining);
+    availableMoves += remaining.reduce(
+      (count, arrow) => count + (canExit(arrow, occupied, level.rows, level.cols) ? 1 : 0),
+      0,
+    );
+    remaining = remaining.filter((arrow) => arrow.id !== id);
+  }
+  return availableMoves / Math.max(1, solution.length);
+}
+
 function makeBossSoloLevel(levelNumber: number): Level {
   const rows = SOLO_MAX_ROWS;
   const cols = soloCols(rows);
   const count = soloArrowCount(levelNumber);
   const seed = seedForLevel(levelNumber);
-  const minLen = levelNumber >= 40 ? 6 : 5;
-  const maxLen = levelNumber >= 40 ? 10 : 9;
+  const shape = levelNumber === 32 ? detailedShapeForGrid(levelNumber, rows, cols) : null;
+  const minLen = levelNumber >= 30 ? 6 : 5;
+  const maxLen = levelNumber >= 60 ? 12 : levelNumber >= 40 ? 10 : 9;
+  // More attempts for very dense boards.
+  const maxExtra = 128;
   let best: Level | null = null;
-  for (let extra = 0; extra < 56; extra += 1) {
-    const level = generateSnakeLevel((seed + extra) >>> 0, rows, cols, count, minLen, maxLen);
+  for (let extra = 0; extra < maxExtra; extra += 1) {
+    const level = generateSnakeLevel(
+      (seed + extra) >>> 0,
+      rows,
+      cols,
+      count,
+      minLen,
+      maxLen,
+      shape?.mask,
+    );
     if (!best || level.arrows.length > best.arrows.length) best = level;
     if (level.arrows.length !== count) continue;
-    lengthenToFill(level);
+    lengthenToFill(level, shape?.mask);
     const order = solve(level);
     if (!order || order.length !== count) continue;
     const theme = soloThemeForLevel(levelNumber);
@@ -396,37 +476,83 @@ function makeBossSoloLevel(levelNumber: number): Level {
       ...level,
       seed,
       surface: soloSurface(levelNumber),
-      shape: `${theme ? `${theme.emoji} ` : ''}Mega board`,
+      ...(shape ? { shape: `${theme ? `${theme.emoji} ` : ''}${shape.name}`, mask: [...shape.mask] } : {}),
     };
   }
-  if (best && best.arrows.length >= count - 6) {
-    lengthenToFill(best);
+  // Accept the best board found — tolerance scales with arrow count.
+  const tolerance = Math.max(10, Math.round(count * 0.12));
+  if (best && best.arrows.length >= count - tolerance) {
+    lengthenToFill(best, shape?.mask);
     const theme = soloThemeForLevel(levelNumber);
     return {
       ...best,
       seed,
       surface: soloSurface(levelNumber),
-      shape: `${theme ? `${theme.emoji} ` : ''}Mega board`,
+      ...(shape ? { shape: `${theme ? `${theme.emoji} ` : ''}${shape.name}`, mask: [...shape.mask] } : {}),
     };
   }
   throw new Error(`Could not generate boss solo level ${levelNumber}`);
 }
 
-/** Winding arrows, like a multiplayer board, with a rising count and at most 40 rows. */
+/** Winding arrows, like a multiplayer board, with a rising count and at most SOLO_MAX_ROWS rows. */
 function makeTightSoloLevel(levelNumber: number): Level {
   const rows = soloRows(levelNumber);
   const cols = soloCols(rows);
   const count = soloArrowCount(levelNumber);
   const seed = seedForLevel(levelNumber);
-  const minLen = levelNumber >= 30 ? 6 : 5;
-  const maxLen = levelNumber >= 30 ? 10 : levelNumber >= 20 ? 8 : 7;
+  const hasSilhouette = levelNumber >= 30;
+  const shape = hasSilhouette ? detailedShapeForGrid(levelNumber - 30, rows, cols) : null;
+  const minLen = levelNumber >= 30 ? 6 : levelNumber >= 15 ? 3 : 4;
+  const maxLen = levelNumber >= 30 ? 10 : levelNumber >= 20 ? 8 : levelNumber >= 15 ? 7 : levelNumber >= 11 ? 6 : 7;
+  const maxExtra = shape && levelNumber <= 35 ? 128 : 32;
   let best: Level | null = null;
-  for (let extra = 0; extra < 32; extra += 1) {
-    const level = generateSnakeLevel((seed + extra) >>> 0, rows, cols, count, minLen, maxLen);
+  for (let extra = 0; extra < maxExtra; extra += 1) {
+    const level = generateSnakeLevel(
+      (seed + extra) >>> 0,
+      rows,
+      cols,
+      count,
+      minLen,
+      maxLen,
+      shape?.mask,
+    );
     if (!best || level.arrows.length > best.arrows.length) best = level;
+    if (level.arrows.length !== count) continue;
+    lengthenToFill(level, shape?.mask);
+    return {
+      ...level,
+      seed,
+      surface: soloSurface(levelNumber),
+      ...(shape ? { shape: shape.name, mask: [...shape.mask] } : {}),
+    };
+  }
+  if (!shape) {
+    lengthenToFill(best!);
+    return { ...best!, seed, surface: soloSurface(levelNumber) };
+  }
+  for (let extra = 0; extra < 32; extra += 1) {
+    const level = generateSnakeLevel(
+      (seed + 32 + extra) >>> 0,
+      rows,
+      cols,
+      count,
+      minLen,
+      maxLen,
+      undefined,
+    );
     if (level.arrows.length !== count) continue;
     lengthenToFill(level);
     return { ...level, seed, surface: soloSurface(levelNumber) };
+  }
+  if (best && best.arrows.length >= count - Math.max(4, Math.round(count * 0.12))) {
+    lengthenToFill(best, shape.mask);
+    return {
+      ...best,
+      seed,
+      surface: soloSurface(levelNumber),
+      shape: shape.name,
+      mask: [...shape.mask],
+    };
   }
   lengthenToFill(best!);
   return { ...best!, seed, surface: soloSurface(levelNumber) };
@@ -443,10 +569,10 @@ export function countFilled(level: Level): number {
 
 export const DUEL_PER_PLAYER = 25;
 export const DUEL_ARROW_COUNT = DUEL_PER_PLAYER * 2;
-export const MULTIPLAYER_MIN_ARROWS = 50;
-export const MULTIPLAYER_MAX_ARROWS = 100;
+export const MULTIPLAYER_MIN_ARROWS = 80;
+export const MULTIPLAYER_MAX_ARROWS = 140;
 
-/** Deterministic arrow count for online 1v1 / Speed Race (always even, 50–100). */
+/** Deterministic arrow count for online 1v1 / Speed Race (always even, 80–140). */
 export function multiplayerArrowCount(seed: number): number {
   const base = seed >>> 0;
   const span = MULTIPLAYER_MAX_ARROWS - MULTIPLAYER_MIN_ARROWS + 1;
@@ -623,19 +749,24 @@ export function makeMultiplayerLevel(seed: number): Level {
   const target = multiplayerArrowCount(base);
   const preferredShape = base % MULTIPLAYER_SHAPE_COUNT;
   let seedAttempt = 0;
+  let bestOverall: Level | null = null;
+  let overallBranchingScore = Number.POSITIVE_INFINITY;
+  let overallFreeCount = Number.POSITIVE_INFINITY;
 
-  for (let shapeOffset = 0; shapeOffset < MULTIPLAYER_SHAPE_COUNT; shapeOffset += 1) {
+  for (let shapeOffset = 0; shapeOffset < Math.min(MULTIPLAYER_SHAPE_COUNT, 4); shapeOffset += 1) {
     const shapePosition = (preferredShape + shapeOffset) % MULTIPLAYER_SHAPE_COUNT;
     const shape = multiplayerDuelShapeFromIndex(MULTIPLAYER_SHAPE_INDICES[shapePosition]);
-    const tries = shapeOffset === 0 || shape.name === 'Rectangle' ? 7 : 2;
-    const shapeArrowTarget = Math.max(MULTIPLAYER_MIN_ARROWS, target - shapeOffset * 8);
+    const tries = shapeOffset === 0 ? 3 : 2;
+    let bestForShape: Level | null = null;
+    let bestBranchingScore = Number.POSITIVE_INFINITY;
+    let bestFreeCount = Number.POSITIVE_INFINITY;
+
     for (let attempt = 0; attempt < tries; attempt += 1) {
-      const arrowTarget = Math.max(MULTIPLAYER_MIN_ARROWS, shapeArrowTarget - attempt * 2);
       const level = generateSnakeLevel(
         (base + seedAttempt++ * 0x9e3779b1) >>> 0,
         DUEL_ROWS,
         DUEL_COLS,
-        arrowTarget,
+        target,
         5,
         6,
         shape.mask,
@@ -651,13 +782,71 @@ export function makeMultiplayerLevel(seed: number): Level {
         if (step === undefined) throw new Error(`Missing multiplayer arrow in solution for seed ${seed}`);
         arrow.owner = step % 2 === 0 ? 1 : 2;
       }
-      return {
+      const candidate = {
         ...level,
         seed: base,
         shape: shape.name,
         mask: [...shape.mask],
       };
+      const score = solutionBranchingScore(candidate, order);
+      const freeCount = initiallyFreeArrowCount(candidate);
+      if (
+        !bestForShape ||
+        candidate.arrows.length > bestForShape.arrows.length ||
+        (candidate.arrows.length === bestForShape.arrows.length &&
+          (score < bestBranchingScore || (score === bestBranchingScore && freeCount < bestFreeCount)))
+      ) {
+        bestForShape = candidate;
+        bestBranchingScore = score;
+        bestFreeCount = freeCount;
+      }
     }
+    if (!bestForShape) continue;
+    if (bestForShape.arrows.length === target) return bestForShape;
+    const score = bestBranchingScore;
+    const freeCount = bestFreeCount;
+    if (
+      !bestOverall ||
+      bestForShape.arrows.length > bestOverall.arrows.length ||
+      (bestForShape.arrows.length === bestOverall.arrows.length &&
+        (score < overallBranchingScore || (score === overallBranchingScore && freeCount < overallFreeCount)))
+    ) {
+      bestOverall = bestForShape;
+      overallBranchingScore = score;
+      overallFreeCount = freeCount;
+    }
+  }
+
+  if (bestOverall) return bestOverall;
+
+  const rectangle = multiplayerDuelShapeFromIndex(0);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const level = generateSnakeLevel(
+      (base + seedAttempt++ * 0x9e3779b1) >>> 0,
+      DUEL_ROWS,
+      DUEL_COLS,
+      MULTIPLAYER_MIN_ARROWS,
+      5,
+      6,
+      rectangle.mask,
+    );
+    if (level.arrows.length !== MULTIPLAYER_MIN_ARROWS) continue;
+    lengthenToFill(level, rectangle.mask);
+    const order = solve(level);
+    if (!order) continue;
+    const stepOf = new Map(order.map((id, index) => [id, index]));
+    for (const arrow of level.arrows) {
+      const step = stepOf.get(arrow.id);
+      if (step === undefined) throw new Error(`Missing multiplayer arrow in solution for seed ${seed}`);
+      arrow.owner = step % 2 === 0 ? 1 : 2;
+    }
+    const candidate = {
+      ...level,
+      seed: base,
+      shape: rectangle.name,
+      mask: [...rectangle.mask],
+    };
+    return candidate;
   }
 
   return makeFallbackMultiplayerLevel(base, target);

@@ -99,6 +99,14 @@ CREATE TABLE IF NOT EXISTS match_players (
   PRIMARY KEY (match_id, seat)
 );
 
+-- Devices that opted in to a one-time alert when a room starts.
+CREATE TABLE IF NOT EXISTS live_stream_subscriptions (
+  match_id INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+  push_token TEXT NOT NULL CHECK (length(push_token) BETWEEN 1 AND 512),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (match_id, push_token)
+);
+
 -- Usernames claimed across devices. The key is stored in lowercase.
 CREATE TABLE IF NOT EXISTS usernames (
   name_key TEXT PRIMARY KEY CHECK (length(name_key) BETWEEN 6 AND 20),
@@ -151,4 +159,5 @@ CREATE TABLE IF NOT EXISTS email_verifications (
 CREATE INDEX IF NOT EXISTS sessions_user_id ON sessions (user_id);
 CREATE INDEX IF NOT EXISTS login_events_user_id ON login_events (user_id, created_at);
 CREATE INDEX IF NOT EXISTS matches_code ON matches (code);
+CREATE INDEX IF NOT EXISTS matches_created_at ON matches (created_at, status);
 CREATE INDEX IF NOT EXISTS match_players_user_id ON match_players (user_id);

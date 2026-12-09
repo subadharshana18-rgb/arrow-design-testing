@@ -14,6 +14,7 @@
     "expo-file-system": "~57.0.7",
     "expo-haptics": "~57.0.3",
     "expo-linking": "~57.0.11",
+    "expo-notifications": "~57.0.26",
     "expo-router": "~57.0.23",
     "expo-secure-store": "~57.0.4",
     "expo-status-bar": "~57.0.1",
@@ -51,7 +52,7 @@
     "web": "expo start --web",
     "server": "node --env-file-if-exists=.env server/index.js",
     "db": "node server/db.js",
-    "test": "tsx src/game/engine.test.ts && tsx src/game/bot.test.ts && tsx src/game/botDuel.test.ts && tsx src/game/speedRace.test.ts && node server/raceBoard.test.js && node server/db.test.js && node server/admobRewards.test.js",
+    "test": "tsx src/game/engine.test.ts && tsx src/game/bot.test.ts && tsx src/game/botDuel.test.ts && tsx src/game/speedRace.test.ts && node src/net/watchLink.test.js && node server/raceBoard.test.js && node server/leaderboard.test.js && node server/db.test.js && node server/admobRewards.test.js",
     "lint": "expo lint",
     "android:verify-aab": "powershell -ExecutionPolicy Bypass -File ./scripts/Verify-ReleaseAabManifest.ps1"
   },

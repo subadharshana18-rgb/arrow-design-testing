@@ -6,6 +6,7 @@ import {
   recordGameClear,
   settleMatchEntry,
   settleMatchPayout,
+  type GameClearResult,
   type MatchResult,
 } from '../progress';
 
@@ -23,11 +24,14 @@ export function useOnlineMatchPurse(
   myId: string,
   onShort: () => void,
   onResult?: (result: MatchResult) => void,
+  onStreakEarned?: (clear: GameClearResult) => void,
 ) {
   const onShortRef = useRef(onShort);
   const onResultRef = useRef(onResult);
+  const onStreakRef = useRef(onStreakEarned);
   onShortRef.current = onShort;
   onResultRef.current = onResult;
+  onStreakRef.current = onStreakEarned;
 
   useEffect(() => {
     if (!room?.started || !myId) return;
@@ -48,7 +52,8 @@ export function useOnlineMatchPurse(
           ? 'win'
           : 'lose';
     if (!settleMatchPayout(key, result)) return;
-    recordGameClear();
+    const clear = recordGameClear();
+    if (clear.streakCredited) onStreakRef.current?.(clear);
     onResultRef.current?.(result);
   }, [myId, room]);
 }

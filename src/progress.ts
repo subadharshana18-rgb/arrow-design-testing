@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 export type ThemeName = 'paper' | 'ink' | 'sage';
+export type HolidayTheme = 'off' | 'christmas' | 'newYear';
 
 export type Progress = {
   lv: number;
@@ -15,6 +16,7 @@ export type Progress = {
   /** Last calendar day the streak was counted. */
   streakOn: string;
   theme: ThemeName;
+  holidayTheme: HolidayTheme;
   stars: Record<string, number>;
   snd: boolean;
   hap: boolean;
@@ -55,6 +57,7 @@ const initial: Progress = {
   playedOn: '',
   streakOn: '',
   theme: 'paper',
+  holidayTheme: 'off',
   stars: {},
   snd: true,
   hap: true,
@@ -87,6 +90,8 @@ function blank(): Progress {
 function hydrate(saved: Partial<Progress> | null): Progress {
   if (!saved) return blank();
   const next = { ...initial, ...saved, stars: saved.stars ?? {} };
+  next.holidayTheme =
+    saved.holidayTheme === 'christmas' || saved.holidayTheme === 'newYear' ? saved.holidayTheme : 'off';
   next.erasers =
     typeof saved.erasers === 'number' && Number.isInteger(saved.erasers)
       ? Math.max(0, saved.erasers)
@@ -310,7 +315,7 @@ export function applyDailyLogin(progress: Progress, now = new Date()): Progress 
   const yesterday = dayKey(now, -1);
   let next = progress.loginOn === today ? progress : { ...progress, loginOn: today };
   if (next.streakOn && next.streakOn !== today && next.streakOn !== yesterday) {
-    next = { ...next, streak: 1 };
+    next = { ...next, streak: 1, streakOn: '' };
   }
   return creditStreak(next, now);
 }
@@ -326,21 +331,47 @@ export function recordDailyLogin(now = new Date()) {
   patchProgress(applyDailyLogin(state, now));
 }
 
-export function recordGameClear(now = new Date()) {
-  const before = state.coins;
-  const next = applyGameClear(state, now);
+export type GameClearResult = {
+  streakCredited: boolean;
+  streak: number;
+  weekBonus: number;
+};
+
+export function recordGameClear(now = new Date()): GameClearResult {
+  const today = todayKey(now);
+  const coinsBefore = state.coins;
+  const beforeStreakOn = state.streakOn;
+  const next = applyGameClear(applyDailyLogin(state, now), now);
   patchProgress(next);
-  return next.coins - before;
+  const streakCredited = beforeStreakOn !== today && next.streakOn === today;
+  const weekBonus = streakCredited ? Math.max(0, next.coins - coinsBefore) : 0;
+  return { streakCredited, streak: next.streak, weekBonus };
 }
 
 export const SIGNUP_COINS = 500;
-export const DAILY_GIFT_COINS = 50;
+export const DAILY_GIFT_COINS = 200;
+export const DAILY_CHALLENGE_COINS = 100;
 /** Paid once each time the 7-day streak row fills. */
 export const WEEK_BONUS_COINS = 100;
 export const MATCH_ENTRY_COINS = 50;
 export const MATCH_WIN_COINS = 50;
 export const MATCH_DRAW_COINS = 50;
 export const MATCH_AD_REWARD_COINS = 50;
+
+export function dailyChallengeReward(
+  progress: Progress,
+  now = new Date(),
+  coinsEarned = DAILY_CHALLENGE_COINS,
+) {
+  const day = todayKey(now);
+  if (progress.dailyDone.includes(day)) return null;
+  return {
+    coinsEarned,
+    daily: day,
+    dailyDone: [...progress.dailyDone, day],
+    hints: progress.hints + 1,
+  };
+}
 
 export type MatchResult = 'win' | 'lose' | 'draw';
 
@@ -384,7 +415,7 @@ export function grantSignupCoins(userId: string) {
   });
 }
 
-/** Daily gift is 50 coins, once per calendar day. */
+/** Daily gift is 200 coins, once per calendar day. */
 export function claimDailyGift(today = todayKey()) {
   if (state.claimed === today) return false;
   patchProgress({

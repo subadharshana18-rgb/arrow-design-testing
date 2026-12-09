@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
 
-import { applyDailyLogin, applyGameClear, buyEraser, claimDailyGift, claimMultiplayerInterstitialOpportunity, coinBalance, consumeEraser, grantMatchAdCoins, grantSignupCoins, resetProgress, settleMatchEntry, settleMatchPayout, type Progress } from './progress';
+import {
+  applyDailyLogin,
+  applyGameClear,
+  buyEraser,
+  claimDailyGift,
+  claimMultiplayerInterstitialOpportunity,
+  coinBalance,
+  consumeEraser,
+  dailyChallengeReward,
+  grantMatchAdCoins,
+  grantSignupCoins,
+  patchProgress,
+  readProgress,
+  recordGameClear,
+  resetProgress,
+  settleMatchEntry,
+  settleMatchPayout,
+  type Progress,
+} from './progress';
 
 function fresh(): Progress {
   return {
@@ -13,12 +31,14 @@ function fresh(): Progress {
     playedOn: '',
     streakOn: '',
     theme: 'paper',
+    holidayTheme: 'off',
     stars: {},
     snd: true,
     hap: true,
     col: false,
     rem: false,
     daily: '',
+    dailyDone: [],
     claimed: '',
     multiplayerCompletedMatches: 0,
     multiplayerInterstitialAt: 0,
@@ -29,8 +49,21 @@ const day1 = new Date(2026, 9, 1, 12);
 const day2 = new Date(2026, 9, 2, 12);
 const day4 = new Date(2026, 9, 4, 12);
 
+const dailyReward = dailyChallengeReward(fresh(), day1);
+assert.equal(dailyReward?.coinsEarned, 100);
+assert.equal(dailyReward?.hints, 4);
+assert.equal(dailyChallengeReward(fresh(), day1, 70)?.coinsEarned, 70);
+assert.equal(dailyChallengeReward({ ...fresh(), dailyDone: [day1.toDateString()] }, day1), null);
+
 let progress = fresh();
 assert.equal(progress.streak, 1);
+resetProgress();
+assert.equal(readProgress().holidayTheme, 'off');
+patchProgress({ holidayTheme: 'christmas' });
+assert.equal(readProgress().holidayTheme, 'christmas');
+patchProgress({ holidayTheme: 'newYear' });
+assert.equal(readProgress().holidayTheme, 'newYear');
+resetProgress();
 
 progress = applyDailyLogin(progress, day1);
 assert.equal(progress.streak, 1);
@@ -59,6 +92,12 @@ assert.equal(progress.streakOn, day4.toDateString());
 const playedOnly = applyGameClear(fresh(), day1);
 assert.equal(playedOnly.streak, 1);
 assert.equal(playedOnly.streakOn, '');
+
+resetProgress();
+const wonWithoutOpen = recordGameClear(day1);
+assert.equal(wonWithoutOpen.streakCredited, true);
+assert.equal(wonWithoutOpen.streak, 1);
+assert.equal(recordGameClear(day1).streakCredited, false);
 
 resetProgress();
 assert.equal(coinBalance(), 0);
@@ -121,11 +160,11 @@ assert.equal(coinBalance(), 50);
 
 resetProgress();
 assert.equal(claimDailyGift('Mon'), true);
-assert.equal(coinBalance(), 50);
+assert.equal(coinBalance(), 200);
 assert.equal(claimDailyGift('Mon'), false);
-assert.equal(coinBalance(), 50);
+assert.equal(coinBalance(), 200);
 assert.equal(claimDailyGift('Tue'), true);
-assert.equal(coinBalance(), 100);
+assert.equal(coinBalance(), 400);
 
 let week = fresh();
 week = { ...week, coins: 0 };

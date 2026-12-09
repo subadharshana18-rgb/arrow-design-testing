@@ -1,10 +1,15 @@
 import { freeArrows, withoutArrow } from './engine';
 import type { Level } from './types';
 
-/** Speed Race: clear the board or lose when time runs out (default ≈ 60-arrow board). */
+/** Speed Race: clear the board or lose when time runs out.
+ *  Formula: arrowCount - 20 seconds for boards up to 100 arrows,
+ *  then arrowCount - 15 seconds for heavier boards, min 30 s.
+ *  Examples: 70 → 50s, 100 → 80s, 120 → 105s, 140 → 125s.
+ */
 export function speedRaceLimitSeconds(arrowCount: number): number {
-  // e.g. 60 arrows → 40s, 100 arrows → 80s
-  return Math.max(30, arrowCount - 20);
+  const n = Math.max(0, Math.floor(arrowCount));
+  if (n <= 100) return Math.max(30, n - 20);
+  return Math.max(30, n - 15);
 }
 
 export function speedRaceLimitMs(arrowCount: number): number {

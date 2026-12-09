@@ -24,9 +24,11 @@ import { GameChromeIntro, GameStageIntro } from './GameStageIntro';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
 import { GameBottomBanner, MultiplayerWaitAds, MultiplayerWaitBanner } from './MultiplayerWaitAds';
 import { LeaveConfirm } from './LeaveConfirm';
+import { StreakEarnedModal, type StreakEarnedInfo } from './StreakEarnedModal';
 import { MatchEntryPrompt } from './MatchEntryPrompt';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { showMultiplayerInterstitialIfDue } from '../ads/showMultiplayerInterstitial';
+import { shareRoomWatchLink } from '../net/roomInvite';
 import { io, type Socket } from 'socket.io-client';
 
 type RacePlayer = { id: string; name: string; emoji: string; seat: Seat; bot?: boolean };
@@ -41,6 +43,7 @@ type RaceRoom = {
   raceStartAt: number;
   raceLimitMs?: number;
   raceRemoved: Record<Seat, string[]>;
+  watcherCount?: number;
   players: RacePlayer[];
 };
 
@@ -158,6 +161,7 @@ export function SpeedRace({
   const botMovePendingRef = useRef<{ id: string; seat: Seat } | null>(null);
   const botMoveFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [leaveAsk, setLeaveAsk] = useState(false);
+  const [streakEarned, setStreakEarned] = useState<StreakEarnedInfo | null>(null);
   const [hearts, setHearts] = useState(MULTIPLAYER_HEARTS);
   const [heartImpact, setHeartImpact] = useState<{ id: number; index: number } | null>(null);
   const heartsRef = useRef(MULTIPLAYER_HEARTS);
@@ -179,6 +183,9 @@ export function SpeedRace({
         return;
       }
       setNote(matchResultLabel(result));
+    },
+    (clear) => {
+      if (clear.streakCredited) setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
     },
   );
 
@@ -578,6 +585,15 @@ export function SpeedRace({
     return true;
   }
 
+  async function shareWatchLink() {
+    if (!room?.code) return;
+    try {
+      await shareRoomWatchLink(room.code);
+    } catch {
+      setNote('Could not open the share menu. Please try again.');
+    }
+  }
+
   function stopAndBack() {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     if (botMoveFallbackRef.current) clearTimeout(botMoveFallbackRef.current);
@@ -757,6 +773,17 @@ export function SpeedRace({
               : `${myEmoji} Your board — tap to play`}
           </Text>
           </GameChromeIntro>
+          {liveOpponent && room && !room.code.startsWith('LOCAL-') ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void shareWatchLink()}
+              style={[styles.shareWatch, { backgroundColor: palette.soft }]}
+            >
+              <Text style={{ color: palette.ink, fontWeight: '800' }}>
+                Share watch link · {room.watcherCount ?? 0} watching
+              </Text>
+            </Pressable>
+          ) : null}
           <GameStageIntro introKey={raceIntroKey} style={styles.boardStage}>
             {heartImpact ? <HeartBreakImpact key={heartImpact.id} inline /> : null}
             <BoardZoom
@@ -827,6 +854,13 @@ export function SpeedRace({
           </View>
         </View>
       ) : null}
+      <StreakEarnedModal
+        info={streakEarned}
+        cardColor={palette.card}
+        inkColor={palette.ink}
+        muteColor={palette.mute}
+        onDismiss={() => setStreakEarned(null)}
+      />
       <LeaveConfirm
         visible={leaveAsk}
         cardColor={palette.card}
@@ -868,6 +902,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   headline: { textAlign: 'center', fontWeight: '900', fontSize: 22 },
   action: { minHeight: 48, borderRadius: 18, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center' },
+  shareWatch: { minHeight: 42, borderRadius: 16, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   racers: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8 },
   racerCard: {
     flex: 1,

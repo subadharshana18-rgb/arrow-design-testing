@@ -17,13 +17,14 @@ import { showMultiplayerInterstitialIfDue } from '../../ads/showMultiplayerInter
 import { SharedDuel } from '../../components/SharedDuel';
 import { GameBottomBanner } from '../../components/MultiplayerWaitAds';
 import { MatchEntryPrompt } from '../../components/MatchEntryPrompt';
+import { StreakEarnedModal, type StreakEarnedInfo } from '../../components/StreakEarnedModal';
 import { Button, Chip, TopBar } from '../../components/ui';
 import { duelMoveSecondsForUi, duelTurnDeadlineForUi, normalizeWebHumanDuelRoom } from '../../game/duelClock';
 import { makeQuickDuelLevel } from '../../game/quickDuel';
 import { matchResultLabel, useOnlineMatchPurse } from '../../game/matchPurse';
 import { withRockets } from '../../game/rocket';
 import { apiBase, SOCKET_OPTIONS } from '../../net/server';
-import { shareRoomInvite } from '../../net/roomInvite';
+import { shareRoomInvite, shareRoomWatchLink } from '../../net/roomInvite';
 import { canAffordMatch, coinBalance, MATCH_ENTRY_COINS, useProgress } from '../../progress';
 import {
   colors,
@@ -39,6 +40,7 @@ type RoomPlayer = {
   name: string;
   emoji: string;
   seat: Seat;
+  bot?: boolean;
 };
 
 type ChatLine = {
@@ -56,6 +58,7 @@ type RoomState = {
   started: boolean;
   winnerId: string | null;
   winReason: WinReason | null;
+  watcherCount?: number;
   hostId: string;
   turn: Seat;
   turnDeadline: number | null;
@@ -104,6 +107,7 @@ export default function OnlineScreen() {
   const [error, setError] = useState('');
   const [myId, setMyId] = useState('');
   const [entryPromptVisible, setEntryPromptVisible] = useState(false);
+  const [streakEarned, setStreakEarned] = useState<StreakEarnedInfo | null>(null);
   const progress = useProgress();
 
   function requestMatchEntry(action: () => void) {
@@ -145,6 +149,10 @@ export default function OnlineScreen() {
       socketRef.current?.disconnect();
       socketRef.current = null;
       setRoom(null);
+    },
+    undefined,
+    (clear) => {
+      if (clear.streakCredited) setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
     },
   );
 
@@ -212,6 +220,14 @@ export default function OnlineScreen() {
   async function shareRoom(code: string) {
     try {
       await shareRoomInvite(code);
+    } catch {
+      setError('Could not open the share menu. Please try again.');
+    }
+  }
+
+  async function shareWatchLink(code: string) {
+    try {
+      await shareRoomWatchLink(code);
     } catch {
       setError('Could not open the share menu. Please try again.');
     }
@@ -379,7 +395,10 @@ export default function OnlineScreen() {
               <Text style={styles.kicker}>Room code</Text>
               <Text style={styles.code}>{room.code}</Text>
               {host ? (
-                <Button label="Share invite link" onPress={() => void shareRoom(room.code)} />
+                <>
+                  <Button label="Share invite link" onPress={() => void shareRoom(room.code)} />
+                  <Button label="Share watch link" tone="blue" onPress={() => void shareWatchLink(room.code)} />
+                </>
               ) : null}
               <View style={styles.seatRow}>
                 {([1, 2] as const).map((seat) => {
@@ -476,6 +495,11 @@ export default function OnlineScreen() {
 
           {room && room.started && packed && !mismatch ? (
             <View style={styles.match}>
+              <Button
+                label={`Share watch link · ${room.watcherCount ?? 0} watching`}
+                tone="ghost"
+                onPress={() => void shareWatchLink(room.code)}
+              />
               {room.winnerId || room.winReason === 'draw' ? (
                 <View style={styles.banner}>
                   <Text style={styles.bannerTitle}>{winLine(room, myId)}</Text>
@@ -539,6 +563,7 @@ export default function OnlineScreen() {
         softColor={colors.line}
         accentColor={colors.accent}
       />
+      <StreakEarnedModal info={streakEarned} onDismiss={() => setStreakEarned(null)} />
     </SafeAreaView>
   );
 }

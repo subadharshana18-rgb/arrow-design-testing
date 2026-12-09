@@ -14,8 +14,10 @@ function check(condition: unknown, message: string): asserts condition {
 }
 
 check(speedRaceLimitSeconds(50) === 30, '50 arrows → 30s');
-check(speedRaceLimitSeconds(60) === 40, '60 arrows → 40s');
+check(speedRaceLimitSeconds(70) === 50, '70 arrows → 50s');
 check(speedRaceLimitSeconds(100) === 80, '100 arrows → 80s');
+check(speedRaceLimitSeconds(120) === 105, '120 arrows → 105s');
+check(speedRaceLimitSeconds(140) === 125, '140 arrows → 125s');
 check(
   hasDeclaredSpeedRaceWinner('player-1', [{ id: 'player-1' }, { id: 'player-2' }]),
   'an authoritative server clear result remains valid while the client move snapshot is behind',

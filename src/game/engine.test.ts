@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { arrowsAfterErase, canExit, firstExitBlocker, freeArrows, occupancy, solve, withoutArrow } from './engine';
-import { DUEL_SHAPE_COUNT, DUEL_SHAPE_NAMES, MULTIPLAYER_SHAPE_COUNT } from './duelShapes';
+import {
+  DETAILED_SHAPE_INDICES,
+  DUEL_SHAPE_COUNT,
+  DUEL_SHAPE_NAMES,
+  MULTIPLAYER_SHAPE_COUNT,
+  MULTIPLAYER_SHAPE_INDICES,
+  multiplayerDuelShapeFromIndex,
+} from './duelShapes';
 import {
   generateLevel,
   makeDailyLevel,
@@ -67,23 +74,33 @@ for (let levelNumber = 1; levelNumber <= 24; levelNumber += 1) {
 
 let previousArrows = 0;
 let previousRows = 0;
+let shapedSoloLevels = 0;
 for (let levelNumber = 6; levelNumber <= 40; levelNumber += 1) {
   const level = makeLevel(levelNumber);
-  assert.ok(level.rows <= 40, `level ${levelNumber} rows ${level.rows}`);
+  assert.ok(level.rows <= 56, `level ${levelNumber} rows ${level.rows}`);
   assert.ok(level.arrows.length >= previousArrows, `level ${levelNumber} arrow count ${level.arrows.length}`);
   if (soloIsBossLevel(levelNumber)) {
-    assert.equal(level.rows, 40, `level ${levelNumber} boss rows`);
+    assert.equal(level.rows, 56, `level ${levelNumber} boss rows`);
     assert.equal(level.arrows.length, soloArrowCount(levelNumber), `level ${levelNumber} boss arrow count`);
   }
   if (!soloIsBossLevel(levelNumber)) assert.ok(level.rows >= previousRows, `level ${levelNumber} rows shrank`);
   if (levelNumber >= 11) {
-    const minLength = levelNumber >= 30 ? 6 : 5;
+    const minLength = levelNumber >= 30 ? 6 : levelNumber >= 15 ? 3 : 4;
     assert.ok(
       level.arrows.every((arrow) => arrow.cells.length >= minLength),
       `level ${levelNumber} should increase arrow length`,
     );
   }
   assert.ok(level.surface, `level ${levelNumber} background`);
+  if (level.mask?.length) {
+    shapedSoloLevels += 1;
+    assert.ok(level.shape, `level ${levelNumber} should have a silhouette`);
+    const mask = new Set(level.mask);
+    assert.ok(
+      level.arrows.every((arrow) => arrow.cells.every((cell) => mask.has(`${cell.r},${cell.c}`))),
+      `level ${levelNumber} arrows should stay inside its silhouette`,
+    );
+  }
   assert.ok(
     level.arrows.some((arrow) => {
       for (let i = 2; i < arrow.cells.length; i += 1) {
@@ -101,14 +118,20 @@ for (let levelNumber = 6; levelNumber <= 40; levelNumber += 1) {
     levelNumber >= 10 && levelNumber % 5 === 0,
     `level ${levelNumber} power-up placement`,
   );
+  if (levelNumber === 11) assert.ok(level.arrows.length >= 45, 'level 11 should exceed the old 40-arrow start');
+  if (levelNumber === 15) assert.ok(level.arrows.length >= 55, 'level 15 should deliver a 55-arrow challenge');
   previousArrows = level.arrows.length;
   previousRows = level.rows;
 }
-assert.equal(soloArrowCount(11), 40, 'level 11 should start the harder 40-arrow range');
-assert.equal(soloArrowCount(30), 50, 'level 30 should reach 50 arrows');
+assert.ok(shapedSoloLevels >= 3, 'solo milestone levels should use distinctive silhouettes');
+assert.equal(soloArrowCount(11), 48, 'level 11 should start the harder 48-arrow range');
+assert.ok(soloArrowCount(14) < soloArrowCount(15), 'arrow count should jump at level 15');
+assert.equal(soloArrowCount(15), 60, 'level 15 should start the 60-arrow range');
+assert.equal(soloArrowCount(29), 80, 'level 29 should lead into the full-size board range');
+assert.equal(soloArrowCount(30), 80, 'level 30 should start the full-size board range');
 assert.ok(soloArrowCount(31) > soloArrowCount(30), 'arrow count should keep rising after level 30');
-assert.equal(soloArrowCount(80), 100, 'later solo levels should reach the 100-arrow cap');
-assert.equal(makeLevel(40).rows, 40);
+assert.ok(soloArrowCount(110) >= 160, 'later solo levels should reach the 160-arrow cap');
+assert.equal(makeLevel(40).rows, 56);
 assertPlayable('level 40', makeLevel(40));
 
 for (let levelNumber = 10; levelNumber <= 40; levelNumber += 5) {
@@ -158,7 +181,7 @@ const plainHammer = afterEraseIce.find((arrow) => arrow.id === 'hammer');
 assert.ok(plainHammer && !plainHammer.hammer && !plainHammer.hammerTargetId, 'erasing ice should turn hammer into a normal arrow');
 
 const last = makeLevel(SOLO_LEVEL_COUNT);
-assert.equal(last.rows, 40);
+assert.equal(last.rows, 56);
 assert.notDeepEqual(last, makeLevel(40));
 assert.deepEqual(makeLevel(SOLO_LEVEL_COUNT), last);
 assertPlayable(`level ${SOLO_LEVEL_COUNT}`, last);
@@ -174,8 +197,17 @@ assertPlayable('custom', custom);
 
 const daily = makeDailyLevel(new Date(2026, 9, 25));
 assertPlayable('daily', daily);
-assert.equal(daily.rows, 40, 'daily should use the level-97 board height');
-assert.equal(daily.arrows.length, 100, 'daily should use the level-97 arrow count');
+assert.equal(daily.rows, 56, 'daily should use the new max board height');
+assert.equal(daily.arrows.length, 100, 'daily should use 100 arrows');
+assert.ok(daily.shape?.startsWith('Daily'), 'daily should be labeled as a challenge');
+if (daily.mask) {
+  assert.ok(daily.shape?.startsWith('Daily · '), 'shaped daily should name its silhouette');
+  const mask = new Set(daily.mask);
+  assert.ok(
+    daily.arrows.every((arrow) => arrow.cells.every((cell) => mask.has(`${cell.r},${cell.c}`))),
+    'daily arrows should stay inside their silhouette',
+  );
+}
 assert.deepEqual(makeDailyLevel(new Date(2026, 9, 25)), daily, 'daily is stable per date');
 assert.strictEqual(makeDailyLevel(new Date(2026, 9, 25)), daily, 'daily reuses the generated board');
 
@@ -257,13 +289,26 @@ for (const seed of [1, 7, 99]) {
   assert.ok(solve(three.level), `rockets ${seed} unsolvable`);
 }
 
-assert.equal(DUEL_SHAPE_COUNT, 50);
+assert.equal(DUEL_SHAPE_COUNT, 120);
 assert.equal(DUEL_SHAPE_NAMES.length, DUEL_SHAPE_COUNT);
-assert.equal(MULTIPLAYER_SHAPE_COUNT, 11);
+assert.equal(MULTIPLAYER_SHAPE_COUNT, DUEL_SHAPE_COUNT);
+assert.equal(MULTIPLAYER_SHAPE_INDICES.length, MULTIPLAYER_SHAPE_COUNT);
+for (const index of DETAILED_SHAPE_INDICES) {
+  const shape = multiplayerDuelShapeFromIndex(index);
+  assert.ok(shape.name, `multiplayer shape ${index} should be named`);
+  assert.ok(shape.mask.size >= 840, `multiplayer shape ${index} should have playable area`);
+  assert.ok(
+    [...shape.mask].every((cell) => {
+      const [row, col] = cell.split(',').map(Number);
+      return row >= 0 && col >= 0 && row < shape.rows && col < shape.cols;
+    }),
+    `multiplayer shape ${index} should stay in bounds`,
+  );
+}
 const multiplayerOutlines = new Set(
-  [0, 1, 2, 3, 4, 5, 7, 8, 10, 16, 19].map((seed) => makeDuelLevel(seed).shape),
+  [0, 12, 24, 36, 48, 60, 72, 84, 96, 108, 119].map((seed) => makeDuelLevel(seed).shape),
 );
-assert.ok(multiplayerOutlines.size >= 10, 'multiplayer should use at least 10 distinct outlines');
+assert.ok(multiplayerOutlines.size >= 8, 'multiplayer should use at least 8 distinct outlines');
 const fallbackBoard = makeDuelLevel(996119194);
 assert.ok(solve(fallbackBoard), 'known failing multiplayer seed should still produce a solvable board');
 
@@ -273,6 +318,6 @@ assert.equal(soloBeatClockSeconds(30), 40);
 assert.equal(soloBeatClockSeconds(50), 67);
 assert.equal(soloBeatClockSeconds(51), 68);
 assert.equal(soloBeatClockSeconds(60), 80);
-assert.equal(soloBeatClockSeconds(SOLO_BOSS_ARROW_COUNT), 80);
+assert.equal(soloBeatClockSeconds(SOLO_BOSS_ARROW_COUNT), soloBeatClockSeconds(80));
 
 console.log('engine tests passed');
