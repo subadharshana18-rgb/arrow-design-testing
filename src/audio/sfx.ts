@@ -2,7 +2,16 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 
 import { readProgress } from '../progress';
 
-export type SfxName = 'click' | 'option' | 'move' | 'bump' | 'heartBreak' | 'popup' | 'start';
+export type SfxName =
+  | 'click'
+  | 'option'
+  | 'move'
+  | 'bump'
+  | 'heartBreak'
+  | 'popup'
+  | 'start'
+  | 'cracker'
+  | 'fireworks';
 
 const SOURCES: Record<SfxName, number> = {
   click: require('../../assets/sfx/click.wav'),
@@ -12,6 +21,8 @@ const SOURCES: Record<SfxName, number> = {
   heartBreak: require('../../assets/sfx/heart-break.wav'),
   popup: require('../../assets/sfx/popup.wav'),
   start: require('../../assets/sfx/start.wav'),
+  cracker: require('../../assets/sfx/cracker.wav'),
+  fireworks: require('../../assets/sfx/fireworks.wav'),
 };
 
 const players = new Map<SfxName, AudioPlayer>();
@@ -36,7 +47,7 @@ function playerFor(name: SfxName) {
   let player = players.get(name);
   if (!player) {
     player = createAudioPlayer(SOURCES[name], { downloadFirst: true });
-    if (name === 'bump') player.volume = 1;
+    if (name === 'bump' || name === 'fireworks') player.volume = 1;
     else if (name === 'start') player.volume = 0.85;
     else player.volume = 0.9;
     players.set(name, player);

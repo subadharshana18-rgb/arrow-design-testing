@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   BackHandler,
@@ -18,6 +18,15 @@ import type { Arrow, Level } from '../game/types';
 import { playSfx } from '../audio/sfx';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
+import {
+  AnimatedCartoonFestivalBg,
+  ExplosionsLayer,
+  StationaryCrackersGroup,
+  StrikeBeamsLayer,
+  type CrackerExplosion,
+  type CrackerTarget,
+  type StrikeBeam,
+} from './DailyBlitzFestival';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
 import { LeaveConfirm } from './LeaveConfirm';
 import { SfxPressable as Pressable } from './SfxPressable';
@@ -25,6 +34,7 @@ import { SfxPressable as Pressable } from './SfxPressable';
 const STARTING_HEARTS = 3;
 const PENALTY_MS = 3_000;
 const nativeDriver = Platform.OS !== 'web';
+const BOARD_CRACKER_COUNTS = [2, 4, 1, 5, 3, 2, 5, 1, 4, 3];
 
 export type DailyBlitzResult = {
   completed: boolean;
@@ -50,6 +60,71 @@ function formatTime(milliseconds: number) {
   return `${minutes}:${String(seconds).padStart(2, '0')}.${tenths % 10}`;
 }
 
+function buildBoardCrackers(
+  boardIndex: number,
+  runKey: number,
+  stageLeft: number,
+  stageTop: number,
+  stageW: number,
+  stageH: number,
+  boardW: number,
+  boardH: number,
+  screenW: number,
+  screenH: number,
+  isFinale: boolean,
+): CrackerTarget[] {
+  const baseCount = BOARD_CRACKER_COUNTS[boardIndex % BOARD_CRACKER_COUNTS.length];
+  const count = Math.min(5, Math.max(1, ((baseCount - 1 + (runKey % 5)) % 5) + 1));
+
+  const bLeft = stageLeft + (stageW - boardW) / 2;
+  const bTop = stageTop + (stageH - boardH) / 2;
+  const bRight = bLeft + boardW;
+  const bBottom = bTop + boardH;
+
+  const padX = 36;
+  const padY = 32;
+  const clampX = (val: number) => Math.max(44, Math.min(screenW - 44, val));
+  const clampY = (val: number) => Math.max(145, Math.min(screenH - 92, val));
+
+  const slots = [
+    { x: clampX(bLeft - padX), y: clampY(bTop + 12) },
+    { x: clampX(bLeft + boardW * 0.35), y: clampY(bTop - padY) },
+    { x: clampX(bLeft + boardW * 0.72), y: clampY(bTop - padY) },
+    { x: clampX(bRight + padX), y: clampY(bTop + 16) },
+    { x: clampX(bRight + padX), y: clampY(bTop + boardH * 0.45) },
+    { x: clampX(bRight + padX), y: clampY(bBottom - 16) },
+    { x: clampX(bLeft + boardW * 0.78), y: clampY(bBottom + padY) },
+    { x: clampX(bLeft + boardW * 0.42), y: clampY(bBottom + padY) },
+    { x: clampX(bLeft + boardW * 0.14), y: clampY(bBottom + padY) },
+    { x: clampX(bLeft - padX), y: clampY(bBottom - 18) },
+    { x: clampX(bLeft - padX), y: clampY(bTop + boardH * 0.54) },
+    { x: clampX(bLeft + boardW * 0.52), y: clampY(bTop - padY) },
+    { x: clampX(bRight + padX - 8), y: clampY(bTop + boardH * 0.24) },
+    { x: clampX(bLeft - padX + 8), y: clampY(bTop + boardH * 0.34) },
+  ];
+
+  const start = (boardIndex * 5 + runKey * 3) % slots.length;
+  const stride = 7;
+  const picked: CrackerTarget[] = [];
+  const used = new Set<number>();
+
+  for (let i = 0; i < count; i++) {
+    let idx = (start + i * stride) % slots.length;
+    while (used.has(idx)) {
+      idx = (idx + 1) % slots.length;
+    }
+    used.add(idx);
+    picked.push({
+      id: i,
+      x: slots[idx].x,
+      y: slots[idx].y,
+      vanished: false,
+      isFinale,
+    });
+  }
+  return picked;
+}
+
 export function DailyBlitz({
   palette,
   wide,
@@ -72,10 +147,16 @@ export function DailyBlitz({
   const [elapsedMs, setElapsedMs] = useState(0);
   const [runActive, setRunActive] = useState(true);
   const [transitioning, setTransitioning] = useState(false);
+
+  const [targets, setTargets] = useState<CrackerTarget[]>([]);
+  const [beams, setBeams] = useState<StrikeBeam[]>([]);
+  const [bursts, setBursts] = useState<CrackerExplosion[]>([]);
+
   const [result, setResult] = useState<DailyBlitzResult | null>(null);
   const [leaveAsk, setLeaveAsk] = useState(false);
-  const [boardBox, setBoardBox] = useState({ w: 0, h: 0 });
+  const [boardBox, setBoardBox] = useState({ x: 0, y: 0, w: 0, h: 0 });
   const [celebration] = useState(() => new Animated.Value(0));
+
   const arrowsRef = useRef(levels[0].arrows);
   const heartsRef = useRef(STARTING_HEARTS);
   const penaltiesRef = useRef(0);
@@ -83,16 +164,38 @@ export function DailyBlitz({
   const transitioningRef = useRef(false);
   const startedAtRef = useRef(0);
   const heartImpactIdRef = useRef(0);
+  const nextIdRef = useRef(1);
+  const targetsRef = useRef<CrackerTarget[]>([]);
   const heartImpactTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const transitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hitTimeoutsRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+
   const currentLevel: Level = levels[boardIndex];
-  const cellSize = playableCellSize(
-    boardBox.w || Math.min(width - 28, 640),
-    boardBox.h || Math.min(height * 0.58, 520),
-    currentLevel.cols,
-    currentLevel.rows,
-    wide ? 76 : 56,
-  );
+  const isLastBoard = boardIndex + 1 >= DAILY_BLITZ_BOARD_COUNT;
+  const stageW = boardBox.w || Math.min(width - 28, 640);
+  const stageH = boardBox.h || Math.min(height * 0.58, 520);
+  const cellSize = playableCellSize(stageW, stageH, currentLevel.cols, currentLevel.rows, wide ? 76 : 56);
+  const boardW = currentLevel.cols * cellSize;
+  const boardH = currentLevel.rows * cellSize;
+
+  useEffect(() => {
+    const initialTargets = buildBoardCrackers(
+      boardIndex,
+      runKey,
+      boardBox.x,
+      boardBox.y,
+      stageW,
+      stageH,
+      boardW,
+      boardH,
+      width,
+      height,
+      isLastBoard,
+    );
+    targetsRef.current = initialTargets;
+    setTargets(initialTargets);
+  }, [boardBox.x, boardBox.y, boardIndex, boardH, boardW, height, isLastBoard, runKey, stageH, stageW, width]);
+
   useEffect(() => {
     activeRef.current = true;
     startedAtRef.current = Date.now();
@@ -110,6 +213,8 @@ export function DailyBlitz({
     () => () => {
       if (heartImpactTimeoutRef.current) clearTimeout(heartImpactTimeoutRef.current);
       if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
+      hitTimeoutsRef.current.forEach((t) => clearTimeout(t));
+      hitTimeoutsRef.current = [];
     },
     [],
   );
@@ -129,6 +234,14 @@ export function DailyBlitz({
     animation.start();
     return () => animation.stop();
   }, [celebration, result]);
+
+  const handleBeamDone = useCallback((id: number) => {
+    setBeams((prev) => prev.filter((b) => b.id !== id));
+  }, []);
+
+  const handleBurstDone = useCallback((id: number) => {
+    setBursts((prev) => prev.filter((b) => b.id !== id));
+  }, []);
 
   function finishRun(completed: boolean) {
     if (!activeRef.current) return;
@@ -151,19 +264,99 @@ export function DailyBlitz({
     setResult({ ...summary, coinsEarned });
   }
 
+  function releaseArrowToHitCracker(releasedArrow: Arrow | undefined, boardDone: boolean) {
+    const available = targetsRef.current.filter((t) => !t.vanished);
+    if (available.length === 0) return;
+
+    const bLeft = boardBox.x + (stageW - boardW) / 2;
+    const bTop = boardBox.y + (stageH - boardH) / 2;
+    const head = releasedArrow?.cells[releasedArrow.cells.length - 1];
+    const prev = releasedArrow && releasedArrow.cells.length > 1
+      ? releasedArrow.cells[releasedArrow.cells.length - 2]
+      : head;
+
+    const fromX = head ? bLeft + head.c * cellSize + cellSize / 2 : bLeft + boardW / 2;
+    const fromY = head ? bTop + head.r * cellSize + cellSize / 2 : bTop + boardH / 2;
+
+    let dirX = head && prev ? head.c - prev.c : 0;
+    let dirY = head && prev ? head.r - prev.r : -1;
+    if (dirX === 0 && dirY === 0) dirY = -1;
+    const dirLen = Math.hypot(dirX, dirY) || 1;
+    const ux = dirX / dirLen;
+    const uy = dirY / dirLen;
+
+    const hitTarget = available.reduce((best, curr) => {
+      const score = (spot: CrackerTarget) => {
+        const vx = spot.x - fromX;
+        const vy = spot.y - fromY;
+        const dist = Math.hypot(vx, vy) || 1;
+        const alignment = (vx * ux + vy * uy) / dist;
+        return dist * (alignment > 0 ? 1.25 - alignment * 0.7 : 2.5);
+      };
+      return score(curr) < score(best) ? curr : best;
+    });
+
+    targetsRef.current = targetsRef.current.map((t) =>
+      t.id === hitTarget.id ? { ...t, vanished: true } : t,
+    );
+    setTargets(targetsRef.current);
+
+    const beamColor = releasedArrow && releasedArrow.cells.length % 2 === 0 ? '#FFE169' : '#FFFDF5';
+    const angleDeg = (Math.atan2(hitTarget.y - fromY, hitTarget.x - fromX) * 180) / Math.PI;
+    const beamId = nextIdRef.current++;
+
+    setBeams((prevBeams) => [
+      ...prevBeams,
+      {
+        id: beamId,
+        fromX,
+        fromY,
+        toX: hitTarget.x,
+        toY: hitTarget.y,
+        angleDeg,
+        color: beamColor,
+      },
+    ]);
+
+    const hitTimer = setTimeout(() => {
+      const burstId = nextIdRef.current++;
+      setBursts((prevBursts) => [
+        ...prevBursts,
+        {
+          id: burstId,
+          x: hitTarget.x,
+          y: hitTarget.y,
+          c1: '#FFD166',
+          c2: '#FF4D6D',
+          c3: '#4CC9F0',
+          isFinale: boardDone && isLastBoard,
+        },
+      ]);
+      playSfx(boardDone && isLastBoard ? 'fireworks' : 'cracker');
+    }, 105);
+
+    hitTimeoutsRef.current.push(hitTimer);
+  }
+
   function clearArrow(id: string) {
     if (!activeRef.current || transitioningRef.current) return false;
+    const releasedArrow = arrowsRef.current.find((a) => a.id === id);
     const next = withoutArrow(arrowsRef.current, id);
     if (next.length === arrowsRef.current.length) return false;
     arrowsRef.current = next;
     setArrows(next);
 
-    if (next.length === 0) {
+    const boardDone = next.length === 0;
+    releaseArrowToHitCracker(releasedArrow, boardDone);
+
+    if (boardDone) {
       transitioningRef.current = true;
       setTransitioning(true);
+
+      if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
       transitionTimeoutRef.current = setTimeout(() => {
         transitionTimeoutRef.current = null;
-        if (boardIndex + 1 >= DAILY_BLITZ_BOARD_COUNT) {
+        if (isLastBoard) {
           finishRun(true);
           return;
         }
@@ -173,7 +366,7 @@ export function DailyBlitz({
         setBoardIndex(nextIndex);
         transitioningRef.current = false;
         setTransitioning(false);
-      }, 420);
+      }, isLastBoard ? 1150 : 500);
     }
     return true;
   }
@@ -224,9 +417,13 @@ export function DailyBlitz({
   function replay() {
     if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
     transitionTimeoutRef.current = null;
+    hitTimeoutsRef.current.forEach((t) => clearTimeout(t));
+    hitTimeoutsRef.current = [];
     activeRef.current = false;
     setRunActive(true);
     transitioningRef.current = false;
+    setBeams([]);
+    setBursts([]);
     setBoardIndex(0);
     arrowsRef.current = levels[0].arrows;
     setArrows(levels[0].arrows);
@@ -328,14 +525,21 @@ export function DailyBlitz({
   }
 
   return (
-    <View style={[styles.page, { backgroundColor: palette.paper }]}>
+    <View style={[styles.page, { backgroundColor: '#080C22' }]}>
+      <AnimatedCartoonFestivalBg width={width} height={height} celebrating={bursts.length > 0} />
+
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={requestBack} style={[styles.backButton, { backgroundColor: palette.soft }]}>
-          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>←</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={requestBack}
+          style={[styles.backButton, { backgroundColor: 'rgba(255,209,102,0.18)', borderWidth: 1, borderColor: 'rgba(255,209,102,0.4)' }]}
+        >
+          <Text style={{ color: '#FFE169', fontWeight: '800', fontSize: 18 }}>←</Text>
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <Text style={[styles.title, { color: palette.ink }]}>Daily Blitz</Text>
-          <Text style={[styles.subtitle, { color: palette.mute }]}>Clear 10 arrow boards</Text>
+          <Text style={[styles.title, { color: '#FFFDF5' }]}>Daily Blitz</Text>
+          <Text style={[styles.subtitle, { color: '#FFD166' }]}>Clear 10 arrow boards</Text>
         </View>
         <View style={styles.noHints}>
           <Text style={styles.noHintsText}>NO HINTS</Text>
@@ -343,10 +547,10 @@ export function DailyBlitz({
       </View>
 
       <View style={styles.progressRow}>
-        <Text style={[styles.boardLabel, { color: palette.ink }]}>
+        <Text style={[styles.boardLabel, { color: '#FFD166' }]}>
           BOARD {String(boardIndex + 1).padStart(2, '0')} / {DAILY_BLITZ_BOARD_COUNT}
         </Text>
-        <Text style={[styles.timer, { color: palette.ink }]}>{formatTime(time)}</Text>
+        <Text style={[styles.timer, { color: '#FFFDF5' }]}>{formatTime(time)}</Text>
       </View>
       <View style={styles.progressTrack}>
         {Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => (
@@ -354,7 +558,14 @@ export function DailyBlitz({
             key={index}
             style={[
               styles.progressSegment,
-              { backgroundColor: index < boardIndex ? palette.acc : palette.soft },
+              {
+                backgroundColor:
+                  index < boardIndex
+                    ? '#FFD166'
+                    : index === boardIndex
+                      ? 'rgba(255, 209, 102, 0.55)'
+                      : 'rgba(255, 255, 255, 0.16)',
+              },
             ]}
           />
         ))}
@@ -365,29 +576,41 @@ export function DailyBlitz({
           hearts={hearts}
           maxHearts={STARTING_HEARTS}
           impact={heartImpact}
-          filledColor={palette.acc}
-          emptyColor={palette.mute}
+          filledColor="#FF4D6D"
+          emptyColor="rgba(255,255,255,0.28)"
           size={22}
         />
-        <View style={[styles.penaltyPill, { backgroundColor: palette.soft }]}>
-          <Text style={{ color: palette.ink, fontWeight: '800' }}>+{penalties * 3}s penalty</Text>
+        <View style={[styles.penaltyPill, { backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' }]}>
+          <Text style={{ color: '#FFFDF5', fontWeight: '800' }}>+{penalties * 3}s penalty</Text>
         </View>
-        <Text style={[styles.arrowCount, { color: palette.mute }]}>{arrows.length} arrows</Text>
+        <Text style={[styles.arrowCount, { color: '#FFD166' }]}>{arrows.length} arrows</Text>
       </View>
+
+      <StationaryCrackersGroup targets={targets} />
+      <StrikeBeamsLayer beams={beams} onBeamDone={handleBeamDone} />
 
       <View
         style={styles.boardStage}
-        onLayout={(event) => setBoardBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
+        onLayout={(event) => {
+          const { x, y, width: w, height: h } = event.nativeEvent.layout;
+          setBoardBox({ x, y, w, h });
+        }}
       >
         <BoardZoom cellSize={cellSize} fitScreen>
-          <View style={{ width: currentLevel.cols * cellSize, height: currentLevel.rows * cellSize, position: 'relative' }}>
+          <View
+            style={{
+              width: boardW,
+              height: boardH,
+              position: 'relative',
+            }}
+          >
             <Board
               key={`${boardIndex}-${runKey}`}
               level={currentLevel}
               arrows={arrows}
               cellSize={cellSize}
               bare
-              monochrome
+              colorFor={(arrow) => (arrow.cells.length % 2 === 0 ? '#FFE169' : '#FFFDF5')}
               animateArrowsOnLoad
               disabled={!runActive || transitioning}
               onClear={clearArrow}
@@ -402,8 +625,16 @@ export function DailyBlitz({
           </View>
         </BoardZoom>
       </View>
+
+      <ExplosionsLayer
+        bursts={bursts}
+        width={width}
+        height={height}
+        onBurstDone={handleBurstDone}
+      />
+
       {heartImpact ? <HeartBreakImpact key={heartImpact.id} /> : null}
-      <Text style={[styles.instructions, { color: palette.mute }]}>
+      <Text style={[styles.instructions, { color: '#F1F5F9' }]}>
         Clear paths only. A blocked tap costs a heart and adds 3 seconds.{"\n"}
         S: 1:30 max · A: 2:00 max · B: 3:00 max · C: after 3:00
       </Text>
@@ -423,22 +654,22 @@ export function DailyBlitz({
 
 const styles = StyleSheet.create({
   page: { flex: 1, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, zIndex: 20 },
   backButton: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 21, fontWeight: '900' },
   subtitle: { fontSize: 12, fontWeight: '700', marginTop: 2 },
   noHints: { minWidth: 68, paddingHorizontal: 8, paddingVertical: 8, borderRadius: 12, backgroundColor: '#FFE7C2' },
   noHintsText: { color: '#814400', fontSize: 10, fontWeight: '900', textAlign: 'center', letterSpacing: 0.4 },
-  progressRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18 },
+  progressRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18, zIndex: 20 },
   boardLabel: { fontSize: 13, fontWeight: '900', letterSpacing: 0.7 },
   timer: { fontSize: 26, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  progressTrack: { flexDirection: 'row', gap: 4, marginTop: 8 },
+  progressTrack: { flexDirection: 'row', gap: 4, marginTop: 8, zIndex: 20 },
   progressSegment: { flex: 1, height: 6, borderRadius: 3 },
-  statsRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 },
+  statsRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14, zIndex: 20 },
   penaltyPill: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12 },
   arrowCount: { marginLeft: 'auto', fontSize: 12, fontWeight: '800' },
-  boardStage: { flex: 1, minHeight: 180, marginTop: 6, alignItems: 'center', justifyContent: 'center' },
-  instructions: { textAlign: 'center', fontSize: 12, fontWeight: '700', lineHeight: 17, paddingHorizontal: 14, paddingBottom: 2 },
+  boardStage: { flex: 1, minHeight: 180, marginTop: 6, alignItems: 'center', justifyContent: 'center', zIndex: 10 },
+  instructions: { textAlign: 'center', fontSize: 12, fontWeight: '700', lineHeight: 17, paddingHorizontal: 14, paddingBottom: 2, zIndex: 20 },
   resultPage: { flexGrow: 1, minHeight: '100%', padding: 18, alignItems: 'center', justifyContent: 'center' },
   resultCard: { width: '100%', maxWidth: 440, alignItems: 'center', borderRadius: 28, padding: 24 },
   celebrationEmoji: { fontSize: 46, lineHeight: 54, marginBottom: 2 },
