@@ -4,6 +4,7 @@ import {
   applyDailyLogin,
   applyGameClear,
   buyEraser,
+  claimDailyLeaderboardPrompt,
   claimDailyGift,
   claimMultiplayerInterstitialOpportunity,
   coinBalance,
@@ -29,6 +30,7 @@ function fresh(): Progress {
     streak: 1,
     loginOn: '',
     playedOn: '',
+    leaderboardPromptOn: '',
     streakOn: '',
     theme: 'paper',
     holidayTheme: 'off',
@@ -48,6 +50,12 @@ function fresh(): Progress {
 const day1 = new Date(2026, 9, 1, 12);
 const day2 = new Date(2026, 9, 2, 12);
 const day4 = new Date(2026, 9, 4, 12);
+
+resetProgress();
+assert.equal(claimDailyLeaderboardPrompt(day1), true);
+assert.equal(claimDailyLeaderboardPrompt(day1), false);
+assert.equal(claimDailyLeaderboardPrompt(day2), true);
+resetProgress();
 
 const dailyReward = dailyChallengeReward(fresh(), day1);
 assert.equal(dailyReward?.coinsEarned, 100);

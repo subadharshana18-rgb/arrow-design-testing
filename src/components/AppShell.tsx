@@ -2231,6 +2231,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     (clear) => {
       if (clear.streakCredited) setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
     },
+    () => router.push('/leaderboard'),
   );
 
   useEffect(() => {

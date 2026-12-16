@@ -154,6 +154,7 @@ export default function OnlineScreen() {
     (clear) => {
       if (clear.streakCredited) setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
     },
+    () => router.push('/leaderboard'),
   );
 
   useEffect(() => {

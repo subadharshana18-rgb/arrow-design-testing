@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { BackHandler, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { playSfx } from '../audio/sfx';
 import { useSession } from '../auth/session';
@@ -126,6 +127,7 @@ export function SpeedRace({
   palette: { paper: string; ink: string; mute: string; soft: string; acc: string; card: string };
   onBack: () => void;
 }) {
+  const router = useRouter();
   const { width, height } = useWindowDimensions();
   const { user } = useSession();
   const playerName = user?.name || 'Player';
@@ -187,6 +189,7 @@ export function SpeedRace({
     (clear) => {
       if (clear.streakCredited) setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
     },
+    () => router.push('/leaderboard'),
   );
 
   function stopQueueCountdown() {
@@ -679,6 +682,13 @@ export function SpeedRace({
     setAttempt((value) => value + 1);
   }
 
+  function watchRace() {
+    setEntryPromptVisible(false);
+    setSearching(false);
+    onBack();
+    router.push('/watch');
+  }
+
   const raceHud = Boolean(room && level && !searching);
   const raceIntroKey = room && level ? `${room.code}-${room.seed}-${attempt}` : 'race';
 
@@ -880,6 +890,7 @@ export function SpeedRace({
         visible={entryPromptVisible}
         balance={progress.coins}
         onConfirm={confirmRaceEntry}
+        onWatch={watchRace}
         onCancel={() => {
           setEntryPromptVisible(false);
           setSearching(false);

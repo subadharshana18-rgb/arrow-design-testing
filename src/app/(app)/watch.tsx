@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { io, Socket } from 'socket.io-client';
 
@@ -14,6 +14,7 @@ import { withRockets } from '../../game/rocket';
 import { apiBase, SOCKET_OPTIONS } from '../../net/server';
 import { registerLivePushToken } from '../../net/livePush';
 import { shareRoomWatchLink } from '../../net/roomInvite';
+import { parseWatchCode } from '../../net/watchLink';
 import { colors, type MatchMode, type Seat, type WinReason } from '../../theme';
 
 type WatchRoom = {
@@ -101,13 +102,25 @@ export default function WatchScreen() {
   const socketRef = useRef<Socket | null>(null);
   const rawCode = Array.isArray(params.code) ? params.code[0] : params.code;
   const code = (rawCode || '').trim().toUpperCase().slice(0, 4);
+  const hasCode = Boolean(rawCode?.trim());
   const [room, setRoom] = useState<WatchRoom | null>(null);
+  const [watchInput, setWatchInput] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [notifying, setNotifying] = useState(false);
   const seed = room?.seed;
   const mode = room?.mode;
-  const invalidCode = !/^[A-Z2-9]{4}$/.test(code);
+  const invalidCode = hasCode && !/^[A-Z2-9]{4}$/.test(code);
+
+  function openWatchMatch() {
+    const watchCode = parseWatchCode(watchInput);
+    if (!watchCode) {
+      setError('Enter a valid 4-character room code or watch link.');
+      return;
+    }
+    setError('');
+    router.replace({ pathname: '/watch', params: { code: watchCode } });
+  }
 
   useEffect(() => {
     if (!/^[A-Z2-9]{4}$/.test(code)) return;
@@ -271,7 +284,26 @@ export default function WatchScreen() {
             {mismatch ? <Text style={styles.error}>The boards do not match. Ask the host for a new link.</Text> : null}
             {room.started && room.mode !== 'race' && !packed ? <Text style={styles.hint}>This match mode is not available to spectate yet.</Text> : null}
           </ScrollView>
-        ) : !error && !invalidCode ? (
+        ) : !hasCode || invalidCode || error ? (
+          <View style={styles.watchForm}>
+            <Text style={styles.watchTitle}>Watch a live 1v1</Text>
+            <Text style={styles.hint}>Enter a 4-character room code or paste a watch link.</Text>
+            <TextInput
+              value={watchInput}
+              onChangeText={setWatchInput}
+              onSubmitEditing={openWatchMatch}
+              placeholder="Room code or watch link"
+              placeholderTextColor={colors.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              maxLength={500}
+              returnKeyType="go"
+              style={styles.watchInput}
+            />
+            <Button label="Watch live match" tone="blue" onPress={openWatchMatch} />
+          </View>
+        ) : !error ? (
           <View style={styles.loading}>
             <Text style={styles.hint}>Connecting to the match...</Text>
           </View>
@@ -286,6 +318,18 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   column: { flex: 1, width: '100%', maxWidth: 620, alignSelf: 'center', paddingHorizontal: 16 },
   content: { gap: 12, paddingBottom: 24 },
+  watchForm: { flex: 1, justifyContent: 'center', gap: 12 },
+  watchTitle: { color: colors.ink, fontSize: 22, fontWeight: '900', textAlign: 'center' },
+  watchInput: {
+    minHeight: 52,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    color: colors.ink,
+    backgroundColor: colors.card,
+    fontSize: 16,
+  },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   liveLabel: { color: colors.rocket, fontSize: 12, fontWeight: '900', letterSpacing: 1.5 },
   roomCode: { color: colors.ink, fontSize: 22, fontWeight: '900', letterSpacing: 4 },

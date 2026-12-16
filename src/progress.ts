@@ -13,6 +13,8 @@ export type Progress = {
   loginOn: string;
   /** Last calendar day the player finished a game. */
   playedOn: string;
+  /** Last calendar day the leaderboard was opened after a completed online match. */
+  leaderboardPromptOn: string;
   /** Last calendar day the streak was counted. */
   streakOn: string;
   theme: ThemeName;
@@ -55,6 +57,7 @@ const initial: Progress = {
   streak: 1,
   loginOn: '',
   playedOn: '',
+  leaderboardPromptOn: '',
   streakOn: '',
   theme: 'paper',
   holidayTheme: 'off',
@@ -90,6 +93,7 @@ function blank(): Progress {
 function hydrate(saved: Partial<Progress> | null): Progress {
   if (!saved) return blank();
   const next = { ...initial, ...saved, stars: saved.stars ?? {} };
+  if (typeof saved.leaderboardPromptOn !== 'string') next.leaderboardPromptOn = '';
   next.holidayTheme =
     saved.holidayTheme === 'christmas' || saved.holidayTheme === 'newYear' ? saved.holidayTheme : 'off';
   next.erasers =
@@ -346,6 +350,13 @@ export function recordGameClear(now = new Date()): GameClearResult {
   const streakCredited = beforeStreakOn !== today && next.streakOn === today;
   const weekBonus = streakCredited ? Math.max(0, next.coins - coinsBefore) : 0;
   return { streakCredited, streak: next.streak, weekBonus };
+}
+
+export function claimDailyLeaderboardPrompt(now = new Date()) {
+  const today = todayKey(now);
+  if (state.leaderboardPromptOn === today) return false;
+  patchProgress({ leaderboardPromptOn: today });
+  return true;
 }
 
 export const SIGNUP_COINS = 500;
