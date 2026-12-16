@@ -101,6 +101,7 @@ export const privacyPolicy: LegalSection[] = [
     heading: 'Information sent for online play',
     paragraphs: [
       'While you play online, the game sends what the match needs to the game server: your display name, the room, and the moves in that match. A live room is kept while the match runs.',
+      'A watch link lets other players view the live match without making moves. If you choose “Notify me when it starts,” the app sends your Expo push token and the room to the game server. The server keeps that subscription until the match starts or the room closes, then sends one alert through Expo Push Service. Expo and the Apple or Google notification services process the token and alert to deliver it. You can decline alerts or turn them off in your device settings.',
       'Signing in also sends the account id, username, email, and password hash to the game server so the account can be managed. The password itself is not stored there.',
       'If you edit your name, the new name can be sent to the game server. The first name you chose stays on record, and the edited name is stored separately.',
     ],
@@ -108,13 +109,14 @@ export const privacyPolicy: LegalSection[] = [
   {
     heading: 'How the information is used',
     paragraphs: [
-      'The information is used to sign you in, show your name, save your progress, run coins and streaks, and play online matches.',
+      'The information is used to sign you in, show your name, save your progress, run coins and streaks, play online matches, and deliver match-start alerts you requested.',
     ],
   },
   {
     heading: 'How long it stays',
     paragraphs: [
       'On-device information stays until you delete the account, clear the browser storage, or uninstall the app.',
+      'A live-match push token is removed after its one-time alert is sent, when the room closes, or when the game server restarts and clears inactive rooms.',
       'Delete account in Settings removes the account and the play data stored on this device. Sign out ends the session and leaves the account on the device.',
       'What Delete account removes, on the device and on the game server, is explained at https://arrow.sharedboxchess.com/delete-account.',
     ],

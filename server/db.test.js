@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const initSqlJs = require('sql.js');
 const { migrateMatchSchema } = require('./db');
 
@@ -42,6 +43,16 @@ async function main() {
   assert.equal(db.exec("SELECT count(*) FROM matches WHERE mode IN ('duel', 'race')")[0].values[0][0], 2);
   assert.ok(db.exec('PRAGMA foreign_key_list(match_players)')[0].values.some((row) => row[2] === 'matches'));
   assert.equal(db.exec('PRAGMA foreign_key_check').length, 0);
+
+  db.exec(fs.readFileSync(require.resolve('./schema.sql'), 'utf8'));
+  db.run("INSERT INTO live_stream_subscriptions (match_id, push_token) VALUES (1, 'ExpoPushToken[test-device]')");
+  assert.equal(
+    db.exec('SELECT COUNT(*) FROM live_stream_subscriptions WHERE match_id = 1')[0].values[0][0],
+    1,
+  );
+  assert.throws(() =>
+    db.run("INSERT INTO live_stream_subscriptions (match_id, push_token) VALUES (1, 'ExpoPushToken[test-device]')"),
+  );
 
   db.close();
   console.log('server db migration tests passed');

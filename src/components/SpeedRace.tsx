@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { BackHandler, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { playSfx } from '../audio/sfx';
 import { useSession } from '../auth/session';
@@ -24,9 +25,11 @@ import { GameChromeIntro, GameStageIntro } from './GameStageIntro';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
 import { GameBottomBanner, MultiplayerWaitAds, MultiplayerWaitBanner } from './MultiplayerWaitAds';
 import { LeaveConfirm } from './LeaveConfirm';
+import { StreakEarnedModal, type StreakEarnedInfo } from './StreakEarnedModal';
 import { MatchEntryPrompt } from './MatchEntryPrompt';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { showMultiplayerInterstitialIfDue } from '../ads/showMultiplayerInterstitial';
+import { shareRoomWatchLink } from '../net/roomInvite';
 import { io, type Socket } from 'socket.io-client';
 
 type RacePlayer = { id: string; name: string; emoji: string; seat: Seat; bot?: boolean };
@@ -41,6 +44,7 @@ type RaceRoom = {
   raceStartAt: number;
   raceLimitMs?: number;
   raceRemoved: Record<Seat, string[]>;
+  watcherCount?: number;
   players: RacePlayer[];
 };
 
@@ -123,6 +127,7 @@ export function SpeedRace({
   palette: { paper: string; ink: string; mute: string; soft: string; acc: string; card: string };
   onBack: () => void;
 }) {
+  const router = useRouter();
   const { width, height } = useWindowDimensions();
   const { user } = useSession();
   const playerName = user?.name || 'Player';
@@ -158,6 +163,7 @@ export function SpeedRace({
   const botMovePendingRef = useRef<{ id: string; seat: Seat } | null>(null);
   const botMoveFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [leaveAsk, setLeaveAsk] = useState(false);
+  const [streakEarned, setStreakEarned] = useState<StreakEarnedInfo | null>(null);
   const [hearts, setHearts] = useState(MULTIPLAYER_HEARTS);
   const [heartImpact, setHeartImpact] = useState<{ id: number; index: number } | null>(null);
   const heartsRef = useRef(MULTIPLAYER_HEARTS);
@@ -180,6 +186,10 @@ export function SpeedRace({
       }
       setNote(matchResultLabel(result));
     },
+    (clear) => {
+      if (clear.streakCredited) setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
+    },
+    () => router.push('/leaderboard'),
   );
 
   function stopQueueCountdown() {
@@ -578,6 +588,15 @@ export function SpeedRace({
     return true;
   }
 
+  async function shareWatchLink() {
+    if (!room?.code) return;
+    try {
+      await shareRoomWatchLink(room.code);
+    } catch {
+      setNote('Could not open the share menu. Please try again.');
+    }
+  }
+
   function stopAndBack() {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     if (botMoveFallbackRef.current) clearTimeout(botMoveFallbackRef.current);
@@ -661,6 +680,13 @@ export function SpeedRace({
     setSearching(true);
     setSecondsLeft(RACE_QUEUE_SECONDS);
     setAttempt((value) => value + 1);
+  }
+
+  function watchRace() {
+    setEntryPromptVisible(false);
+    setSearching(false);
+    onBack();
+    router.push('/watch');
   }
 
   const raceHud = Boolean(room && level && !searching);
@@ -757,6 +783,17 @@ export function SpeedRace({
               : `${myEmoji} Your board — tap to play`}
           </Text>
           </GameChromeIntro>
+          {liveOpponent && room && !room.code.startsWith('LOCAL-') ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void shareWatchLink()}
+              style={[styles.shareWatch, { backgroundColor: palette.soft }]}
+            >
+              <Text style={{ color: palette.ink, fontWeight: '800' }}>
+                Share watch link · {room.watcherCount ?? 0} watching
+              </Text>
+            </Pressable>
+          ) : null}
           <GameStageIntro introKey={raceIntroKey} style={styles.boardStage}>
             {heartImpact ? <HeartBreakImpact key={heartImpact.id} inline /> : null}
             <BoardZoom
@@ -827,6 +864,13 @@ export function SpeedRace({
           </View>
         </View>
       ) : null}
+      <StreakEarnedModal
+        info={streakEarned}
+        cardColor={palette.card}
+        inkColor={palette.ink}
+        muteColor={palette.mute}
+        onDismiss={() => setStreakEarned(null)}
+      />
       <LeaveConfirm
         visible={leaveAsk}
         cardColor={palette.card}
@@ -846,6 +890,7 @@ export function SpeedRace({
         visible={entryPromptVisible}
         balance={progress.coins}
         onConfirm={confirmRaceEntry}
+        onWatch={watchRace}
         onCancel={() => {
           setEntryPromptVisible(false);
           setSearching(false);
@@ -868,6 +913,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   headline: { textAlign: 'center', fontWeight: '900', fontSize: 22 },
   action: { minHeight: 48, borderRadius: 18, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center' },
+  shareWatch: { minHeight: 42, borderRadius: 16, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   racers: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8 },
   racerCard: {
     flex: 1,

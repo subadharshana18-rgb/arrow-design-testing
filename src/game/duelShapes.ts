@@ -1,8 +1,9 @@
 import { DUEL_COLS, DUEL_ROWS, type PuzzleShape } from './shapes';
 
-export const DUEL_SHAPE_COUNT = 50;
+export const DUEL_SHAPE_COUNT = 120;
 /** Multiplayer outlines with enough playable area for winding arrows. */
-export const MULTIPLAYER_SHAPE_INDICES = [0, 1, 2, 3, 4, 5, 9, 10, 13, 14, 19] as const;
+export const DETAILED_SHAPE_INDICES = Array.from({ length: DUEL_SHAPE_COUNT }, (_, index) => index);
+export const MULTIPLAYER_SHAPE_INDICES = DETAILED_SHAPE_INDICES;
 export const MULTIPLAYER_SHAPE_COUNT = MULTIPLAYER_SHAPE_INDICES.length;
 
 export const DUEL_SHAPE_NAMES: string[] = [
@@ -12,8 +13,8 @@ export const DUEL_SHAPE_NAMES: string[] = [
   'Tree',
   'Pear',
   'Circle',
-  'Wide oval',
-  'Tall oval',
+  'Kite',
+  'Bottle',
   'Diamond',
   'Soft square',
   'Squircle',
@@ -56,23 +57,112 @@ export const DUEL_SHAPE_NAMES: string[] = [
   'Rounded diamond',
   'Tall heart',
   'Wide heart',
+  'Penguin',
+  'Dragon',
+  'Turtle',
+  'Orca',
+  'Blossom tree',
+  'Cat',
+  'Dog',
+  'Rabbit',
+  'Fox',
+  'Lion',
+  'Elephant',
+  'Giraffe',
+  'Horse',
+  'Cow',
+  'Pig',
+  'Sheep',
+  'Mouse',
+  'Monkey',
+  'Panda',
+  'Bear',
+  'Deer',
+  'Kangaroo',
+  'Camel',
+  'Zebra',
+  'Gorilla',
+  'Flamingo',
+  'Eagle',
+  'Owl',
+  'Duck',
+  'Swan',
+  'Peacock',
+  'Parrot',
+  'Crane',
+  'Seagull',
+  'Woodpecker',
+  'Bat',
+  'Butterfly',
+  'Ladybug',
+  'Bee',
+  'Dragonfly',
+  'Snail',
+  'Octopus',
+  'Jellyfish',
+  'Seahorse',
+  'Clownfish',
+  'Shark',
+  'Whale',
+  'Lobster',
+  'Crab',
+  'Tropical fish',
+  'Banana',
+  'Strawberry',
+  'Cherry',
+  'Orange',
+  'Watermelon',
+  'Pineapple',
+  'Grapes',
+  'Peach',
+  'Lemon',
+  'Avocado',
+  'Mushroom',
+  'Carrot',
+  'Corn',
+  'Broccoli',
+  'Pumpkin',
+  'Runner',
+  'Dancer',
+  'Walking person',
+  'Sitting person',
+  'Child',
 ];
 
-function duelNorm(r: number, c: number) {
+function duelNorm(r: number, c: number, rows = DUEL_ROWS, cols = DUEL_COLS) {
   return {
-    x: ((c + 0.5) / DUEL_COLS) * 2 - 1,
-    y: 1 - ((r + 0.5) / DUEL_ROWS) * 2,
+    x: ((c + 0.5) / cols) * 2 - 1,
+    y: 1 - ((r + 0.5) / rows) * 2,
   };
 }
 
-function collectDuel(test: (r: number, c: number) => boolean): Set<string> {
+function collectDuel(
+  test: (r: number, c: number) => boolean,
+  rows = DUEL_ROWS,
+  cols = DUEL_COLS,
+): Set<string> {
   const cells = new Set<string>();
-  for (let r = 0; r < DUEL_ROWS; r += 1) {
-    for (let c = 0; c < DUEL_COLS; c += 1) {
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
       if (test(r, c)) cells.add(`${r},${c}`);
     }
   }
   return cells;
+}
+
+function ellipseAt(x: number, y: number, cx: number, cy: number, rx: number, ry: number) {
+  return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
+}
+
+function polygonAt(x: number, y: number, points: readonly (readonly [number, number])[]) {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+    const [xi, yi] = points[i];
+    const [xj, yj] = points[j];
+    const crosses = yi > y !== yj > y;
+    if (crosses && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 function heartAt(x: number, y: number, sx = 1.28, sy = 1.18) {
@@ -113,10 +203,10 @@ function roundedRect(x: number, y: number, rx: number, ry: number, cr: number) {
   return dx * dx + dy * dy <= cr * cr;
 }
 
-function maskForIndex(index: number): Set<string> {
+function maskForIndex(index: number, rows = DUEL_ROWS, cols = DUEL_COLS): Set<string> {
   const i = index % DUEL_SHAPE_COUNT;
   return collectDuel((r, c) => {
-    const { x, y } = duelNorm(r, c);
+    const { x, y } = duelNorm(r, c, rows, cols);
     switch (i) {
       case 0:
         return Math.abs(x) <= 0.98 && Math.abs(y) <= 0.98;
@@ -141,9 +231,14 @@ function maskForIndex(index: number): Set<string> {
       case 5:
         return x * x + y * y <= 0.88 ** 2;
       case 6:
-        return (x / 0.95) ** 2 + (y / 0.62) ** 2 <= 1;
+        return polygonAt(x, y, [[0, 0.98], [0.92, 0.05], [0.28, -0.18], [0, -0.98], [-0.28, -0.18], [-0.92, 0.05]]);
       case 7:
-        return (x / 0.62) ** 2 + (y / 0.95) ** 2 <= 1;
+        return (
+          ellipseAt(x, y, 0, -0.58, 0.48, 0.38) ||
+          polygonAt(x, y, [[-0.48, -0.35], [0.48, -0.35], [0.32, 0.42], [-0.32, 0.42]]) ||
+          ellipseAt(x, y, 0, 0.48, 0.28, 0.18) ||
+          polygonAt(x, y, [[-0.18, 0.58], [0.18, 0.58], [0.18, 0.92], [-0.18, 0.92]])
+        );
       case 8:
         return Math.abs(x) / 0.92 + Math.abs(y) / 0.88 <= 1;
       case 9:
@@ -230,14 +325,389 @@ function maskForIndex(index: number): Set<string> {
         return heartAt(x, y, 1.05, 1.35);
       case 49:
         return heartAt(x, y, 1.45, 1.05);
+      case 50: {
+        const leftWing = polygonAt(x, y, [
+          [-0.48, 0.3], [-0.92, 0.52], [-0.83, 0.08], [-0.57, -0.42], [-0.35, -0.35],
+        ]);
+        const rightWing = polygonAt(x, y, [
+          [0.48, 0.3], [0.92, 0.52], [0.83, 0.08], [0.57, -0.42], [0.35, -0.35],
+        ]);
+        const feet =
+          polygonAt(x, y, [[-0.48, -0.75], [-0.08, -0.75], [-0.03, -0.96], [-0.62, -0.96]]) ||
+          polygonAt(x, y, [[0.08, -0.75], [0.48, -0.75], [0.62, -0.96], [0.03, -0.96]]);
+        return (
+          ellipseAt(x, y, 0, -0.03, 0.58, 0.82) ||
+          ellipseAt(x, y, 0, 0.62, 0.4, 0.36) ||
+          leftWing ||
+          rightWing ||
+          feet ||
+          polygonAt(x, y, [[0.31, 0.55], [0.67, 0.43], [0.31, 0.34]])
+        );
+      }
+      case 51:
+        return (
+          ellipseAt(x, y, -0.08, 0.02, 0.58, 0.62) ||
+          polygonAt(x, y, [[0.24, 0.22], [0.92, 0.1], [0.98, -0.25], [0.55, -0.35], [0.17, -0.24]]) ||
+          polygonAt(x, y, [[0.2, -0.22], [0.83, -0.31], [0.53, -0.55], [0.11, -0.43]]) ||
+          polygonAt(x, y, [[-0.43, 0.43], [-0.86, 0.98], [-0.1, 0.65]]) ||
+          polygonAt(x, y, [[0.02, 0.47], [0.48, 0.98], [0.58, 0.36]]) ||
+          polygonAt(x, y, [[-0.56, 0.12], [-0.98, 0.46], [-0.72, -0.08]]) ||
+          polygonAt(x, y, [[-0.46, -0.38], [-0.88, -0.68], [-0.23, -0.57]])
+        );
+      case 52:
+        return (
+          ellipseAt(x, y, 0, -0.04, 0.58, 0.48) ||
+          ellipseAt(x, y, 0, 0.62, 0.31, 0.27) ||
+          polygonAt(x, y, [[-0.37, 0.23], [-0.78, 0.62], [-0.98, 0.57], [-0.83, 0.22], [-0.52, -0.12]]) ||
+          polygonAt(x, y, [[0.37, 0.23], [0.78, 0.62], [0.98, 0.57], [0.83, 0.22], [0.52, -0.12]]) ||
+          polygonAt(x, y, [[-0.38, -0.22], [-0.65, -0.56], [-0.78, -0.92], [-0.43, -0.82], [-0.17, -0.48]]) ||
+          polygonAt(x, y, [[0.38, -0.22], [0.65, -0.56], [0.78, -0.92], [0.43, -0.82], [0.17, -0.48]]) ||
+          polygonAt(x, y, [[-0.16, -0.43], [0, -0.72], [0.16, -0.43]])
+        );
+      case 53:
+        return (
+          ellipseAt(x, y, 0.02, 0.02, 0.82, 0.48) ||
+          ellipseAt(x, y, 0.68, -0.12, 0.31, 0.27) ||
+          polygonAt(x, y, [[-0.62, 0.12], [-1, 0.7], [-0.9, 0.13], [-0.65, -0.03]]) ||
+          polygonAt(x, y, [[-0.65, -0.02], [-0.98, -0.7], [-0.86, -0.08], [-0.62, 0.1]]) ||
+          polygonAt(x, y, [[-0.13, 0.4], [0.08, 0.94], [0.38, 0.38]]) ||
+          polygonAt(x, y, [[0.12, -0.3], [0.55, -0.85], [0.27, -0.28]])
+        );
+      case 54:
+        return (
+          polygonAt(x, y, [
+            [-0.2, -0.98], [0.2, -0.98], [0.14, -0.05], [0.47, 0.28],
+            [0.33, 0.4], [0.04, 0.12], [-0.08, 0.52], [-0.26, 0.44],
+            [-0.1, 0.04], [-0.42, 0.32], [-0.55, 0.17], [-0.18, -0.18],
+          ]) ||
+          ellipseAt(x, y, -0.43, 0.58, 0.42, 0.36) ||
+          ellipseAt(x, y, 0, 0.72, 0.48, 0.31) ||
+          ellipseAt(x, y, 0.43, 0.58, 0.42, 0.36) ||
+          ellipseAt(x, y, -0.22, 0.89, 0.27, 0.19) ||
+          ellipseAt(x, y, 0.25, 0.9, 0.29, 0.18)
+        );
+      case 55:
+        return ellipseAt(x, y, 0, -0.08, 0.62, 0.58) ||
+          ellipseAt(x, y, -0.48, 0.58, 0.26, 0.28) ||
+          ellipseAt(x, y, 0.48, 0.58, 0.26, 0.28) ||
+          ellipseAt(x, y, 0, 0.62, 0.42, 0.34) ||
+          polygonAt(x, y, [[-0.58, 0.68], [-0.78, 1], [-0.22, 0.78]]) ||
+          polygonAt(x, y, [[0.58, 0.68], [0.78, 1], [0.22, 0.78]]);
+      case 56:
+        return ellipseAt(x, y, 0, -0.18, 0.68, 0.58) ||
+          ellipseAt(x, y, 0, 0.58, 0.44, 0.38) ||
+          ellipseAt(x, y, -0.55, 0.72, 0.18, 0.12) ||
+          ellipseAt(x, y, 0.55, 0.72, 0.18, 0.12) ||
+          polygonAt(x, y, [[-0.38, -0.5], [-0.62, -0.96], [-0.12, -0.78]]) ||
+          polygonAt(x, y, [[0.38, -0.5], [0.62, -0.96], [0.12, -0.78]]);
+      case 57:
+        return ellipseAt(x, y, 0, -0.18, 0.54, 0.68) ||
+          ellipseAt(x, y, -0.42, 0.7, 0.28, 0.38) ||
+          ellipseAt(x, y, 0.42, 0.7, 0.28, 0.38) ||
+          ellipseAt(x, y, 0, 0.82, 0.32, 0.22);
+      case 58:
+        return ellipseAt(x, y, 0, -0.12, 0.68, 0.56) ||
+          ellipseAt(x, y, 0.18, 0.58, 0.42, 0.38) ||
+          polygonAt(x, y, [[-0.48, 0.5], [-0.92, 0.82], [-0.7, 0.2]]) ||
+          polygonAt(x, y, [[-0.55, -0.28], [-0.98, -0.48], [-0.62, -0.72]]);
+      case 59:
+        return ellipseAt(x, y, 0, -0.05, 0.74, 0.62) ||
+          ellipseAt(x, y, -0.42, 0.72, 0.28, 0.32) ||
+          ellipseAt(x, y, 0.42, 0.72, 0.28, 0.32) ||
+          polygonAt(x, y, [[-0.2, 0.88], [0, 0.98], [0.2, 0.88]]);
+      case 60:
+        return ellipseAt(x, y, 0.02, -0.02, 0.82, 0.72) ||
+          ellipseAt(x, y, -0.7, 0.32, 0.32, 0.42) ||
+          ellipseAt(x, y, 0.7, 0.32, 0.32, 0.42);
+      case 61:
+        return ellipseAt(x, y, 0, -0.02, 0.58, 0.72) ||
+          ellipseAt(x, y, -0.42, 0.7, 0.22, 0.42) ||
+          ellipseAt(x, y, 0.42, 0.7, 0.22, 0.42) ||
+          polygonAt(x, y, [[-0.28, -0.48], [-0.48, -0.98], [-0.12, -0.56]]) ||
+          polygonAt(x, y, [[0.28, -0.48], [0.48, -0.98], [0.12, -0.56]]);
+      case 62:
+        return ellipseAt(x, y, 0, -0.12, 0.68, 0.58) ||
+          ellipseAt(x, y, 0, 0.62, 0.42, 0.34) ||
+          polygonAt(x, y, [[-0.28, -0.48], [-0.55, -0.98], [-0.08, -0.62]]) ||
+          polygonAt(x, y, [[0.28, -0.48], [0.55, -0.98], [0.08, -0.62]]);
+      case 63:
+        return ellipseAt(x, y, 0, -0.08, 0.75, 0.62) ||
+          ellipseAt(x, y, 0, 0.68, 0.38, 0.32) ||
+          polygonAt(x, y, [[-0.58, 0.22], [-0.98, 0.48], [-0.68, -0.12]]) ||
+          polygonAt(x, y, [[0.58, 0.22], [0.98, 0.48], [0.68, -0.12]]) ||
+          polygonAt(x, y, [[-0.25, -0.55], [-0.5, -0.96], [-0.05, -0.68]]) ||
+          polygonAt(x, y, [[0.25, -0.55], [0.5, -0.96], [0.05, -0.68]]);
+      case 64:
+        return ellipseAt(x, y, 0, -0.12, 0.58, 0.68) ||
+          ellipseAt(x, y, 0, 0.72, 0.33, 0.28) ||
+          polygonAt(x, y, [[-0.28, -0.45], [-0.48, -0.96], [-0.05, -0.62]]) ||
+          polygonAt(x, y, [[0.28, -0.45], [0.48, -0.96], [0.05, -0.62]]);
+      case 65:
+        return ellipseAt(x, y, 0, -0.05, 0.68, 0.58) ||
+          ellipseAt(x, y, 0, 0.72, 0.32, 0.28) ||
+          polygonAt(x, y, [[-0.5, -0.35], [-0.88, -0.72], [-0.38, -0.68]]) ||
+          polygonAt(x, y, [[0.5, -0.35], [0.88, -0.72], [0.38, -0.68]]);
+      case 66:
+        return ellipseAt(x, y, 0, -0.12, 0.58, 0.68) ||
+          ellipseAt(x, y, 0, 0.68, 0.28, 0.28) ||
+          ellipseAt(x, y, -0.38, -0.72, 0.28, 0.32) ||
+          ellipseAt(x, y, 0.38, -0.72, 0.28, 0.32);
+      case 67:
+        return ellipseAt(x, y, 0, -0.1, 0.68, 0.62) ||
+          ellipseAt(x, y, 0, 0.72, 0.38, 0.28) ||
+          ellipseAt(x, y, -0.72, 0.15, 0.22, 0.42) ||
+          ellipseAt(x, y, 0.72, 0.15, 0.22, 0.42);
+      case 68:
+        return ellipseAt(x, y, 0, -0.12, 0.62, 0.7) ||
+          ellipseAt(x, y, 0, 0.72, 0.36, 0.3) ||
+          polygonAt(x, y, [[-0.35, 0.45], [-0.78, 0.98], [-0.12, 0.72]]) ||
+          polygonAt(x, y, [[0.35, 0.45], [0.78, 0.98], [0.12, 0.72]]);
+      case 69:
+        return ellipseAt(x, y, 0, -0.12, 0.72, 0.62) ||
+          ellipseAt(x, y, 0, 0.68, 0.38, 0.34) ||
+          polygonAt(x, y, [[-0.48, -0.42], [-0.82, -0.88], [-0.24, -0.78]]) ||
+          polygonAt(x, y, [[0.48, -0.42], [0.82, -0.88], [0.24, -0.78]]) ||
+          polygonAt(x, y, [[-0.68, 0.18], [-0.98, 0.48], [-0.62, -0.12]]);
+      case 70:
+        return ellipseAt(x, y, 0, -0.08, 0.68, 0.58) ||
+          ellipseAt(x, y, 0, 0.65, 0.38, 0.35) ||
+          ellipseAt(x, y, -0.82, -0.12, 0.22, 0.22) ||
+          ellipseAt(x, y, 0.82, -0.12, 0.22, 0.22);
+      case 71:
+        return ellipseAt(x, y, 0, -0.05, 0.75, 0.66) ||
+          ellipseAt(x, y, -0.48, 0.68, 0.28, 0.34) ||
+          ellipseAt(x, y, 0.48, 0.68, 0.28, 0.34);
+      case 72:
+        return ellipseAt(x, y, 0, -0.08, 0.75, 0.58) ||
+          ellipseAt(x, y, 0.12, 0.64, 0.48, 0.34) ||
+          polygonAt(x, y, [[-0.55, -0.2], [-1, -0.5], [-0.62, 0.12]]) ||
+          polygonAt(x, y, [[-0.45, 0.35], [-0.92, 0.72], [-0.55, 0]]);
+      case 73:
+        return ellipseAt(x, y, 0, -0.12, 0.58, 0.52) ||
+          ellipseAt(x, y, 0.18, 0.5, 0.38, 0.34) ||
+          polygonAt(x, y, [[-0.35, -0.35], [-0.78, -0.78], [-0.18, -0.68]]) ||
+          polygonAt(x, y, [[-0.4, 0.55], [-0.82, 0.92], [-0.12, 0.78]]);
+      case 74:
+        return ellipseAt(x, y, 0, -0.15, 0.72, 0.5) ||
+          ellipseAt(x, y, 0.48, 0.5, 0.38, 0.38) ||
+          polygonAt(x, y, [[-0.5, -0.35], [-0.98, -0.72], [-0.58, 0.12]]) ||
+          polygonAt(x, y, [[0.15, 0.72], [0.48, 1], [0.62, 0.72]]);
+      case 75:
+        return ellipseAt(x, y, 0, -0.12, 0.68, 0.54) ||
+          ellipseAt(x, y, 0.48, 0.58, 0.38, 0.36) ||
+          polygonAt(x, y, [[-0.45, -0.2], [-0.95, -0.48], [-0.58, 0.18]]) ||
+          polygonAt(x, y, [[-0.35, -0.48], [-0.68, -0.92], [-0.12, -0.68]]);
+      case 76:
+        return ellipseAt(x, y, 0, -0.05, 0.7, 0.62) ||
+          ellipseAt(x, y, 0, 0.72, 0.34, 0.28) ||
+          ellipseAt(x, y, -0.35, -0.72, 0.42, 0.2) ||
+          ellipseAt(x, y, 0.35, -0.72, 0.42, 0.2);
+      case 77:
+        return ellipseAt(x, y, 0, -0.08, 0.65, 0.52) ||
+          ellipseAt(x, y, 0.2, 0.58, 0.38, 0.34) ||
+          starAt(x, y, 8, 0.55) ||
+          polygonAt(x, y, [[-0.65, -0.25], [-1, -0.55], [-0.7, 0.12]]);
+      case 78:
+        return ellipseAt(x, y, 0, -0.12, 0.62, 0.55) ||
+          ellipseAt(x, y, 0, 0.62, 0.38, 0.35) ||
+          polygonAt(x, y, [[-0.5, 0.28], [-0.98, 0.72], [-0.62, -0.05]]) ||
+          polygonAt(x, y, [[0.5, 0.28], [0.98, 0.72], [0.62, -0.05]]);
+      case 79:
+        return ellipseAt(x, y, 0, -0.15, 0.68, 0.5) ||
+          ellipseAt(x, y, 0.45, 0.48, 0.42, 0.38) ||
+          polygonAt(x, y, [[-0.52, -0.28], [-0.98, -0.62], [-0.58, 0.08]]) ||
+          polygonAt(x, y, [[-0.3, -0.52], [-0.55, -0.98], [-0.05, -0.68]]);
+      case 80:
+        return ellipseAt(x, y, 0, -0.18, 0.58, 0.62) ||
+          ellipseAt(x, y, -0.4, 0.58, 0.28, 0.38) ||
+          ellipseAt(x, y, 0.4, 0.58, 0.28, 0.38) ||
+          polygonAt(x, y, [[-0.58, -0.4], [-0.92, -0.82], [-0.28, -0.68]]) ||
+          polygonAt(x, y, [[0.58, -0.4], [0.92, -0.82], [0.28, -0.68]]);
+      case 81:
+        return ellipseAt(x, y, 0, -0.08, 0.72, 0.58) ||
+          ellipseAt(x, y, 0.48, 0.5, 0.38, 0.36) ||
+          polygonAt(x, y, [[-0.5, -0.22], [-0.98, -0.52], [-0.62, 0.12]]) ||
+          polygonAt(x, y, [[-0.45, 0.32], [-0.92, 0.78], [-0.35, 0.05]]);
+      case 82:
+        return ellipseAt(x, y, 0, -0.08, 0.58, 0.5) ||
+          ellipseAt(x, y, -0.48, 0.42, 0.28, 0.48) ||
+          ellipseAt(x, y, 0.48, 0.42, 0.28, 0.48) ||
+          polygonAt(x, y, [[-0.18, 0.68], [0, 1], [0.18, 0.68]]);
+      case 83:
+        return ellipseAt(x, y, -0.45, 0.1, 0.38, 0.24) ||
+          ellipseAt(x, y, 0.45, 0.1, 0.38, 0.24) ||
+          ellipseAt(x, y, 0, -0.15, 0.35, 0.5) ||
+          ellipseAt(x, y, 0, 0.58, 0.25, 0.18);
+      case 84:
+        return ellipseAt(x, y, 0, -0.05, 0.68, 0.58) ||
+          ellipseAt(x, y, -0.48, -0.48, 0.32, 0.18) ||
+          ellipseAt(x, y, 0.48, -0.48, 0.32, 0.18) ||
+          ellipseAt(x, y, 0, 0.62, 0.18, 0.18);
+      case 85:
+        return ellipseAt(x, y, 0, -0.12, 0.58, 0.5) ||
+          ellipseAt(x, y, -0.58, 0.42, 0.32, 0.18) ||
+          ellipseAt(x, y, 0.58, 0.42, 0.32, 0.18) ||
+          ellipseAt(x, y, 0, 0.72, 0.22, 0.22);
+      case 86:
+        return ellipseAt(x, y, 0, -0.12, 0.68, 0.42) ||
+          ellipseAt(x, y, 0.55, 0.32, 0.32, 0.22) ||
+          polygonAt(x, y, [[-0.52, -0.28], [-0.98, -0.72], [-0.58, 0.12]]) ||
+          ellipseAt(x, y, 0, 0.58, 0.22, 0.22);
+      case 87:
+        return ellipseAt(x, y, 0, -0.12, 0.58, 0.48) ||
+          ellipseAt(x, y, -0.42, -0.58, 0.38, 0.26) ||
+          ellipseAt(x, y, 0.42, -0.58, 0.38, 0.26) ||
+          ellipseAt(x, y, 0, 0.62, 0.24, 0.32);
+      case 88:
+        return ellipseAt(x, y, 0, -0.05, 0.62, 0.52) ||
+          ellipseAt(x, y, -0.48, 0.55, 0.24, 0.32) ||
+          ellipseAt(x, y, 0.48, 0.55, 0.24, 0.32) ||
+          ellipseAt(x, y, 0, 0.78, 0.18, 0.18);
+      case 89:
+        return ellipseAt(x, y, 0, -0.05, 0.68, 0.62) ||
+          ellipseAt(x, y, -0.62, -0.45, 0.28, 0.48) ||
+          ellipseAt(x, y, 0.62, -0.45, 0.28, 0.48) ||
+          ellipseAt(x, y, 0, 0.72, 0.34, 0.26);
+      case 90:
+        return ellipseAt(x, y, 0, -0.12, 0.72, 0.58) ||
+          ellipseAt(x, y, 0.62, 0.42, 0.32, 0.32) ||
+          ellipseAt(x, y, -0.62, 0.42, 0.32, 0.32);
+      case 91:
+        return ellipseAt(x, y, 0, -0.08, 0.62, 0.48) ||
+          ellipseAt(x, y, -0.38, 0.58, 0.28, 0.34) ||
+          ellipseAt(x, y, 0.38, 0.58, 0.28, 0.34) ||
+          ellipseAt(x, y, 0, 0.82, 0.18, 0.16);
+      case 92:
+        return ellipseAt(x, y, 0, -0.12, 0.72, 0.5) ||
+          ellipseAt(x, y, -0.62, 0.28, 0.32, 0.42) ||
+          ellipseAt(x, y, 0.62, 0.28, 0.32, 0.42) ||
+          ellipseAt(x, y, 0, 0.65, 0.34, 0.32);
+      case 93:
+        return ellipseAt(x, y, 0, -0.1, 0.78, 0.52) ||
+          ellipseAt(x, y, 0.62, 0.42, 0.32, 0.32) ||
+          ellipseAt(x, y, -0.62, 0.42, 0.32, 0.32) ||
+          polygonAt(x, y, [[-0.18, 0.68], [0, 1], [0.18, 0.68]]);
+      case 94:
+        return ellipseAt(x, y, 0, -0.05, 0.68, 0.58) ||
+          ellipseAt(x, y, -0.48, -0.55, 0.32, 0.32) ||
+          ellipseAt(x, y, 0.48, -0.55, 0.32, 0.32) ||
+          ellipseAt(x, y, 0, 0.72, 0.28, 0.28);
+      case 95:
+        return ellipseAt(x, y, 0, -0.08, 0.68, 0.48) ||
+          ellipseAt(x, y, 0.48, 0.52, 0.38, 0.34) ||
+          polygonAt(x, y, [[-0.45, -0.28], [-0.95, -0.62], [-0.58, 0.12]]);
+      case 96:
+        return ellipseAt(x, y, 0, -0.12, 0.68, 0.52) ||
+          ellipseAt(x, y, -0.48, 0.48, 0.32, 0.38) ||
+          ellipseAt(x, y, 0.48, 0.48, 0.32, 0.38) ||
+          ellipseAt(x, y, 0, 0.78, 0.22, 0.22);
+      case 97:
+        return ellipseAt(x, y, 0, -0.18, 0.68, 0.58) ||
+          ellipseAt(x, y, -0.48, 0.52, 0.32, 0.38) ||
+          ellipseAt(x, y, 0.48, 0.52, 0.32, 0.38) ||
+          ellipseAt(x, y, 0, 0.72, 0.28, 0.28);
+      case 98:
+        return ellipseAt(x, y, 0, -0.12, 0.62, 0.68) ||
+          ellipseAt(x, y, -0.52, 0.55, 0.26, 0.34) ||
+          ellipseAt(x, y, 0.52, 0.55, 0.26, 0.34) ||
+          ellipseAt(x, y, 0, 0.82, 0.22, 0.18);
+      case 99:
+        return ellipseAt(x, y, 0, -0.12, 0.72, 0.58) ||
+          ellipseAt(x, y, 0.5, 0.58, 0.38, 0.34) ||
+          ellipseAt(x, y, -0.5, 0.58, 0.38, 0.34);
+      case 100:
+        return polygonAt(x, y, [
+          [-0.92, -0.18], [-0.72, -0.72], [-0.22, -0.92],
+          [0.42, -0.62], [0.82, 0.05], [0.62, 0.38],
+          [0.42, 0.12], [0.08, -0.08], [-0.32, -0.38],
+          [-0.72, -0.42],
+        ]);
+      case 101:
+        return ellipseAt(x, y, 0, -0.12, 0.62, 0.68) ||
+          polygonAt(x, y, [[-0.12, 0.58], [0, 0.98], [0.12, 0.58]]);
+      case 102:
+        return ellipseAt(x, y, -0.38, -0.18, 0.42, 0.42) ||
+          ellipseAt(x, y, 0.38, -0.18, 0.42, 0.42) ||
+          polygonAt(x, y, [[-0.38, 0.18], [0, 0.98], [0.38, 0.18]]);
+      case 103:
+        return ellipseAt(x, y, 0, -0.12, 0.72, 0.72);
+      case 104:
+        return ellipseAt(x, y, 0, -0.18, 0.95, 0.62);
+      case 105:
+        return ellipseAt(x, y, 0, -0.28, 0.68, 0.58) ||
+          polygonAt(x, y, [[-0.18, 0.12], [-0.55, 0.62], [-0.18, 0.78], [0.12, 0.45]]) ||
+          polygonAt(x, y, [[0.18, 0.12], [0.55, 0.62], [0.18, 0.78], [-0.12, 0.45]]);
+      case 106:
+        return ellipseAt(x, y, -0.42, -0.42, 0.38, 0.38) ||
+          ellipseAt(x, y, 0.42, -0.42, 0.38, 0.38) ||
+          ellipseAt(x, y, -0.38, 0.32, 0.38, 0.38) ||
+          ellipseAt(x, y, 0.38, 0.32, 0.38, 0.38) ||
+          ellipseAt(x, y, 0, -0.02, 0.38, 0.38);
+      case 107:
+        return ellipseAt(x, y, 0, -0.12, 0.72, 0.68);
+      case 108:
+        return ellipseAt(x, y, 0, -0.12, 0.72, 0.62);
+      case 109:
+        return ellipseAt(x, y, 0, -0.12, 0.72, 0.72);
+      case 110:
+        return ellipseAt(x, y, 0, -0.28, 0.62, 0.48) ||
+          polygonAt(x, y, [[-0.12, 0.08], [0.12, 0.08], [0.05, 0.92], [-0.05, 0.92]]);
+      case 111:
+        return polygonAt(x, y, [[-0.12, -0.98], [0.12, -0.98], [0.24, 0.18], [0.05, 0.58], [-0.18, 0.12]]);
+      case 112:
+        return ellipseAt(x, y, 0, -0.18, 0.42, 0.76) ||
+          polygonAt(x, y, [[-0.32, 0.25], [-0.68, 0.72], [-0.18, 0.55]]) ||
+          polygonAt(x, y, [[0.32, 0.25], [0.68, 0.72], [0.18, 0.55]]);
+      case 113:
+        return ellipseAt(x, y, 0, -0.18, 0.64, 0.44) ||
+          ellipseAt(x, y, -0.48, 0.18, 0.36, 0.38) ||
+          ellipseAt(x, y, 0.48, 0.18, 0.36, 0.38) ||
+          ellipseAt(x, y, 0, 0.52, 0.42, 0.36);
+      case 114:
+        return ellipseAt(x, y, 0, -0.18, 0.82, 0.68) ||
+          ellipseAt(x, y, -0.72, 0.18, 0.24, 0.24) ||
+          ellipseAt(x, y, 0.72, 0.18, 0.24, 0.24);
+      case 115:
+        return ellipseAt(x, y, 0, 0.72, 0.24, 0.24) ||
+          polygonAt(x, y, [[-0.18, 0.52], [0.18, 0.52], [0.38, -0.05], [-0.38, -0.05]]) ||
+          polygonAt(x, y, [[-0.28, 0.12], [-0.92, 0.52], [-0.68, -0.02], [-0.18, -0.05]]) ||
+          polygonAt(x, y, [[0.28, 0.12], [0.92, -0.18], [0.62, -0.42], [0.18, -0.05]]) ||
+          polygonAt(x, y, [[-0.18, -0.18], [-0.58, -0.98], [-0.18, -0.98]]) ||
+          polygonAt(x, y, [[0.18, -0.18], [0.58, -0.98], [0.18, -0.98]]);
+      case 116:
+        return ellipseAt(x, y, 0, 0.72, 0.24, 0.24) ||
+          polygonAt(x, y, [[-0.18, 0.52], [0.18, 0.52], [0.28, -0.08], [-0.28, -0.08]]) ||
+          polygonAt(x, y, [[-0.22, 0.28], [-0.82, 0.82], [-0.58, 0.28], [-0.12, 0]]) ||
+          polygonAt(x, y, [[0.22, 0.28], [0.82, -0.18], [0.58, -0.48], [0.12, 0]]) ||
+          polygonAt(x, y, [[-0.18, -0.18], [-0.72, -0.58], [-0.38, -0.82], [0.18, -0.12]]);
+      case 117:
+        return ellipseAt(x, y, 0, 0.72, 0.24, 0.24) ||
+          polygonAt(x, y, [[-0.18, 0.52], [0.18, 0.52], [0.32, -0.12], [-0.32, -0.12]]) ||
+          polygonAt(x, y, [[-0.28, 0.35], [-0.92, 0.02], [-0.68, -0.18], [-0.12, 0]]) ||
+          polygonAt(x, y, [[0.28, 0.35], [0.92, 0.02], [0.68, -0.18], [0.12, 0]]) ||
+          polygonAt(x, y, [[-0.18, -0.18], [-0.38, -0.98], [-0.08, -0.98], [0.18, -0.12]]) ||
+          polygonAt(x, y, [[0.18, -0.18], [0.38, -0.98], [0.08, -0.98], [-0.12, -0.12]]);
+      case 118:
+        return ellipseAt(x, y, 0, 0.72, 0.24, 0.24) ||
+          polygonAt(x, y, [[-0.28, 0.52], [0.28, 0.52], [0.38, -0.12], [-0.38, -0.12]]) ||
+          polygonAt(x, y, [[-0.32, 0.25], [-0.92, 0.48], [-0.62, 0.05], [-0.12, 0]]) ||
+          polygonAt(x, y, [[0.32, 0.25], [0.92, 0.48], [0.62, 0.05], [0.12, 0]]) ||
+          polygonAt(x, y, [[-0.25, -0.12], [-0.92, -0.38], [-0.58, -0.58], [-0.08, -0.22]]);
+      case 119:
+        return ellipseAt(x, y, 0, 0.62, 0.32, 0.32) ||
+          polygonAt(x, y, [[-0.32, 0.38], [0.32, 0.38], [0.42, -0.38], [-0.42, -0.38]]) ||
+          polygonAt(x, y, [[-0.38, 0.22], [-0.82, 0.62], [-0.62, 0.02], [-0.22, -0.02]]) ||
+          polygonAt(x, y, [[0.38, 0.22], [0.82, 0.62], [0.62, 0.02], [0.22, -0.02]]) ||
+          polygonAt(x, y, [[-0.28, -0.38], [-0.48, -0.98], [-0.08, -0.98], [0.12, -0.32]]) ||
+          polygonAt(x, y, [[0.28, -0.38], [0.48, -0.98], [0.08, -0.98], [-0.12, -0.32]]);
       default:
         return Math.abs(x) <= 0.98 && Math.abs(y) <= 0.98;
     }
-  });
+  }, rows, cols);
 }
 
-const MIN_DUEL_MASK = 320;
-const MIN_MULTIPLAYER_MASK = 480;
+const MIN_DUEL_MASK = 560;
+const MIN_MULTIPLAYER_MASK = 840;
 
 function ensurePlayable(mask: Set<string>): Set<string> {
   if (mask.size >= MIN_DUEL_MASK) return mask;
@@ -280,6 +750,37 @@ export function multiplayerDuelShapeFromIndex(index: number): PuzzleShape {
     name: DUEL_SHAPE_NAMES[i] ?? `Shape ${i + 1}`,
     rows: DUEL_ROWS,
     cols: DUEL_COLS,
+    mask,
+  };
+}
+
+export function detailedShapeForGrid(index: number, rows: number, cols: number): PuzzleShape {
+  const shapeIndex = DETAILED_SHAPE_INDICES[Math.abs(index) % DUEL_SHAPE_COUNT];
+  const mask = maskForIndex(shapeIndex, rows, cols);
+  const minimum = Math.max(420, Math.floor(rows * cols * 0.34));
+  if (mask.size < minimum) {
+    const expanded = new Set(mask);
+    while (expanded.size < minimum) {
+      const before = expanded.size;
+      for (const key of [...expanded]) {
+        const [row, col] = key.split(',').map(Number);
+        for (const [r, c] of [[row - 1, col], [row + 1, col], [row, col - 1], [row, col + 1]]) {
+          if (r >= 0 && c >= 0 && r < rows && c < cols) expanded.add(`${r},${c}`);
+        }
+      }
+      if (expanded.size === before) break;
+    }
+    return {
+      name: DUEL_SHAPE_NAMES[shapeIndex],
+      rows,
+      cols,
+      mask: expanded,
+    };
+  }
+  return {
+    name: DUEL_SHAPE_NAMES[shapeIndex],
+    rows,
+    cols,
     mask,
   };
 }

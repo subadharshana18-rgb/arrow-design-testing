@@ -27,6 +27,7 @@ type Props = {
   visible: boolean;
   balance: number;
   onConfirm: () => void;
+  onWatch?: () => void;
   onCancel: () => void;
   cardColor: string;
   inkColor: string;
@@ -38,6 +39,7 @@ export function MatchEntryPrompt({
   visible,
   balance,
   onConfirm,
+  onWatch,
   onCancel,
   cardColor,
   inkColor,
@@ -309,6 +311,15 @@ export function MatchEntryPrompt({
             </Pressable>
           )}
           {adMessage ? <Text style={[styles.status, { color: inkColor }]}>{adMessage}</Text> : null}
+          {onWatch ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onWatch}
+              style={[styles.button, { backgroundColor: softColor }]}
+            >
+              <Text style={[styles.secondaryText, { color: inkColor }]}>Watch a live 1v1</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             onPress={cancel}

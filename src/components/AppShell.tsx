@@ -42,7 +42,25 @@ import {
 } from '../game/generate';
 import { makeQuickDuelLevel } from '../game/quickDuel';
 import type { Arrow, Level } from '../game/types';
-import { buyEraser, canAffordMatch, claimDailyGift, coinBalance, consumeEraser, DAILY_GIFT_COINS, ERASER_PRICE, MATCH_ENTRY_COINS, patchProgress, readProgress, recordDailyLogin, recordGameClear, todayKey, useProgress, type ThemeName } from '../progress';
+import {
+  buyEraser,
+  canAffordMatch,
+  claimDailyGift,
+  coinBalance,
+  consumeEraser,
+  dailyChallengeReward,
+  ERASER_PRICE,
+  MATCH_ENTRY_COINS,
+  patchProgress,
+  readProgress,
+  recordDailyLogin,
+  recordGameClear,
+  todayKey,
+  useProgress,
+  type GameClearResult,
+  type HolidayTheme,
+  type ThemeName,
+} from '../progress';
 import { matchResultLabel, useOnlineMatchPurse } from '../game/matchPurse';
 import { colors, type Seat, type WinReason, MULTIPLAYER_HEARTS, SOLO_HEARTS } from '../theme';
 import { ArrowMark } from './ArrowMark';
@@ -55,6 +73,10 @@ import { HeartBreakImpact, HeartMeter } from './HeartMeter';
 import { GameBottomBanner, MultiplayerWaitAds, MultiplayerWaitBanner } from './MultiplayerWaitAds';
 import { ResultEmoji } from './ResultEmoji';
 import { LeaveConfirm } from './LeaveConfirm';
+import { StreakEarnedModal, type StreakEarnedInfo } from './StreakEarnedModal';
+import { DailyClaimFlow } from './DailyClaimFlow';
+import { DailyBlitz } from './DailyBlitz';
+import { SeasonalEffects } from './SeasonalEffects';
 import { GameChromeIntro, GameStageIntro, useStageAutoZoom, useStageIntroArrows } from './GameStageIntro';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { SharedDuel } from './SharedDuel';
@@ -63,13 +85,13 @@ import { io, type Socket } from 'socket.io-client';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
 import { shareRoomInvite } from '../net/roomInvite';
 import { showMultiplayerInterstitialIfDue } from '../ads/showMultiplayerInterstitial';
+import { parseWatchCode } from '../net/watchLink';
 
 type ScreenName = 'home' | 'levels' | 'daily' | 'shop' | 'settings' | 'game' | 'multiplayer' | 'duel' | 'race';
 
 /** Native driver is unavailable on web — avoid the RCTAnimation warning. */
 const nativeDriver = Platform.OS !== 'web';
 
-const TWO_PLAYER_LEVEL = 10;
 
 /** Shown only on a cleared level — picks a fresh line each pass (avoids the last one). */
 const WIN_GREETINGS = [
@@ -116,12 +138,34 @@ const PALETTE = {
   ink: { paper: '#111114', ink: '#F1EFE8', mute: '#77756E', soft: '#26262B', acc: '#FF5A3C', card: '#1A1A1F' },
   sage: { paper: '#E3EBE0', ink: '#1C2B20', mute: '#78897B', soft: '#CFDCCB', acc: '#2F9E6B', card: '#EEF4EC' },
 };
+const HOLIDAY_PALETTES: Partial<Record<HolidayTheme, (typeof PALETTE)['paper']>> = {
+  christmas: {
+    paper: '#F4F2E9',
+    ink: '#174734',
+    mute: '#687C70',
+    soft: '#DCE5D8',
+    acc: '#B52A32',
+    card: '#FFFCF5',
+  },
+  newYear: {
+    paper: '#17182E',
+    ink: '#FFF4D6',
+    mute: '#B5B1C9',
+    soft: '#343553',
+    acc: '#F2C14E',
+    card: '#22243D',
+  },
+};
+
 export function AppShell() {
   const progress = useProgress();
   const { width } = useWindowDimensions();
   const wide = width >= 768;
   const spacious = width >= 600 && width < 768;
-  const palette = PALETTE[progress.theme];
+  const palette = useMemo(
+    () => HOLIDAY_PALETTES[progress.holidayTheme] ?? PALETTE[progress.theme],
+    [progress.holidayTheme, progress.theme],
+  );
   const [screen, setScreen] = useState<ScreenName>('home');
   const [prev, setPrev] = useState<ScreenName>('levels');
   const [levelNumber, setLevelNumber] = useState(1);
@@ -130,15 +174,26 @@ export function AppShell() {
   const [toast, setToast] = useState('');
   const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
   const [resultStars, setResultStars] = useState(3);
-  const [multiplayerUnlock, setMultiplayerUnlock] = useState(false);
   const [passLine, setPassLine] = useState<string>(WIN_GREETINGS[0]);
   const passLineRef = useRef(passLine);
   passLineRef.current = passLine;
   const [giftOpen, setGiftOpen] = useState(false);
+  const dailyFlowPromptedRef = useRef(false);
+  const [streakEarned, setStreakEarned] = useState<StreakEarnedInfo | null>(null);
+  const [showStreakEarned, setShowStreakEarned] = useState(false);
+  const [winRewardCoins, setWinRewardCoins] = useState(0);
   const [exitAsk, setExitAsk] = useState(false);
   const [hubLeaveAsk, setHubLeaveAsk] = useState(false);
 
+  function queueStreakThenWin(clear: GameClearResult) {
+    if (clear.streakCredited) {
+      setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
+    }
+    showWinSheet();
+  }
+
   function showWinSheet() {
+    setShowStreakEarned(false);
     setPassLine(nextWinGreeting(passLineRef.current));
     setSheet('win');
   }
@@ -251,17 +306,25 @@ export function AppShell() {
   }, [navY, pill, screen]);
 
   useEffect(() => {
-    if (giftOpen) playSfx('popup');
-  }, [giftOpen]);
+    if (screen !== 'home' || dailyFlowPromptedRef.current) return;
+    const timer = setTimeout(() => {
+      if (dailyFlowPromptedRef.current) return;
+      dailyFlowPromptedRef.current = true;
+      const current = readProgress();
+      const today = todayKey();
+      if (current.claimed !== today || !current.dailyDone.includes(today)) setGiftOpen(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [progress.claimed, progress.dailyDone, screen]);
 
   useEffect(() => {
-    if (sheet !== 'win' || !daily) return;
+    if (sheet !== 'win' || !daily || streakEarned) return;
     const timer = setTimeout(() => {
       setSheet(null);
       go('daily', -1);
     }, 2000);
     return () => clearTimeout(timer);
-  }, [sheet, daily]);
+  }, [sheet, daily, streakEarned]);
 
   function play(level: number, isDaily = false) {
     if (screenTransitionRef.current) return;
@@ -274,8 +337,9 @@ export function AppShell() {
     setLevelNumber(level);
     setDaily(isDaily);
     setAttempt((current) => current + 1);
+    setShowStreakEarned(false);
+    setStreakEarned(null);
     setSheet(null);
-    setMultiplayerUnlock(false);
     setResultStars(3);
     if (screen !== 'game') {
       slide.setValue(0);
@@ -286,6 +350,17 @@ export function AppShell() {
 
   /** After a clear, always open the next level (unlock first if needed). */
   function advanceAfterWin() {
+    if (streakEarned) {
+      setSheet(null);
+      setShowStreakEarned(true);
+      return;
+    }
+    continueAfterWin();
+  }
+
+  function continueAfterWin() {
+    setShowStreakEarned(false);
+    setStreakEarned(null);
     if (daily) {
       setSheet(null);
       go('daily', -1);
@@ -310,10 +385,6 @@ export function AppShell() {
   }
 
   function playDuel() {
-    if (!freePlay && progress.lv < TWO_PLAYER_LEVEL) {
-      showToast(`Reach level ${TWO_PLAYER_LEVEL} to play together`);
-      return;
-    }
     setPrev(screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? prev : screen);
     go('multiplayer', 1);
   }
@@ -331,7 +402,6 @@ export function AppShell() {
           onPlay={() => play(Math.min(progress.lv, SOLO_LEVEL_COUNT))}
           onDaily={() => go('daily', 1)}
           onGift={() => setGiftOpen(true)}
-          twoPlayer={freePlay || progress.lv >= TWO_PLAYER_LEVEL}
           onRace={playDuel}
         />
       ) : null}
@@ -340,17 +410,46 @@ export function AppShell() {
           palette={palette}
           wide={wide}
           progress={progress}
-          twoPlayer={freePlay || progress.lv >= TWO_PLAYER_LEVEL}
-          freePlay={freePlay}
           onPlay={play}
-          onDuel={playDuel}
           onLocked={() => showToast(`Finish level ${progress.lv} first`)}
         />
       ) : null}
       {screen === 'daily' ? <Daily palette={palette} wide={wide} progress={progress} onPlay={() => play(9, true)} /> : null}
       {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
       {screen === 'settings' ? <Settings palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
-      {screen === 'game' ? (
+      {screen === 'game' && daily ? (
+        <DailyBlitz
+          key={`daily-blitz-${attempt}`}
+          palette={palette}
+          wide={width >= 1080}
+          onBack={() => go(prev === 'game' ? 'daily' : prev, -1)}
+          onComplete={(result) => {
+            const reward = dailyChallengeReward(readProgress(), new Date(), result.coinsEarned);
+            if (!reward) return 0;
+            patchProgress({
+              coins: coinBalance() + reward.coinsEarned,
+              daily: reward.daily,
+              dailyDone: reward.dailyDone,
+              hints: reward.hints,
+            });
+            const clear = recordGameClear();
+            if (clear.weekBonus > 0) showToast(`+${clear.weekBonus} coins`);
+            if (clear.streakCredited) {
+              setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
+            }
+            return reward.coinsEarned;
+          }}
+          onContinue={() => {
+            if (streakEarned) {
+              setShowStreakEarned(true);
+              return;
+            }
+            setStreakEarned(null);
+            go('daily', -1);
+          }}
+        />
+      ) : null}
+      {screen === 'game' && !daily ? (
         <Game
           key={`${daily ? 'd' : 'l'}-${levelNumber}-${attempt}`}
           palette={palette}
@@ -377,28 +476,34 @@ export function AppShell() {
           onUseEraser={consumeEraser}
           onWin={(stars) => {
             setResultStars(stars);
-            setMultiplayerUnlock(
-              !freePlay && !daily && levelNumber === TWO_PLAYER_LEVEL && progress.lv <= TWO_PLAYER_LEVEL,
-            );
-            const coins = progress.coins + 10 * stars + (daily ? 30 : 0);
-            const starsMap = { ...progress.stars, [String(levelNumber)]: Math.max(progress.stars[String(levelNumber)] || 0, stars) };
-            const next = { ...progress, coins, stars: starsMap };
-            // Unlock through the cleared level's next one (replay still opens the following board).
+            const dailyReward = daily ? dailyChallengeReward(progress) : null;
+            const rewardCoins = daily ? dailyReward?.coinsEarned ?? 0 : 10 * stars;
+            setWinRewardCoins(rewardCoins);
+            const starsMap = {
+              ...progress.stars,
+              [String(levelNumber)]: Math.max(progress.stars[String(levelNumber)] || 0, stars),
+            };
+            const winPatch: Parameters<typeof patchProgress>[0] = {
+              coins: coinBalance() + rewardCoins,
+              stars: starsMap,
+            };
             if (!daily && levelNumber >= 1 && levelNumber <= SOLO_LEVEL_COUNT) {
-              next.lv = Math.max(progress.lv, Math.min(SOLO_LEVEL_COUNT + 1, levelNumber + 1));
+              winPatch.lv = Math.max(progress.lv, Math.min(SOLO_LEVEL_COUNT + 1, levelNumber + 1));
             }
-            if (daily && progress.daily !== todayKey()) {
-              const key = todayKey();
-              next.daily = key;
-              next.hints = progress.hints + 1;
-              next.dailyDone = progress.dailyDone.includes(key) ? progress.dailyDone : [...progress.dailyDone, key];
+            if (dailyReward) {
+              winPatch.daily = dailyReward.daily;
+              winPatch.hints = dailyReward.hints;
+              winPatch.dailyDone = dailyReward.dailyDone;
             }
-            patchProgress(next);
-            const bonus = recordGameClear();
-            if (bonus > 0) showToast(`+${bonus} coins`);
-            showWinSheet();
+            patchProgress(winPatch);
+            const clear = recordGameClear();
+            if (clear.weekBonus > 0) showToast(`+${clear.weekBonus} coins`);
+            queueStreakThenWin(clear);
           }}
-          onLose={() => setSheet('lose')}
+          onLose={() => {
+            setShowStreakEarned(false);
+            setSheet('lose');
+          }}
         />
       ) : null}
       {screen === 'multiplayer' ? (
@@ -446,7 +551,14 @@ export function AppShell() {
   }
 
   if (wide) {
-    const canvas = progress.theme === 'ink' ? '#0C0C0F' : progress.theme === 'sage' ? '#D5E2D2' : '#E6E0D4';
+    const canvas =
+      progress.holidayTheme !== 'off'
+        ? palette.paper
+        : progress.theme === 'ink'
+          ? '#0C0C0F'
+          : progress.theme === 'sage'
+            ? '#D5E2D2'
+            : '#E6E0D4';
     const player =
       user?.guest && !user.nameChange ? `Guest ${user.id}` : user ? user.nameChange || user.name : 'Player';
     return (
@@ -483,7 +595,10 @@ export function AppShell() {
           </View>
         </View>
         <View style={desk.main}>
-          <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>{stage}</Animated.View>
+          <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>
+            {stage}
+            <SeasonalEffects theme={progress.holidayTheme} />
+          </Animated.View>
           {toast ? (
             <Animated.View style={[styles.toast, { backgroundColor: palette.ink, transform: [{ translateY: toastY }] }]}>
               <Text style={[styles.toastText, { color: palette.paper }]}>{toast}</Text>
@@ -492,44 +607,38 @@ export function AppShell() {
           <ResultSheet
             sheet={sheet}
             daily={daily}
+            levelNumber={levelNumber}
             resultStars={resultStars}
             passLine={passLine}
+            coinsEarned={winRewardCoins}
             palette={palette}
             wide
-            multiplayerUnlock={multiplayerUnlock}
-            multiplayerNoticeLevel={
-              !freePlay && !daily && progress.lv < TWO_PLAYER_LEVEL && [3, 5, 7].includes(levelNumber)
-                ? levelNumber
-                : null
-            }
-            multiplayerNoticeKey={`${levelNumber}-${attempt}`}
+            streakPending={Boolean(streakEarned)}
             onWinNext={advanceAfterWin}
-            onMultiplayer={() => {
-              setSheet(null);
-              playDuel();
-            }}
             onRestart={() => play(levelNumber, daily)}
           />
-          {giftOpen ? (
-            <Pressable sfx="none" style={[styles.veil, desk.veilCenter]} onPress={() => setGiftOpen(false)}>
-              <View style={[styles.gift, desk.sheetCard, { backgroundColor: palette.card }]}>
-                <Text style={[styles.sheetTitle, { color: palette.ink }]}>🔥 {progress.streak}</Text>
-                <Text style={{ color: palette.mute, fontWeight: '700', marginBottom: 12 }}>Daily claim · {DAILY_GIFT_COINS} coins</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={progress.claimed === todayKey()}
-                  style={[styles.cta, { backgroundColor: progress.claimed === todayKey() ? palette.soft : 'transparent' }]}
-                  onPress={() => {
-                    if (!claimDailyGift()) return;
-                    showToast(`+${DAILY_GIFT_COINS}`);
-                    setGiftOpen(false);
-                  }}
-                >
-                  <Text style={[styles.ctaText, { color: palette.ink }]}>{progress.claimed === todayKey() ? '✓' : '🎁'}</Text>
-                </Pressable>
-              </View>
-            </Pressable>
-          ) : null}
+          <StreakEarnedModal
+            info={showStreakEarned ? streakEarned : null}
+            blocking
+            cardColor={palette.card}
+            paperColor={palette.paper}
+            inkColor={palette.ink}
+            muteColor={palette.mute}
+            accentColor={palette.acc}
+            onDismiss={continueAfterWin}
+          />
+          <DailyClaimFlow
+            visible={giftOpen}
+            claimAvailable={progress.claimed !== todayKey()}
+            challengeComplete={progress.dailyDone.includes(todayKey())}
+            palette={palette}
+            onClaim={claimDailyGift}
+            onPlayChallenge={() => {
+              setGiftOpen(false);
+              play(9, true);
+            }}
+            onDismiss={() => setGiftOpen(false)}
+          />
           <LeaveConfirm
             visible={exitAsk}
             cardColor={palette.card}
@@ -562,7 +671,10 @@ export function AppShell() {
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: palette.paper }]} edges={['top', 'bottom']}>
       <View style={[styles.device, { width: shellWidth, backgroundColor: palette.paper, borderRadius: wide ? 28 : 0 }]}>
-        <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>{stage}</Animated.View>
+        <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>
+          {stage}
+          <SeasonalEffects theme={progress.holidayTheme} />
+        </Animated.View>
 
         <Animated.View
           pointerEvents={sheet || screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? 'none' : 'auto'}
@@ -602,46 +714,38 @@ export function AppShell() {
         <ResultSheet
           sheet={sheet}
           daily={daily}
+          levelNumber={levelNumber}
           resultStars={resultStars}
           passLine={passLine}
+          coinsEarned={winRewardCoins}
           palette={palette}
-          multiplayerUnlock={multiplayerUnlock}
-          multiplayerNoticeLevel={
-            !freePlay && !daily && progress.lv < TWO_PLAYER_LEVEL && [3, 5, 7].includes(levelNumber)
-              ? levelNumber
-              : null
-          }
-          multiplayerNoticeKey={`${levelNumber}-${attempt}`}
+          streakPending={Boolean(streakEarned)}
           onWinNext={advanceAfterWin}
-          onMultiplayer={() => {
-            setSheet(null);
-            playDuel();
-          }}
           onRestart={() => play(levelNumber, daily)}
         />
+        <StreakEarnedModal
+          info={showStreakEarned ? streakEarned : null}
+          blocking
+          cardColor={palette.card}
+          paperColor={palette.paper}
+          inkColor={palette.ink}
+          muteColor={palette.mute}
+          accentColor={palette.acc}
+          onDismiss={continueAfterWin}
+        />
 
-        {giftOpen ? (
-          <Pressable sfx="none" style={styles.veil} onPress={() => setGiftOpen(false)}>
-            <View style={[styles.gift, { backgroundColor: palette.card }]}>
-              <Text style={[styles.sheetTitle, { color: palette.ink }]}>🔥 {progress.streak}</Text>
-              <Text style={{ color: palette.mute, fontWeight: '700', marginBottom: 12 }}>Daily claim · {DAILY_GIFT_COINS} coins</Text>
-              <Pressable
-                accessibilityRole="button"
-                disabled={progress.claimed === todayKey()}
-                style={[styles.cta, { backgroundColor: progress.claimed === todayKey() ? palette.soft : 'transparent' }]}
-                onPress={() => {
-                  if (!claimDailyGift()) return;
-                  showToast(`+${DAILY_GIFT_COINS}`);
-                  setGiftOpen(false);
-                }}
-              >
-                <Text style={[styles.ctaText, { color: palette.ink }]}>
-                  {progress.claimed === todayKey() ? '✓' : '🎁'}
-                </Text>
-              </Pressable>
-            </View>
-          </Pressable>
-        ) : null}
+        <DailyClaimFlow
+          visible={giftOpen}
+          claimAvailable={progress.claimed !== todayKey()}
+          challengeComplete={progress.dailyDone.includes(todayKey())}
+          palette={palette}
+          onClaim={claimDailyGift}
+          onPlayChallenge={() => {
+            setGiftOpen(false);
+            play(9, true);
+          }}
+          onDismiss={() => setGiftOpen(false)}
+        />
         <LeaveConfirm
           visible={exitAsk}
           cardColor={palette.card}
@@ -670,31 +774,35 @@ export function AppShell() {
   );
 }
 
+function soloWinContinueLabel(levelNumber: number, daily: boolean, finishedSolo: boolean): string {
+  if (daily) return 'Done';
+  if (finishedSolo || levelNumber >= SOLO_LEVEL_COUNT) return 'Level map';
+  return `Play level ${levelNumber + 1}`;
+}
+
 function ResultSheet({
   sheet,
   daily,
+  levelNumber,
   resultStars,
   passLine,
+  coinsEarned,
   palette,
   wide = false,
-  multiplayerUnlock = false,
-  multiplayerNoticeLevel = null,
-  multiplayerNoticeKey = '',
+  streakPending = false,
   onWinNext,
-  onMultiplayer,
   onRestart,
 }: {
   sheet: 'win' | 'lose' | null;
   daily: boolean;
+  levelNumber: number;
   resultStars: number;
   passLine: string;
+  coinsEarned: number;
   palette: (typeof PALETTE)['paper'];
   wide?: boolean;
-  multiplayerUnlock?: boolean;
-  multiplayerNoticeLevel?: number | null;
-  multiplayerNoticeKey?: string;
+  streakPending?: boolean;
   onWinNext: () => void;
-  onMultiplayer: () => void;
   onRestart: () => void;
 }) {
   // Keep last win/lose while Modal fades out — otherwise sheet=null paints "failed!" for a beat.
@@ -706,99 +814,66 @@ function ResultSheet({
     if (sheet) playSfx(sheet === 'win' ? 'popup' : 'heartBreak');
   }, [sheet]);
 
+  const progress = useProgress();
   const kind = sheet ?? shown;
   const won = kind === 'win';
-  const showUnlock = won && multiplayerUnlock;
-  const [dismissedNoticeKey, setDismissedNoticeKey] = useState<string | null>(null);
-  const showMultiplayerNotice =
-    won &&
-    !showUnlock &&
-    multiplayerNoticeLevel != null &&
-    dismissedNoticeKey !== multiplayerNoticeKey;
+  const clearedSolo = !daily && levelNumber >= SOLO_LEVEL_COUNT;
+  const continueLabel = streakPending ? 'View streak' : soloWinContinueLabel(levelNumber, daily, clearedSolo);
+  const autoAdvanceLevel = won && !daily && levelNumber > 0 && levelNumber < SOLO_LEVEL_COUNT;
+  const [autoSec, setAutoSec] = useState(0);
+  const autoCancelledRef = useRef(false);
+
+  useEffect(() => {
+    if (!autoAdvanceLevel || sheet !== 'win') {
+      setAutoSec(0);
+      autoCancelledRef.current = false;
+      return;
+    }
+    autoCancelledRef.current = false;
+    const waitSec = levelNumber <= 3 ? 6 : 0;
+    if (waitSec === 0) return;
+    setAutoSec(waitSec);
+    const start = Date.now();
+    const tick = setInterval(() => {
+      if (autoCancelledRef.current) {
+        clearInterval(tick);
+        return;
+      }
+      const left = Math.max(0, waitSec - Math.floor((Date.now() - start) / 1000));
+      setAutoSec(left);
+      if (left <= 0) {
+        clearInterval(tick);
+        onWinNext();
+      }
+    }, 250);
+    return () => clearInterval(tick);
+  }, [autoAdvanceLevel, sheet, levelNumber, onWinNext]);
+
+  function cancelAutoAnd(fn: () => void) {
+    autoCancelledRef.current = true;
+    setAutoSec(0);
+    fn();
+  }
 
   return (
     <Modal visible={sheet != null} transparent animationType="fade" onRequestClose={() => undefined}>
       <View style={[styles.veil, styles.veilCenter]}>
-        {showMultiplayerNotice ? (
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: 'absolute',
-              top: Platform.OS === 'ios' ? 56 : 20,
-              left: 0,
-              right: 0,
-              alignItems: 'center',
-              zIndex: 12,
-            }}
-          >
-            <View
-              style={{
-                width: '92%',
-                maxWidth: 420,
-                padding: 14,
-                borderRadius: 18,
-                backgroundColor: palette.card,
-                borderWidth: 1,
-                borderColor: palette.soft,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                elevation: 8,
-              }}
-            >
-              <Text style={{ fontSize: 24 }}>🔒</Text>
-              <View style={{ flex: 1, gap: 3 }}>
-                <Text style={{ color: palette.ink, fontWeight: '900', fontSize: 14 }}>
-                  Multiplayer is coming!
-                </Text>
-                <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12 }}>
-                  Complete level {TWO_PLAYER_LEVEL} to unlock it.
-                </Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close multiplayer notification"
-                hitSlop={10}
-                onPress={() => setDismissedNoticeKey(multiplayerNoticeKey)}
-                style={{ paddingHorizontal: 8, paddingVertical: 6 }}
-              >
-                <Text style={{ color: palette.mute, fontWeight: '900', fontSize: 16 }}>Close</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
         <View style={[styles.sheet, styles.sheetCenter, wide ? desk.sheetCard : null, { backgroundColor: palette.card }]}>
-          {showUnlock ? (
-            <View style={{ alignItems: 'center', alignSelf: 'stretch', gap: 12, marginBottom: 20 }}>
-              <View
-                style={{
-                  width: 104,
-                  height: 104,
-                  borderRadius: 32,
-                  backgroundColor: palette.soft,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <MultiplayerUnlockAnimation active={sheet === 'win'} />
-              </View>
-              <View style={{ borderRadius: 99, backgroundColor: palette.soft, paddingHorizontal: 12, paddingVertical: 6 }}>
-                <Text style={{ color: palette.ink, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>
-                  LEVEL {TWO_PLAYER_LEVEL} COMPLETE
-                </Text>
-              </View>
-              <Text style={[styles.sheetTitle, { color: palette.ink, fontSize: 25, lineHeight: 30, textAlign: 'center' }]}>
-                Multiplayer unlocked
-              </Text>
-              <Text style={{ color: palette.mute, fontSize: 14, fontWeight: '600', lineHeight: 20, textAlign: 'center' }}>
-                Challenge a friend or race to clear the board.
-              </Text>
-            </View>
-          ) : won ? (
+          {won ? (
             <View style={styles.hoorayWrap}>
               <WinBlast />
               <ResultEmoji won active={sheet != null} />
               <Text style={[styles.sheetTitle, { color: palette.ink }]}>{passLine}</Text>
+              {!daily ? (
+                <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 14, textAlign: 'center' }}>
+                  Level {levelNumber} complete
+                  {coinsEarned > 0 ? ` · +${coinsEarned} coins` : ''}
+                </Text>
+              ) : coinsEarned > 0 ? (
+                <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 14, textAlign: 'center' }}>
+                  +{coinsEarned} coins · +1 hint
+                </Text>
+              ) : null}
             </View>
           ) : (
             <View style={styles.hoorayWrap}>
@@ -806,99 +881,31 @@ function ResultSheet({
               <Text style={[styles.sheetTitle, { color: colors.accent }]}>failed!</Text>
             </View>
           )}
-          {showUnlock ? (
-            <View style={{ flexDirection: 'row', alignSelf: 'stretch', gap: 10 }}>
-              <Pressable
-                accessibilityRole="button"
-                style={[styles.cta, { flex: 1, minWidth: 0, paddingHorizontal: 8, paddingVertical: 15, borderRadius: 18, backgroundColor: palette.ink }]}
-                onPress={onMultiplayer}
-              >
-                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.ctaText, { color: palette.paper, fontSize: 16 }]}>Multiplayer</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                style={[styles.cta, { flex: 1, minWidth: 0, paddingHorizontal: 8, paddingVertical: 15, borderRadius: 18, backgroundColor: palette.soft }]}
-                onPress={onWinNext}
-              >
-                <Text style={[styles.ctaText, { color: palette.ink, fontSize: 16 }]}>Later</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <>
+          <>
               <Text style={styles.stars}>
                 {won ? `${'★'.repeat(resultStars)}${'☆'.repeat(3 - resultStars)}` : '☆☆☆'}
               </Text>
-              {won && daily ? null : (
-                <Pressable
-                  accessibilityRole="button"
-                  hitSlop={12}
-                  style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}
-                  onPress={() => {
-                    if (won) onWinNext();
-                    else onRestart();
-                  }}
-                >
-                  <Text style={[styles.ctaText, { color: palette.paper }]}>{won ? 'Next' : 'Restart'}</Text>
-                </Pressable>
-              )}
-            </>
-          )}
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={12}
+                style={[styles.cta, { backgroundColor: palette.ink, alignSelf: 'stretch' }]}
+                onPress={() => {
+                  if (won) cancelAutoAnd(onWinNext);
+                  else onRestart();
+                }}
+              >
+                <Text style={[styles.ctaText, { color: palette.paper }]}>
+                  {won
+                    ? autoSec > 0
+                      ? `${continueLabel} (${autoSec}s)`
+                      : continueLabel
+                    : 'Restart'}
+                </Text>
+              </Pressable>
+          </>
         </View>
       </View>
     </Modal>
-  );
-}
-
-function MultiplayerUnlockAnimation({ active }: { active: boolean }) {
-  const progress = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!active) {
-      progress.setValue(0);
-      return;
-    }
-    const animation = Animated.sequence([
-      Animated.delay(180),
-      Animated.spring(progress, {
-        toValue: 1,
-        useNativeDriver: nativeDriver,
-        speed: 10,
-        bounciness: 12,
-      }),
-    ]);
-    animation.start();
-    return () => animation.stop();
-  }, [active, progress]);
-
-  const rotation = progress.interpolate({
-    inputRange: [0, 0.55, 1],
-    outputRange: ['0deg', '-42deg', '-32deg'],
-  });
-  const scale = progress.interpolate({
-    inputRange: [0, 0.65, 1],
-    outputRange: [0.55, 1.15, 1],
-  });
-  const closedOpacity = progress.interpolate({
-    inputRange: [0, 0.58, 0.59, 1],
-    outputRange: [1, 1, 0, 0],
-  });
-  const openOpacity = progress.interpolate({
-    inputRange: [0, 0.58, 0.59, 1],
-    outputRange: [0, 0, 1, 1],
-  });
-
-  return (
-    <Animated.View
-      accessibilityLabel="Multiplayer lock opening"
-      style={{ width: 92, height: 92, alignItems: 'center', justifyContent: 'center', transform: [{ scale }, { rotate: rotation }] }}
-    >
-      <Animated.Text style={{ position: 'absolute', fontSize: 68, lineHeight: 80, opacity: closedOpacity }}>
-        🔒
-      </Animated.Text>
-      <Animated.Text style={{ position: 'absolute', fontSize: 68, lineHeight: 80, opacity: openOpacity }}>
-        🔓
-      </Animated.Text>
-    </Animated.View>
   );
 }
 
@@ -1102,7 +1109,6 @@ function Home({
   onDaily,
   onGift,
   onRace,
-  twoPlayer,
   spacious = false,
 }: {
   palette: (typeof PALETTE)['paper'];
@@ -1113,8 +1119,8 @@ function Home({
   onDaily: () => void;
   onGift: () => void;
   onRace: () => void;
-  twoPlayer: boolean;
 }) {
+  const router = useRouter();
   const { user } = useSession();
   const done = progress.daily === todayKey();
   if (wide) {
@@ -1135,9 +1141,14 @@ function Home({
               Open a path, then tap the arrow. Clear the board to move on.
             </Text>
           </View>
-          <Pressable accessibilityRole="button" onPress={onPlay} style={[desk.play, { backgroundColor: '#2F6BFF' }]}>
-            <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? 'Play again' : `Play level ${Math.min(progress.lv, SOLO_LEVEL_COUNT)}`}</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            <Pressable accessibilityRole="button" onPress={onPlay} style={[desk.play, { backgroundColor: '#2F6BFF' }]}>
+              <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? 'Play again' : `Play level ${Math.min(progress.lv, SOLO_LEVEL_COUNT)}`}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" onPress={() => router.push('/leaderboard')} style={[desk.play, { backgroundColor: palette.card }]}>
+              <Text style={[styles.ctaText, { color: palette.ink }]}>🏆 Leaderboard</Text>
+            </Pressable>
+          </View>
         </View>
         <View style={desk.homeGrid}>
           <Pressable accessibilityRole="button" onPress={onGift} style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
@@ -1164,15 +1175,13 @@ function Home({
             accessibilityRole="button"
             accessibilityLabel="Multiplayer"
             onPress={onRace}
-            style={[desk.wideCard, { backgroundColor: twoPlayer ? palette.acc : palette.card, borderColor: palette.soft }]}
+            style={[desk.wideCard, { backgroundColor: palette.acc, borderColor: palette.soft }]}
           >
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={{ color: twoPlayer ? '#fff' : palette.ink, fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
-              <Text style={{ color: twoPlayer ? 'rgba(255,255,255,0.85)' : palette.mute, fontWeight: '700' }}>
-                {twoPlayer ? '1v1 or Two player' : `Unlocks at level ${TWO_PLAYER_LEVEL}`}
-              </Text>
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
+              <Text style={{ color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>1v1 or Two player</Text>
             </View>
-            <Text style={{ color: twoPlayer ? '#fff' : palette.ink, fontWeight: '800', fontSize: 22 }}>{twoPlayer ? 'Play' : 'Locked'}</Text>
+            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
           </Pressable>
         </View>
       </View>
@@ -1220,9 +1229,13 @@ function Home({
               <Text style={styles.tileMark}>📅</Text>
               {done ? <Text style={{ color: palette.ink, fontWeight: '800' }}>✓</Text> : <View style={[styles.dot, { backgroundColor: palette.acc }]} />}
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Multiplayer" onPress={onRace} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft, opacity: twoPlayer ? 1 : 0.5 }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Multiplayer" onPress={onRace} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
               <Text style={styles.tileMark}>👥</Text>
-              <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>{twoPlayer ? '2' : TWO_PLAYER_LEVEL}</Text>
+              <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>2</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" onPress={() => router.push('/leaderboard')} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+              <Text style={styles.tileMark}>🏆</Text>
+              <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>Today</Text>
             </Pressable>
           </View>
         </Rise>
@@ -1239,18 +1252,14 @@ function Home({
 function Levels({
   palette,
   progress,
-  twoPlayer,
   onPlay,
-  onDuel,
   onLocked,
   freePlay = false,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   progress: ReturnType<typeof useProgress>;
-  twoPlayer: boolean;
   onPlay: (level: number) => void;
-  onDuel: () => void;
   onLocked: () => void;
   freePlay?: boolean;
   wide?: boolean;
@@ -1293,21 +1302,6 @@ function Levels({
                 else onPlay(level);
               }}
             />
-            {level === TWO_PLAYER_LEVEL ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Two players"
-                onPress={() => {
-                  if (!twoPlayer) onLocked();
-                  else onDuel();
-                }}
-                style={[styles.node, { backgroundColor: twoPlayer ? palette.acc : palette.soft, borderRadius: 18, width: 88 }]}
-              >
-                <Text style={{ color: twoPlayer ? '#fff' : palette.mute, fontWeight: '800', fontSize: 18 }}>
-                  {twoPlayer ? '🤝' : '🔒'}
-                </Text>
-              </Pressable>
-            ) : null}
           </View>
         );
       })}
@@ -1411,9 +1405,6 @@ function Daily({
   const days = new Date(year, month + 1, 0).getDate();
   const first = (new Date(year, month, 1).getDay() + 6) % 7;
   const today = now.getDate();
-  useEffect(() => {
-    if (!done) makeDailyLevel(new Date(year, month, today));
-  }, [done, month, today, year]);
   const joined = new Date(progress.joinedOn || todayKey());
   const joinedTime = new Date(joined.getFullYear(), joined.getMonth(), joined.getDate()).getTime();
   const todayTime = new Date(year, month, today).getTime();
@@ -1476,7 +1467,7 @@ function Daily({
               ))}
             </View>
             <Pressable accessibilityRole="button" disabled={done} onPress={onPlay} style={[styles.cta, { backgroundColor: done ? 'rgba(255,255,255,0.2)' : '#2F6BFF' }]}>
-              <Text style={[styles.ctaText, { color: '#fff' }]}>{done ? 'Done for today' : 'Play today’s puzzle'}</Text>
+              <Text style={[styles.ctaText, { color: '#fff' }]}>{done ? 'Done for today' : 'Play Daily Blitz'}</Text>
             </Pressable>
           </View>
         </View>
@@ -1533,7 +1524,7 @@ function Daily({
         <Text style={{ fontSize: 28 }}>🎁</Text>
       </View>
       <Pressable accessibilityRole="button" disabled={done} onPress={onPlay} style={[styles.cta, { backgroundColor: palette.ink, opacity: done ? 0.4 : 1 }]}>
-        <Text style={[styles.ctaText, { color: palette.paper }]}>{done ? '✓' : 'Play'}</Text>
+        <Text style={[styles.ctaText, { color: palette.paper }]}>{done ? '✓ Done for today' : 'Play Daily Blitz'}</Text>
       </Pressable>
     </ScrollView>
   );
@@ -1834,6 +1825,11 @@ function Settings({
                 ))}
               </View>
             </View>
+            <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+              <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 4 }}>Seasonal theme</Text>
+              <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 12 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>
+              <HolidayThemePicker selected={progress.holidayTheme} palette={palette} wide />
+            </View>
           </View>
           <View style={[desk.panel, { flex: 0.9, backgroundColor: palette.card, borderColor: palette.soft, justifyContent: 'space-between' }]}>
             <View>
@@ -1987,6 +1983,9 @@ function Settings({
           </Pressable>
         ))}
       </View>
+      <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Seasonal theme</Text>
+      <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>
+      <HolidayThemePicker selected={progress.holidayTheme} palette={palette} />
       {rows.map((row) => (
         <View key={row.key} style={[styles.setRow, { borderBottomColor: palette.soft, borderBottomWidth: 1 }]}>
           <Text style={styles.tileMark}>{row.mark}</Text>
@@ -2033,6 +2032,56 @@ function Settings({
       </View>
     </ScrollView>
     {deletePrompt}
+    </View>
+  );
+}
+
+function HolidayThemePicker({
+  selected,
+  palette,
+  wide = false,
+}: {
+  selected: HolidayTheme;
+  palette: (typeof PALETTE)['paper'];
+  wide?: boolean;
+}) {
+  const options: { value: HolidayTheme; label: string; emoji: string }[] = [
+    { value: 'off', label: 'Off', emoji: '○' },
+    { value: 'christmas', label: 'Christmas', emoji: '🎄' },
+    { value: 'newYear', label: 'New Year', emoji: '🎆' },
+  ];
+
+  return (
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      {options.map((option) => {
+        const active = selected === option.value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="button"
+            accessibilityLabel={`${option.label} seasonal theme`}
+            onPress={() => patchProgress({ holidayTheme: option.value })}
+            style={{
+              flex: 1,
+              minHeight: wide ? 76 : 68,
+              paddingHorizontal: 4,
+              paddingVertical: 8,
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
+              borderRadius: 16,
+              backgroundColor: active ? palette.ink : palette.soft,
+              borderColor: active ? palette.acc : palette.soft,
+              borderWidth: active ? 2 : 1,
+            }}
+          >
+            <Text style={{ fontSize: wide ? 20 : 18 }}>{option.emoji}</Text>
+            <Text style={{ color: active ? palette.paper : palette.ink, fontWeight: '800', fontSize: 12 }}>
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -2102,6 +2151,7 @@ function roomHasBot(room: NetRoom | null | undefined) {
 }
 
 function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack: () => void }) {
+  const router = useRouter();
   const { width: duelWidth } = useWindowDimensions();
   const progress = useProgress();
   const { user } = useSession();
@@ -2122,10 +2172,12 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const botThinkClockRef = useRef<{ turnKey: string; deadline: number; durationMs: number } | null>(null);
   const [myId, setMyId] = useState('');
   const [code, setCode] = useState('');
+  const [watchInput, setWatchInput] = useState('');
   const [note, setNote] = useState('');
-  const [lobby, setLobby] = useState<'menu' | 'code' | 'online'>('menu');
+  const [lobby, setLobby] = useState<'menu' | 'code' | 'online' | 'stream'>('menu');
   const [searchSeconds, setSearchSeconds] = useState(ONLINE_SEARCH_SECONDS);
   const [leaveAsk, setLeaveAsk] = useState(false);
+  const [streakEarned, setStreakEarned] = useState<StreakEarnedInfo | null>(null);
   const [entryPromptVisible, setEntryPromptVisible] = useState(false);
   const pendingEntryActionRef = useRef<(() => void) | null>(null);
   const entryConfirmationRef = useRef(false);
@@ -2176,6 +2228,10 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       setRoom(null);
     },
     (result) => setNote(matchResultLabel(result)),
+    (clear) => {
+      if (clear.streakCredited) setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
+    },
+    () => router.push('/leaderboard'),
   );
 
   useEffect(() => {
@@ -2561,6 +2617,16 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
     }
   }
 
+  function openWatchStream() {
+    const watchCode = parseWatchCode(watchInput);
+    if (!watchCode) {
+      setNote('Enter a valid 4-character room code or watch link.');
+      return;
+    }
+    setNote('');
+    router.push({ pathname: '/watch', params: { code: watchCode } });
+  }
+
   function cancelSearch() {
     clearSearchTimer();
     searchDeadlineRef.current = null;
@@ -2822,7 +2888,7 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       setLeaveAsk(true);
       return;
     }
-    if (lobby === 'code') {
+    if (lobby === 'code' || lobby === 'stream') {
       setLobby('menu');
       setNote('');
       return;
@@ -2923,6 +2989,18 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           <Pressable accessibilityRole="button" onPress={() => requestMatchEntry(findOnline)} style={[styles.cta, { backgroundColor: palette.ink }]}>
             <Text style={[styles.ctaText, { color: palette.paper }]}>Online player</Text>
           </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setWatchInput('');
+              setNote('');
+              setLobby('stream');
+            }}
+            style={[styles.cta, { backgroundColor: '#7652C8' }]}
+          >
+            <Text style={[styles.ctaText, { color: '#fff' }]}>Stream</Text>
+            <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Watch with a room code or link</Text>
+          </Pressable>
         </View>
       ) : null}
       {!room && lobby === 'code' ? (
@@ -2948,6 +3026,42 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           </Pressable>
           <Pressable accessibilityRole="button" onPress={() => requestMatchEntry(joinRoom)} style={[styles.cta, { backgroundColor: palette.ink }]}>
             <Text style={[styles.ctaText, { color: palette.paper }]}>Join</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {!room && lobby === 'stream' ? (
+        <View style={{ gap: 12 }}>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 20, textAlign: 'center' }}>
+            Watch a live match
+          </Text>
+          <Text style={{ color: palette.mute, fontWeight: '600', textAlign: 'center' }}>
+            Enter a 4-character room code or paste a watch link.
+          </Text>
+          <TextInput
+            value={watchInput}
+            onChangeText={setWatchInput}
+            onSubmitEditing={openWatchStream}
+            placeholder="Room code or watch link"
+            placeholderTextColor={palette.mute}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            multiline
+            maxLength={500}
+            submitBehavior="submit"
+            style={[
+              styles.nameInput,
+              {
+                color: palette.ink,
+                backgroundColor: palette.card,
+                borderColor: palette.soft,
+                minHeight: 72,
+                textAlignVertical: 'top',
+              },
+            ]}
+          />
+          <Pressable accessibilityRole="button" onPress={openWatchStream} style={[styles.cta, { backgroundColor: '#7652C8' }]}>
+            <Text style={[styles.ctaText, { color: '#fff' }]}>Watch stream</Text>
           </Pressable>
         </View>
       ) : null}
@@ -3025,11 +3139,19 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           onStuck={emitStuck}
           onResetMoveClock={clientOwnsBotMatch(room) ? refreshHumanMoveClock : undefined}
           onWin={() => {
-            const bonus = recordGameClear();
-            if (bonus > 0) setNote(`+${bonus} coins`);
+            const clear = recordGameClear();
+            if (clear.streakCredited) setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
+            if (clear.weekBonus > 0) setNote(`+${clear.weekBonus} coins`);
           }}
         />
       ) : null}
+      <StreakEarnedModal
+        info={streakEarned}
+        cardColor={palette.card}
+        inkColor={palette.ink}
+        muteColor={palette.mute}
+        onDismiss={() => setStreakEarned(null)}
+      />
       <LeaveConfirm
         visible={leaveAsk}
         cardColor={palette.card}

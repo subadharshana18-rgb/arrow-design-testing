@@ -1,8 +1,8 @@
 export const SHAPE_ROWS = 34;
 export const SHAPE_COLS = 26;
-/** Smaller duel grid so 50 long arrows fill the board instead of a huge empty lattice. */
-export const DUEL_ROWS = 28;
-export const DUEL_COLS = 22;
+/** Larger duel grid so up to 140 winding arrows can fit comfortably. */
+export const DUEL_ROWS = 38;
+export const DUEL_COLS = 30;
 
 export type PuzzleShape = {
   name: string;

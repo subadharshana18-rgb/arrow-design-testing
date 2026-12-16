@@ -6,6 +6,7 @@ const { Server } = require('socket.io');
 const { openDatabase, saveDatabase } = require('./db');
 const { registerAdmin, bootstrapAdmins, sendMail, smtpReady } = require('./admin');
 const { createRaceBoard, applyRaceMove, raceLimitMsForArrowCount } = require('./raceBoard');
+const { getDailyLeaderboard } = require('./leaderboard');
 const MATCH_REWARDED_UNIT_ID = '6908341979';
 const {
   claimReward,
@@ -16,6 +17,7 @@ const {
 } = require('./admobRewards');
 
 const MULTIPLAYER_HEARTS = 3;
+const MAX_SPECTATORS = 100;
 
 const app = express();
 app.use(cors());
@@ -55,6 +57,13 @@ function usernameOwner(db, name) {
     return owner || null;
   }
   stored.free();
+  return null;
+}
+
+function watchedRoom(socketId) {
+  for (const room of rooms.values()) {
+    if (room.watchers.has(socketId)) return room;
+  }
   return null;
 }
 
@@ -490,6 +499,20 @@ function knownUser(userId) {
   return ok ? userId : null;
 }
 
+app.get('/api/leaderboard/daily', (req, res) => {
+  if (!database) {
+    res.status(503).json({ error: 'storage' });
+    return;
+  }
+  try {
+    const requestedUserId = String(req.query.userId || '').trim().slice(0, 128);
+    res.json(getDailyLeaderboard(database, { userId: knownUser(requestedUserId) }));
+  } catch (error) {
+    console.error('daily leaderboard failed', error);
+    res.status(500).json({ error: 'leaderboard' });
+  }
+});
+
 function accountBlocked(socket) {
   const userId = userIdFor(socket.id);
   if (!database || !userId) return false;
@@ -593,6 +616,7 @@ function freshBoard(room) {
   if (room.timer) clearTimeout(room.timer);
   room.timer = null;
   clearRematch(room);
+  room.liveNotified = false;
   room.started = false;
   room.winnerId = null;
   room.winReason = null;
@@ -637,6 +661,7 @@ function publicRoom(room) {
     rematch: room.rematch
       ? { fromId: room.rematch.fromId, expiresAt: room.rematch.expiresAt }
       : null,
+    watcherCount: room.watchers.size,
     raceStartAt: room.raceStartAt ?? null,
     raceLimitMs: room.raceLimitMs ?? null,
     raceRemoved: room.raceRemoved ?? null,
@@ -676,6 +701,73 @@ function actingSeat(room, socketId, asBot) {
 
 function broadcast(room) {
   io.to(room.code).emit('room', publicRoom(room));
+  if (room.started && !room.liveNotified) {
+    room.liveNotified = true;
+    void notifyLiveSubscribers(room);
+  }
+}
+
+async function notifyLiveSubscribers(room) {
+  if (!database || !room.dbId) return;
+  try {
+    const stmt = database.prepare('SELECT push_token FROM live_stream_subscriptions WHERE match_id = ?');
+    stmt.bind([room.dbId]);
+    const tokens = [];
+    while (stmt.step()) tokens.push(String(stmt.getAsObject().push_token));
+    stmt.free();
+    if (tokens.length === 0) return;
+
+    const playerNames = room.players.map((player) => player.name).join(' and ');
+    const messages = tokens.map((to) => ({
+      to,
+      title: 'The match is live!',
+      body: `${playerNames} just started a game. Tap to watch.`,
+      sound: 'start.wav',
+      channelId: 'live_streams',
+      data: { code: room.code },
+    }));
+    for (let index = 0; index < messages.length; index += 100) {
+      const batch = messages.slice(index, index + 100);
+      const response = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Accept-Encoding': 'gzip, deflate',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(batch),
+      });
+      if (!response.ok) throw new Error(`Expo Push Service returned HTTP ${response.status}.`);
+      const result = await response.json();
+      if (!Array.isArray(result.data) || result.data.length !== batch.length) {
+        throw new Error('Expo Push Service returned an unexpected response.');
+      }
+      for (const ticket of result.data) {
+        if (ticket.status === 'error') {
+          console.warn('A live-match push notification was rejected.', ticket.message || ticket.details?.error);
+        }
+      }
+    }
+    database.run('DELETE FROM live_stream_subscriptions WHERE match_id = ?', [room.dbId]);
+    saveDatabase(database);
+  } catch (error) {
+    console.error('Could not send live-match push notifications.', error);
+  }
+}
+
+function deleteRoom(code) {
+  const room = rooms.get(code);
+  if (!room) return;
+  io.to(code).emit('room_closed');
+  try {
+    if (database && room.dbId) {
+      database.run('DELETE FROM live_stream_subscriptions WHERE match_id = ?', [room.dbId]);
+      saveDatabase(database);
+    }
+  } catch (error) {
+    console.error('Could not clear live-match notification subscriptions.', error);
+  }
+  rooms.delete(code);
 }
 
 function finish(room, seat, reason) {
@@ -775,6 +867,8 @@ function blankRoom(code, host, extra) {
     timer: null,
     rematch: null,
     rematchTimer: null,
+    watchers: new Set(),
+    liveNotified: false,
     players: [host],
   };
   return room;
@@ -934,6 +1028,10 @@ io.on('connection', (socket) => {
 
   socket.on('queue', ({ name, emoji, coins }) => {
     if (accountBlocked(socket)) return;
+    if (watchedRoom(socket.id)) {
+      socket.emit('error_msg', 'Leave the watch room before joining a match.');
+      return;
+    }
     const existingRoom = roomOf(socket.id);
     if (existingRoom) {
       socket.join(existingRoom.code);
@@ -952,6 +1050,10 @@ io.on('connection', (socket) => {
   socket.on('queue-leave', () => leaveMatchQueue(socket.id));
   socket.on('race-queue', ({ name, emoji, coins }) => {
     if (accountBlocked(socket)) return;
+    if (watchedRoom(socket.id)) {
+      socket.emit('error_msg', 'Leave the watch room before joining a match.');
+      return;
+    }
     const existingRoom = roomOf(socket.id);
     if (existingRoom) {
       socket.join(existingRoom.code);
@@ -970,6 +1072,85 @@ io.on('connection', (socket) => {
     if (room?.mode === 'race') socket.emit('room', publicRoom(room));
   });
 
+  socket.on('spectate', (payload = {}) => {
+    const code = payload?.code;
+    const room = rooms.get(String(code || '').trim().toUpperCase());
+    const raceHasTwoHumanPlayers =
+      room?.mode !== 'race' ||
+      room.players.filter((player) => !player.bot && !String(player.id).startsWith('bot:')).length === 2;
+    if (!room || !raceHasTwoHumanPlayers) {
+      socket.emit('error_msg', 'This match cannot be watched right now.');
+      return;
+    }
+    if (roomOf(socket.id)) {
+      socket.emit('error_msg', 'Players cannot join their own match as spectators.');
+      return;
+    }
+    const currentRoom = watchedRoom(socket.id);
+    if (currentRoom && currentRoom !== room) {
+      socket.emit('error_msg', 'Leave your current watch room before opening another.');
+      return;
+    }
+    if (!room.watchers.has(socket.id) && room.watchers.size >= MAX_SPECTATORS) {
+      socket.emit('error_msg', 'This watch room is full.');
+      return;
+    }
+    room.watchers.add(socket.id);
+    socket.join(room.code);
+    broadcast(room);
+  });
+
+  socket.on('spectator-leave', () => {
+    const room = watchedRoom(socket.id);
+    if (!room) return;
+    room.watchers.delete(socket.id);
+    socket.leave(room.code);
+    broadcast(room);
+  });
+
+  socket.on('notify-match-start', (payload = {}, acknowledge) => {
+    const room = watchedRoom(socket.id);
+    const reply = typeof acknowledge === 'function' ? acknowledge : () => {};
+    const pushToken = String(payload?.token || '');
+    if (!room || room.started || !room.dbId || !database) {
+      reply({ ok: false, error: 'This match is no longer waiting to start.' });
+      return;
+    }
+    if (!/^(?:Expo|Exponent)PushToken\[[A-Za-z0-9_-]{1,480}\]$/.test(pushToken)) {
+      reply({ ok: false, error: 'The device push token is invalid.' });
+      return;
+    }
+    try {
+      const existing = database.prepare(
+        'SELECT 1 FROM live_stream_subscriptions WHERE match_id = ? AND push_token = ?',
+      );
+      existing.bind([room.dbId, pushToken]);
+      const alreadySubscribed = existing.step();
+      existing.free();
+      if (alreadySubscribed) {
+        reply({ ok: true });
+        return;
+      }
+      const count = database.prepare('SELECT COUNT(*) AS count FROM live_stream_subscriptions WHERE match_id = ?');
+      count.bind([room.dbId]);
+      const subscriptionCount = count.step() ? Number(count.getAsObject().count) : 0;
+      count.free();
+      if (subscriptionCount >= 100) {
+        reply({ ok: false, error: 'This match has reached its notification limit.' });
+        return;
+      }
+      database.run(
+        'INSERT OR IGNORE INTO live_stream_subscriptions (match_id, push_token) VALUES (?, ?)',
+        [room.dbId, pushToken],
+      );
+      saveDatabase(database);
+      reply({ ok: true });
+    } catch (error) {
+      console.error('Could not save a live-match notification subscription.', error);
+      reply({ ok: false, error: 'Could not save the notification preference.' });
+    }
+  });
+
   socket.on('leave-match', () => {
     const room = roomOf(socket.id);
     if (!room) return;
@@ -986,13 +1167,17 @@ io.on('connection', (socket) => {
       broadcast(room);
     } else {
       if (room.timer) clearTimeout(room.timer);
-      rooms.delete(room.code);
+      deleteRoom(room.code);
     }
     socket.leave(room.code);
   });
 
   socket.on('create', ({ name, emoji, mode, moveSeconds, coins }) => {
     if (accountBlocked(socket)) return;
+    if (watchedRoom(socket.id)) {
+      socket.emit('error_msg', 'Leave the watch room before creating a match.');
+      return;
+    }
     if (!hasEntryCoins(coins)) {
       socket.emit('error_msg', 'You need 50 coins to play online.');
       return;
@@ -1017,6 +1202,10 @@ io.on('connection', (socket) => {
 
   socket.on('join', ({ code, name, emoji, coins }) => {
     if (accountBlocked(socket)) return;
+    if (watchedRoom(socket.id)) {
+      socket.emit('error_msg', 'Leave the watch room before joining a match.');
+      return;
+    }
     if (!hasEntryCoins(coins)) {
       socket.emit('error_msg', 'You need 50 coins to play online.');
       return;
@@ -1271,13 +1460,14 @@ io.on('connection', (socket) => {
     leaveMatchQueue(socket.id);
     leaveRaceQueue(socket.id);
     for (const [code, room] of rooms) {
+      if (room.watchers.delete(socket.id)) broadcast(room);
       const index = room.players.findIndex((player) => player.id === socket.id);
       if (index === -1) continue;
       if (room.winnerId) {
         room.players.splice(index, 1);
         if (room.players.length === 0) {
           if (room.timer) clearTimeout(room.timer);
-          rooms.delete(code);
+          deleteRoom(code);
         }
         continue;
       }
@@ -1304,12 +1494,12 @@ io.on('connection', (socket) => {
       if (!room.players.some((player) => !player.bot)) {
         if (room.started && !room.winnerId) markMatch(room, 'finished');
         if (room.timer) clearTimeout(room.timer);
-        rooms.delete(code);
+        deleteRoom(code);
         continue;
       }
       if (room.players.length === 0) {
         if (room.timer) clearTimeout(room.timer);
-        rooms.delete(code);
+        deleteRoom(code);
         continue;
       }
       if (room.hostId === socket.id) room.hostId = room.players[0].id;
@@ -1337,6 +1527,8 @@ registerAdmin(app, {
 openDatabase()
   .then((db) => {
     database = db;
+    db.run('DELETE FROM live_stream_subscriptions');
+    saveDatabase(db);
     bootstrapAdmins(db, () => saveDatabase(db));
     server.listen(port, () => {
       console.log(`Dual Dart: Multiplayer Arrow server listening on ${port}`);

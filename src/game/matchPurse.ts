@@ -3,9 +3,11 @@ import { useEffect, useRef } from 'react';
 import {
   MATCH_DRAW_COINS,
   MATCH_WIN_COINS,
+  claimDailyLeaderboardPrompt,
   recordGameClear,
   settleMatchEntry,
   settleMatchPayout,
+  type GameClearResult,
   type MatchResult,
 } from '../progress';
 
@@ -15,6 +17,7 @@ type PurseRoom = {
   started: boolean;
   winnerId: string | null;
   winReason: string | null;
+  players?: { id: string; bot?: boolean }[];
 };
 
 /** Charges 50 coins when an online match starts, then pays the result once. */
@@ -23,11 +26,15 @@ export function useOnlineMatchPurse(
   myId: string,
   onShort: () => void,
   onResult?: (result: MatchResult) => void,
+  onStreakEarned?: (clear: GameClearResult) => void,
+  onFirstDailyMatch?: () => void,
 ) {
   const onShortRef = useRef(onShort);
   const onResultRef = useRef(onResult);
+  const onStreakRef = useRef(onStreakEarned);
   onShortRef.current = onShort;
   onResultRef.current = onResult;
+  onStreakRef.current = onStreakEarned;
 
   useEffect(() => {
     if (!room?.started || !myId) return;
@@ -48,9 +55,13 @@ export function useOnlineMatchPurse(
           ? 'win'
           : 'lose';
     if (!settleMatchPayout(key, result)) return;
-    recordGameClear();
+    const humanPlayers = room.players?.filter((player) => !player.bot && !player.id.startsWith('bot:')) ?? [];
+    const showLeaderboard = humanPlayers.length >= 2 && claimDailyLeaderboardPrompt();
+    const clear = recordGameClear();
+    if (clear.streakCredited) onStreakRef.current?.(clear);
     onResultRef.current?.(result);
-  }, [myId, room]);
+    if (showLeaderboard) onFirstDailyMatch?.();
+  }, [myId, onFirstDailyMatch, room]);
 }
 
 export function matchResultLabel(result: MatchResult) {
