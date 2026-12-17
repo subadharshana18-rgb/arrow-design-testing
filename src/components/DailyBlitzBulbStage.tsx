@@ -4,11 +4,10 @@ import Svg, {
     Circle,
     Defs,
     Ellipse,
-    G,
-    Line,
     LinearGradient,
     Path,
     Polygon,
+    Line,
     RadialGradient,
     Stop,
 } from 'react-native-svg';
@@ -63,12 +62,6 @@ const MIST_BANDS = [
     { yRatio: 0.52, height: 122, drift: -44, speed: 13200, opacity: 0.2 },
     { yRatio: 0.78, height: 136, drift: 40, speed: 9800, opacity: 0.25 },
 ];
-
-const GLASS_SHARDS = Array.from({ length: 16 }, (_, id) => ({
-    id,
-    angle: (id / 16) * Math.PI * 2 + (id % 2 === 0 ? 0.08 : -0.08),
-    dist: 68 + (id % 4) * 28,
-}));
 
 function FloatingSpore({
     spore,
@@ -302,13 +295,19 @@ export function AnimatedCartoonFestivalBg({
 function FlickeringBulbSpot({
     spot,
     bulbSource,
+    drained,
 }: {
     spot: CrackerTarget;
     bulbSource: ImageSourcePropType;
+    drained: boolean;
 }) {
     const flicker = useRef(new Animated.Value(1)).current;
 
     useEffect(() => {
+        if (drained) {
+            flicker.setValue(0.28);
+            return;
+        }
         const loop = Animated.loop(
             Animated.sequence([
                 Animated.delay((spot.id * 190) % 700),
@@ -320,7 +319,7 @@ function FlickeringBulbSpot({
         );
         loop.start();
         return () => loop.stop();
-    }, [flicker, spot.id]);
+    }, [drained, flicker, spot.id]);
 
     const size = spot.isFinale ? 68 : 60;
 
@@ -340,7 +339,11 @@ function FlickeringBulbSpot({
             <Image
                 source={bulbSource}
                 resizeMode="contain"
-                style={{ width: size, height: size }}
+                style={{
+                    width: size,
+                    height: size,
+                    tintColor: drained ? '#1E1B4B' : undefined,
+                }}
             />
         </Animated.View>
     );
@@ -349,23 +352,31 @@ function FlickeringBulbSpot({
 export function StationaryCrackersGroup({
     targets,
     bulbSource = STAGE_BULB_SOURCE,
+    drainedIds,
 }: {
     targets: CrackerTarget[];
     bulbSource?: ImageSourcePropType;
+    drainedIds?: ReadonlySet<number>;
 }) {
-    const active = targets.filter((t) => !t.vanished);
-    if (active.length === 0) return null;
+    // Keep bulbs intact after clear when drainedIds is provided; otherwise preserve legacy filter.
+    const visible = drainedIds ? targets : targets.filter((t) => !t.vanished);
+    if (visible.length === 0) return null;
 
     return (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {active.map((spot) => (
-                <FlickeringBulbSpot key={spot.id} spot={spot} bulbSource={bulbSource} />
+            {visible.map((spot) => (
+                <FlickeringBulbSpot
+                    key={spot.id}
+                    spot={spot}
+                    bulbSource={bulbSource}
+                    drained={Boolean(drainedIds?.has(spot.id) || spot.vanished)}
+                />
             ))}
         </View>
     );
 }
 
-// --- Section 4: Strike Beams & Glass/Electric Shatter ---
+// --- Section 4: Strike Beams & Localized Rift Pull ---
 function SingleStrikeBeam({
     beam,
     onDone,
@@ -412,7 +423,7 @@ function SingleStrikeBeam({
         >
             <Svg width={84} height={44} viewBox="0 0 84 44">
                 <Line x1="6" y1="22" x2="58" y2="22" stroke={beam.color} strokeWidth="6" strokeLinecap="round" />
-                <Polygon points="80,22 56,11 60,22 56,33" fill="#FDE047" stroke="#090D16" strokeWidth="1.4" />
+                <Polygon points="80,22 56,11 60,22 56,33" fill="#F8FAFC" stroke="#090B14" strokeWidth="1.4" />
             </Svg>
         </Animated.View>
     );
@@ -437,13 +448,9 @@ export function StrikeBeamsLayer({
 
 function SingleExplosion({
     burst,
-    width,
-    height,
     onDone,
 }: {
     burst: CrackerExplosion;
-    width: number;
-    height: number;
     onDone: (id: number) => void;
 }) {
     const progress = useRef(new Animated.Value(0)).current;
@@ -451,7 +458,7 @@ function SingleExplosion({
     useEffect(() => {
         const anim = Animated.timing(progress, {
             toValue: 1,
-            duration: burst.isFinale ? 900 : 480,
+            duration: burst.isFinale ? 620 : 420,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: nativeDriver,
         });
@@ -461,65 +468,113 @@ function SingleExplosion({
         return () => anim.stop();
     }, [burst.id, burst.isFinale, onDone, progress]);
 
-    const opacity = progress.interpolate({
-        inputRange: [0, 0.12, 0.72, 1],
-        outputRange: [0.9, 1, 0.75, 0],
+    const boxSize = burst.isFinale ? 156 : 120;
+    const riftColor = burst.c1 || '#E11D48';
+
+    // 1. Pull ring contracts inward toward the bulb's center
+    const pullScale = progress.interpolate({
+        inputRange: [0, 0.68, 1],
+        outputRange: [1.15, 0.25, 0],
     });
-    const scale = progress.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0.3, 1.18],
+    const pullOpacity = progress.interpolate({
+        inputRange: [0, 0.2, 0.72, 1],
+        outputRange: [0, 0.85, 0.45, 0],
     });
 
-    const maxR = burst.isFinale ? 140 : 108;
+    // 2. Rift slit opens quickly, holds during pull, then snaps shut
+    const riftScaleX = progress.interpolate({
+        inputRange: [0, 0.25, 0.72, 1],
+        outputRange: [0.08, 1.15, 1.0, 0.04],
+    });
+    const riftOpacity = progress.interpolate({
+        inputRange: [0, 0.15, 0.8, 1],
+        outputRange: [0, 0.96, 0.85, 0],
+    });
+
+    // 3. Short localized implosion spark (no full-screen glow)
+    const snapOpacity = progress.interpolate({
+        inputRange: [0, 0.65, 0.78, 1],
+        outputRange: [0, 0, 0.9, 0],
+    });
+    const snapScale = progress.interpolate({
+        inputRange: [0, 0.72, 1],
+        outputRange: [0.35, 1.25, 0.1],
+    });
 
     return (
-        <Animated.View
+        <View
             pointerEvents="none"
-            style={[
-                StyleSheet.absoluteFill,
-                {
-                    zIndex: 38,
-                    opacity,
-                    transform: [{ scale }],
-                },
-            ]}
+            style={{
+                position: 'absolute',
+                left: burst.x - boxSize / 2,
+                top: burst.y - boxSize / 2,
+                width: boxSize,
+                height: boxSize,
+                zIndex: 38,
+                alignItems: 'center',
+                justifyContent: 'center',
+            }}
         >
-            <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
-                <Defs>
-                    <RadialGradient id={`fuseFlash-${burst.id}`} cx="50%" cy="50%" r="50%">
-                        <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.95" />
-                        <Stop offset="0.4" stopColor="#FACC15" stopOpacity="0.55" />
-                        <Stop offset="1" stopColor="#38BDF8" stopOpacity="0" />
-                    </RadialGradient>
-                </Defs>
+            {/* Inward light-pull aura */}
+            <Animated.View
+                pointerEvents="none"
+                style={{
+                    position: 'absolute',
+                    width: boxSize * 0.82,
+                    height: boxSize * 0.82,
+                    borderRadius: boxSize * 0.41,
+                    opacity: pullOpacity,
+                    transform: [{ scale: pullScale }],
+                }}
+            >
+                <Svg width={boxSize * 0.82} height={boxSize * 0.82} viewBox="0 0 100 100">
+                    <Defs>
+                        <RadialGradient id={`riftPull-${burst.id}`} cx="50%" cy="50%" r="50%">
+                            <Stop offset="0%" stopColor="#090B14" stopOpacity="0.9" />
+                            <Stop offset="65%" stopColor={riftColor} stopOpacity="0.45" />
+                            <Stop offset="100%" stopColor="#4C1D95" stopOpacity="0" />
+                        </RadialGradient>
+                    </Defs>
+                    <Circle cx="50" cy="50" r="48" fill={`url(#riftPull-${burst.id})`} />
+                </Svg>
+            </Animated.View>
 
-                <Circle cx={burst.x} cy={burst.y} r={maxR * 0.65} fill={`url(#fuseFlash-${burst.id})`} />
+            {/* Jagged Upside Down rift slit */}
+            <Animated.View
+                pointerEvents="none"
+                style={{
+                    position: 'absolute',
+                    width: boxSize * 0.9,
+                    height: boxSize * 0.9,
+                    opacity: riftOpacity,
+                    transform: [{ scaleX: riftScaleX }],
+                }}
+            >
+                <Svg width={boxSize * 0.9} height={boxSize * 0.9} viewBox="0 0 100 100">
+                    <Path
+                        d="M50 10 L58 28 L44 42 L61 56 L47 72 L53 90 L42 72 L54 55 L37 41 L50 27 Z"
+                        fill="#090B14"
+                        stroke="#FDA4AF"
+                        strokeWidth="2.4"
+                        strokeLinejoin="round"
+                    />
+                </Svg>
+            </Animated.View>
 
-                <Path
-                    d={`M ${burst.x - 42} ${burst.y - 10} L ${burst.x - 16} ${burst.y - 26} L ${burst.x + 4} ${burst.y - 4} L ${burst.x + 28} ${burst.y - 22} L ${burst.x + 46} ${burst.y + 6}`}
-                    stroke="#FDE047"
-                    strokeWidth="3"
-                    fill="none"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                />
-
-                {GLASS_SHARDS.map((shard) => {
-                    const sx = burst.x + Math.cos(shard.angle) * (shard.dist * (burst.isFinale ? 1.2 : 1));
-                    const sy = burst.y + Math.sin(shard.angle) * (shard.dist * (burst.isFinale ? 1.2 : 1));
-                    const shardColor = shard.id % 2 === 0 ? '#E0F2FE' : '#BAE6FD';
-                    return (
-                        <G key={shard.id}>
-                            <Polygon
-                                points={`${sx},${sy - 7} ${sx + 5},${sy + 4} ${sx - 5},${sy + 3}`}
-                                fill={shardColor}
-                                opacity={0.9}
-                            />
-                        </G>
-                    );
-                })}
-            </Svg>
-        </Animated.View>
+            {/* Localized snap core */}
+            <Animated.View
+                pointerEvents="none"
+                style={{
+                    position: 'absolute',
+                    width: boxSize * 0.28,
+                    height: boxSize * 0.28,
+                    borderRadius: boxSize * 0.14,
+                    backgroundColor: '#FFF1F2',
+                    opacity: snapOpacity,
+                    transform: [{ scale: snapScale }],
+                }}
+            />
+        </View>
     );
 }
 
@@ -539,9 +594,9 @@ export function ExplosionsLayer({
     const h = Math.max(height, 480);
 
     return (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: w, height: h }}>
             {bursts.map((burst) => (
-                <SingleExplosion key={burst.id} burst={burst} width={w} height={h} onDone={onBurstDone} />
+                <SingleExplosion key={burst.id} burst={burst} onDone={onBurstDone} />
             ))}
         </View>
     );
