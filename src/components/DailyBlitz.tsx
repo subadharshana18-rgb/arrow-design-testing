@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
   Animated,
   BackHandler,
@@ -16,17 +16,56 @@ import { makeDailyBlitzLevel } from '../game/generate';
 import { withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { playSfx } from '../audio/sfx';
+import {
+  playBulbShatterAudio,
+  releaseBulbShatterAudio,
+  releaseRoundAmbientAudio,
+  startRoundAmbientAudio,
+  stopRoundAmbientAudio,
+} from '../audio/bulbRoundAudio';
+import {
+  playVaultUnlockAudio,
+  releaseVaultAmbientAudio,
+  releaseVaultCueAudio,
+  startVaultAmbientAudio,
+  stopVaultAmbientAudio,
+} from '../audio/vaultRoundAudio';
+import {
+  playBeachUnlockAudio,
+  releaseBeachAmbientAudio,
+  releaseBeachCueAudio,
+  startBeachAmbientAudio,
+  stopBeachAmbientAudio,
+} from '../audio/beachRoundAudio';
 import { Board } from './Board';
 import { BoardZoom } from './BoardZoom';
 import {
-  AnimatedCartoonFestivalBg,
-  ExplosionsLayer,
-  StationaryCrackersGroup,
-  StrikeBeamsLayer,
+  AnimatedCartoonFestivalBg as FestivalBg,
+  ExplosionsLayer as FestivalExplosions,
+  StationaryCrackersGroup as FestivalTargets,
+  StrikeBeamsLayer as FestivalBeams,
   type CrackerExplosion,
   type CrackerTarget,
   type StrikeBeam,
 } from './DailyBlitzFestival';
+import {
+  AnimatedCartoonFestivalBg as StrangerBg,
+  ExplosionsLayer as StrangerExplosions,
+  StationaryCrackersGroup as StrangerTargets,
+  StrikeBeamsLayer as StrangerBeams,
+} from './DailyBlitzBulbStage';
+import {
+  AnimatedCartoonFestivalBg as VaultBg,
+  ExplosionsLayer as VaultExplosions,
+  StationaryCrackersGroup as VaultTargets,
+  StrikeBeamsLayer as VaultBeams,
+} from './DailyBlitzEgyptVault';
+import {
+  AnimatedCartoonFestivalBg as BeachBg,
+  ExplosionsLayer as BeachExplosions,
+  StationaryCrackersGroup as BeachTargets,
+  StrikeBeamsLayer as BeachBeams,
+} from './DailyBlitzNightBeach';
 import { HeartBreakImpact, HeartMeter } from './HeartMeter';
 import { LeaveConfirm } from './LeaveConfirm';
 import { SfxPressable as Pressable } from './SfxPressable';
@@ -35,6 +74,79 @@ const STARTING_HEARTS = 3;
 const PENALTY_MS = 3_000;
 const nativeDriver = Platform.OS !== 'web';
 const BOARD_CRACKER_COUNTS = [2, 4, 1, 5, 3, 2, 5, 1, 4, 3];
+
+type BgProps = { width: number; height: number; celebrating: boolean };
+type TargetsProps = { targets: CrackerTarget[] };
+type BeamsProps = { beams: StrikeBeam[]; onBeamDone: (id: number) => void };
+type ExplosionsProps = {
+  bursts: CrackerExplosion[];
+  width: number;
+  height: number;
+  onBurstDone: (id: number) => void;
+};
+
+type DailyThemeConfig = {
+  Bg: ComponentType<BgProps>;
+  Targets: ComponentType<TargetsProps>;
+  Beams: ComponentType<BeamsProps>;
+  Explosions: ComponentType<ExplosionsProps>;
+  startAmbient?: () => Promise<void> | void;
+  stopAmbient?: () => Promise<void> | void;
+  playStrike?: (isFinale: boolean) => Promise<void> | void;
+  releaseAudio?: () => Promise<void> | void;
+};
+
+const FESTIVAL_THEME: DailyThemeConfig = {
+  Bg: FestivalBg,
+  Targets: FestivalTargets,
+  Beams: FestivalBeams,
+  Explosions: FestivalExplosions,
+};
+
+// All prior, current, and post day themes are registered here by day of month (1..31).
+const DAILY_THEMES: Partial<Record<number, DailyThemeConfig>> = {
+  16: FESTIVAL_THEME,
+  17: {
+    Bg: StrangerBg,
+    Targets: StrangerTargets,
+    Beams: StrangerBeams,
+    Explosions: StrangerExplosions,
+    startAmbient: startRoundAmbientAudio,
+    stopAmbient: stopRoundAmbientAudio,
+    playStrike: () => playBulbShatterAudio(true),
+    releaseAudio: async () => {
+      await releaseRoundAmbientAudio();
+      await releaseBulbShatterAudio();
+    },
+  },
+  18: {
+    Bg: VaultBg,
+    Targets: VaultTargets,
+    Beams: VaultBeams,
+    Explosions: VaultExplosions,
+    startAmbient: startVaultAmbientAudio,
+    stopAmbient: stopVaultAmbientAudio,
+    playStrike: playVaultUnlockAudio,
+    releaseAudio: async () => {
+      await releaseVaultAmbientAudio();
+      await releaseVaultCueAudio();
+    },
+  },
+  19: {
+    Bg: BeachBg,
+    Targets: BeachTargets,
+    Beams: BeachBeams,
+    Explosions: BeachExplosions,
+    startAmbient: startBeachAmbientAudio,
+    stopAmbient: stopBeachAmbientAudio,
+    playStrike: playBeachUnlockAudio,
+    releaseAudio: async () => {
+      await releaseBeachAmbientAudio();
+      await releaseBeachCueAudio();
+    },
+  },
+  // Post days: import each new theme component/audio module and add `[day]: { ... }` here.
+};
 
 export type DailyBlitzResult = {
   completed: boolean;
@@ -134,6 +246,13 @@ export function DailyBlitz({
 }: Props) {
   const { width, height } = useWindowDimensions();
   const [date] = useState(() => new Date());
+  const dayOfMonth = date.getDate();
+  const activeTheme = DAILY_THEMES[dayOfMonth] ?? FESTIVAL_THEME;
+  const ActiveBg = activeTheme.Bg;
+  const ActiveTargets = activeTheme.Targets;
+  const ActiveBeams = activeTheme.Beams;
+  const ActiveExplosions = activeTheme.Explosions;
+
   const levels = useMemo(
     () => Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => makeDailyBlitzLevel(date, index)),
     [date],
@@ -200,14 +319,20 @@ export function DailyBlitz({
     activeRef.current = true;
     startedAtRef.current = Date.now();
     playSfx('start');
+    if (activeTheme.startAmbient) {
+      void activeTheme.startAmbient();
+    }
     const timer = setInterval(() => {
       if (activeRef.current) setElapsedMs(Date.now() - startedAtRef.current);
     }, 100);
     return () => {
       activeRef.current = false;
       clearInterval(timer);
+      if (activeTheme.stopAmbient) {
+        void activeTheme.stopAmbient();
+      }
     };
-  }, [runKey]);
+  }, [activeTheme, runKey]);
 
   useEffect(
     () => () => {
@@ -215,6 +340,9 @@ export function DailyBlitz({
       if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
       hitTimeoutsRef.current.forEach((t) => clearTimeout(t));
       hitTimeoutsRef.current = [];
+      Object.values(DAILY_THEMES).forEach((theme) => {
+        if (theme?.releaseAudio) void theme.releaseAudio();
+      });
     },
     [],
   );
@@ -246,6 +374,9 @@ export function DailyBlitz({
   function finishRun(completed: boolean) {
     if (!activeRef.current) return;
     activeRef.current = false;
+    if (activeTheme.stopAmbient) {
+      void activeTheme.stopAmbient();
+    }
     setRunActive(false);
     transitioningRef.current = false;
     setTransitioning(false);
@@ -319,6 +450,7 @@ export function DailyBlitz({
     ]);
 
     const hitTimer = setTimeout(() => {
+      const isFinale = boardDone && isLastBoard;
       const burstId = nextIdRef.current++;
       setBursts((prevBursts) => [
         ...prevBursts,
@@ -329,10 +461,14 @@ export function DailyBlitz({
           c1: '#FFD166',
           c2: '#FF4D6D',
           c3: '#4CC9F0',
-          isFinale: boardDone && isLastBoard,
+          isFinale,
         },
       ]);
-      playSfx(boardDone && isLastBoard ? 'fireworks' : 'cracker');
+      if (activeTheme.playStrike) {
+        void activeTheme.playStrike(isFinale);
+      } else {
+        playSfx(isFinale ? 'fireworks' : 'cracker');
+      }
     }, 105);
 
     hitTimeoutsRef.current.push(hitTimer);
@@ -415,6 +551,9 @@ export function DailyBlitz({
   }, [leaveAsk, onContinue, result]);
 
   function replay() {
+    if (activeTheme.stopAmbient) {
+      void activeTheme.stopAmbient();
+    }
     if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
     transitionTimeoutRef.current = null;
     hitTimeoutsRef.current.forEach((t) => clearTimeout(t));
@@ -526,7 +665,7 @@ export function DailyBlitz({
 
   return (
     <View style={[styles.page, { backgroundColor: '#080C22' }]}>
-      <AnimatedCartoonFestivalBg width={width} height={height} celebrating={bursts.length > 0} />
+      <ActiveBg width={width} height={height} celebrating={bursts.length > 0} />
 
       <View style={styles.header}>
         <Pressable
@@ -586,8 +725,8 @@ export function DailyBlitz({
         <Text style={[styles.arrowCount, { color: '#FFD166' }]}>{arrows.length} arrows</Text>
       </View>
 
-      <StationaryCrackersGroup targets={targets} />
-      <StrikeBeamsLayer beams={beams} onBeamDone={handleBeamDone} />
+      <ActiveTargets targets={targets} />
+      <ActiveBeams beams={beams} onBeamDone={handleBeamDone} />
 
       <View
         style={styles.boardStage}
@@ -626,7 +765,7 @@ export function DailyBlitz({
         </BoardZoom>
       </View>
 
-      <ExplosionsLayer
+      <ActiveExplosions
         bursts={bursts}
         width={width}
         height={height}
