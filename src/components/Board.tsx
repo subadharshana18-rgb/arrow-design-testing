@@ -3,6 +3,7 @@ import { Animated, Easing, Platform, StyleSheet, Text, View, type GestureRespond
 import { playArrowSlide, playSfx } from '../audio/sfx';
 import { playMoveHaptic } from '../audio/haptics';
 import { ARROW_LAYER_POP_MS, layerRevealDelays } from '../game/arrowReveal';
+import type { ArrowVisualStyle } from '../game/arrowStyles';
 import { canExit, firstExitBlocker, occupancy, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { DELTA } from '../game/types';
@@ -35,6 +36,10 @@ type Props = {
   /** When set, only this player's arrows can move. */
   activeOwner?: 1 | 2;
   colorFor?: (arrow: Arrow) => string;
+  /** Optional per-theme arrow silhouette, stroke cap/join, halo, and head/tail style. */
+  arrowStyle?: ArrowVisualStyle;
+  /** Return `false` to reject the move before departure or miss checks. */
+  onBeforeTap?: (id: string) => boolean | void;
   /** Return `false` to reject the move (e.g. online input already used). */
   onClear: (id: string) => void | boolean;
   /** Remove the selected arrow without checking whether its path is open. */
@@ -150,6 +155,8 @@ export function Board({
   disabled,
   activeOwner,
   colorFor,
+  arrowStyle,
+  onBeforeTap,
   onClear,
   eraserArmed = false,
   onErase,
@@ -204,7 +211,7 @@ export function Board({
   const onHammerImpactRef = useRef(onHammerImpact);
   const departPaceRef = useRef(departPace);
   const viewerSeatRef = useRef(viewerSeat);
-  const departureDoneRef = useRef<() => void>(() => {});
+  const departureDoneRef = useRef<() => void>(() => { });
   arrowsRef.current = arrows;
   viewerSeatRef.current = viewerSeat;
   onReleasedRef.current = onReleased;
@@ -232,7 +239,6 @@ export function Board({
     const pace = departPaceRef.current;
     const slow = pace === 'slow';
     const fast = pace === 'fast';
-    // Slow pace remains available for sequences that need a deliberate crawl.
     const exit = (Math.max(level.rows, level.cols) + 2) * cellSize;
     const total = Math.max(cellSize, body) + exit;
     const speed = cellSize * (slow ? 16 : fast ? 80 : clearOnTap === 'start' ? 80 : 64);
@@ -291,7 +297,6 @@ export function Board({
   }, [tapRipple]);
 
   const leavingIdRef = useRef<string | null>(null);
-  /** True while a direct tap owns the slide-out (same path as solo levels). */
   const localDepartRef = useRef(false);
   const releaseIdRef = useRef(releaseId);
   const pendingRemoteReleaseRef = useRef<string | null>(null);
@@ -334,8 +339,6 @@ export function Board({
     }
     tryRemoteRelease(releaseId);
     return () => {
-      // Keep the in-flight slide alive across parent re-renders; only abort if
-      // releaseId changed to a different arrow before this one finished.
       if (localDepartRef.current) return;
       if (leavingIdRef.current === releaseId) return;
       tokenRef.current += 1;
@@ -345,7 +348,6 @@ export function Board({
     };
   }, [releaseId]);
 
-  // Retry remote slide once arrow list catches up (do not depend on `leaving` — that restarted rAF every frame).
   const arrowCount = arrows.length;
   useEffect(() => {
     if (!releaseId || leavingIdRef.current === releaseId) return;
@@ -400,7 +402,10 @@ export function Board({
         return distance > 0 ? Math.min(nearest, distance) : nearest;
       }, Infinity);
       if (blockerDistance > 0 && Number.isFinite(blockerDistance)) {
-        const duration = Math.min(360, Math.max(140, (Math.max(cellSize * 0.35, (blockerDistance - 0.45) * cellSize) / (cellSize * 4)) * 1000));
+        const duration = Math.min(
+          360,
+          Math.max(140, (Math.max(cellSize * 0.35, (blockerDistance - 0.45) * cellSize) / (cellSize * 4)) * 1000),
+        );
         const returnDuration = Math.min(260, Math.max(160, duration * 0.65));
         const lockMs = duration + returnDuration + 320;
         if (!lockMissFeedback(lockMs)) return;
@@ -440,6 +445,7 @@ export function Board({
     const current = arrowsRef.current;
     const arrow = current.find((item) => item.id === id);
     if (!arrow) return;
+    if (!eraserArmed && onBeforeTap?.(id) === false) return;
     if (eraserArmed) {
       if (!onErase) return;
     } else {
@@ -654,58 +660,58 @@ export function Board({
     >
       {mask && !bare
         ? mask.map((key) => {
-            const [r, c] = key.split(',').map(Number);
-            return (
-              <View
-                key={key}
-                pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  left: c * cellSize,
-                  top: r * cellSize,
-                  width: cellSize,
-                  height: cellSize,
-                  backgroundColor: '#FFFcf8',
-                  borderRightWidth: 1,
-                  borderBottomWidth: 1,
-                  borderColor: '#E3DDD2',
-                }}
-              />
-            );
-          })
+          const [r, c] = key.split(',').map(Number);
+          return (
+            <View
+              key={key}
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: c * cellSize,
+                top: r * cellSize,
+                width: cellSize,
+                height: cellSize,
+                backgroundColor: '#FFFcf8',
+                borderRightWidth: 1,
+                borderBottomWidth: 1,
+                borderColor: '#E3DDD2',
+              }}
+            />
+          );
+        })
         : null}
       {bare || mask || arena
         ? null
-        : Array.from({ length: level.cols + 1 }, (_, c) =>
-            <Animated.View
-              key={`v${c}`}
-              pointerEvents="none"
-              style={[
-                styles.gridV,
-                {
-                  left: c * cellSize,
-                  height,
-                  backgroundColor: line,
-                },
-              ]}
-            />
-          )}
+        : Array.from({ length: level.cols + 1 }, (_, c) => (
+          <Animated.View
+            key={`v${c}`}
+            pointerEvents="none"
+            style={[
+              styles.gridV,
+              {
+                left: c * cellSize,
+                height,
+                backgroundColor: line,
+              },
+            ]}
+          />
+        ))}
       {bare || mask || arena
         ? null
-        : Array.from({ length: level.rows + 1 }, (_, r) =>
-            <Animated.View
-              key={`h${r}`}
-              pointerEvents="none"
-              style={[
-                styles.gridH,
-                {
-                  top: r * cellSize,
-                  width,
-                  backgroundColor: line,
-                },
-              ]}
-            />
-          )}
+        : Array.from({ length: level.rows + 1 }, (_, r) => (
+          <Animated.View
+            key={`h${r}`}
+            pointerEvents="none"
+            style={[
+              styles.gridH,
+              {
+                top: r * cellSize,
+                width,
+                backgroundColor: line,
+              },
+            ]}
+          />
+        ))}
 
       {showPathGuides ? <ArrowPathGuides level={level} arrows={arrows} cellSize={cellSize} /> : null}
 
@@ -767,6 +773,7 @@ export function Board({
                 height={height}
                 color={arrow.id === hintId ? colors.teal : monochrome ? '#000000' : arrow.frozen ? '#8EDCF5' : color}
                 frozen={arrow.frozen}
+                arrowStyle={arrowStyle}
               />
               {arrow.hammer ? (
                 <Text
@@ -794,52 +801,50 @@ export function Board({
         collapsable={false}
         accessibilityLabel="Game board"
         style={{ position: 'absolute', left: 0, top: 0, width, height, zIndex: 5 }}
-        // Web mouse: responder alone is unreliable; click uses offset coords in board space.
         {...(Platform.OS === 'web'
           ? {
-              // Mouse/trackpad on web — RN responders often never fire inside scaled parents.
-              onClick: (event: {
-                nativeEvent?: { offsetX?: number; offsetY?: number; locationX?: number; locationY?: number; clientX?: number; clientY?: number };
-                clientX?: number;
-                clientY?: number;
-                currentTarget?: { getBoundingClientRect?: () => DOMRect };
-              }) => {
-                if (disabled) return;
-                const { x, y } = boardPointFromWebEvent(event);
-                touchStart.current = { x, y, moved: false, handled: false };
-                pressAt(x, y);
-              },
-            }
+            onClick: (event: {
+              nativeEvent?: { offsetX?: number; offsetY?: number; locationX?: number; locationY?: number; clientX?: number; clientY?: number };
+              clientX?: number;
+              clientY?: number;
+              currentTarget?: { getBoundingClientRect?: () => DOMRect };
+            }) => {
+              if (disabled) return;
+              const { x, y } = boardPointFromWebEvent(event);
+              touchStart.current = { x, y, moved: false, handled: false };
+              pressAt(x, y);
+            },
+          }
           : {
-              onTouchStart: (event: GestureResponderEvent) => {
-                if (disabled || event.nativeEvent.touches.length > 1) return;
-                touchStart.current = {
-                  x: event.nativeEvent.locationX,
-                  y: event.nativeEvent.locationY,
-                  moved: false,
-                  handled: false,
-                };
-              },
-              onTouchMove: (event: GestureResponderEvent) => {
-                if (event.nativeEvent.touches.length >= 2) {
-                  touchStart.current.moved = true;
-                  return;
-                }
-                const dx = event.nativeEvent.locationX - touchStart.current.x;
-                const dy = event.nativeEvent.locationY - touchStart.current.y;
-                if (Math.hypot(dx, dy) > tapSlop) touchStart.current.moved = true;
-              },
-              onTouchEnd: (event: GestureResponderEvent) => {
-                if (event.nativeEvent.touches.length > 0) return;
-                const dx = event.nativeEvent.locationX - touchStart.current.x;
-                const dy = event.nativeEvent.locationY - touchStart.current.y;
-                if (Math.hypot(dx, dy) > tapSlop) touchStart.current.moved = true;
-                pressAt(touchStart.current.x, touchStart.current.y);
-              },
-              onTouchCancel: () => {
+            onTouchStart: (event: GestureResponderEvent) => {
+              if (disabled || event.nativeEvent.touches.length > 1) return;
+              touchStart.current = {
+                x: event.nativeEvent.locationX,
+                y: event.nativeEvent.locationY,
+                moved: false,
+                handled: false,
+              };
+            },
+            onTouchMove: (event: GestureResponderEvent) => {
+              if (event.nativeEvent.touches.length >= 2) {
                 touchStart.current.moved = true;
-              },
-            })}
+                return;
+              }
+              const dx = event.nativeEvent.locationX - touchStart.current.x;
+              const dy = event.nativeEvent.locationY - touchStart.current.y;
+              if (Math.hypot(dx, dy) > tapSlop) touchStart.current.moved = true;
+            },
+            onTouchEnd: (event: GestureResponderEvent) => {
+              if (event.nativeEvent.touches.length > 0) return;
+              const dx = event.nativeEvent.locationX - touchStart.current.x;
+              const dy = event.nativeEvent.locationY - touchStart.current.y;
+              if (Math.hypot(dx, dy) > tapSlop) touchStart.current.moved = true;
+              pressAt(touchStart.current.x, touchStart.current.y);
+            },
+            onTouchCancel: () => {
+              touchStart.current.moved = true;
+            },
+          })}
       />
 
       {leaving ? (
@@ -853,6 +858,7 @@ export function Board({
           distance={departure.distance}
           duration={departure.duration}
           startedAt={departure.startedAt}
+          arrowStyle={arrowStyle}
           onDone={() => departureDoneRef.current()}
         />
       ) : null}
@@ -863,6 +869,7 @@ export function Board({
           cell={cellSize}
           width={width}
           height={height}
+          arrowStyle={arrowStyle}
           onImpact={() => {
             setBlockedImpact({
               id: blockedCollision.id,
@@ -881,7 +888,6 @@ export function Board({
       {blockedImpact ? (
         <BlockedCollisionBurst key={`${blockedImpact.id}-hit`} x={blockedImpact.x} y={blockedImpact.y} />
       ) : null}
-
     </View>
   );
 }
@@ -891,6 +897,7 @@ function BlockedArrowMotion({
   cell,
   width,
   height,
+  arrowStyle,
   onImpact,
   onReturn,
 }: {
@@ -898,6 +905,7 @@ function BlockedArrowMotion({
   cell: number;
   width: number;
   height: number;
+  arrowStyle?: ArrowVisualStyle;
   onImpact: () => void;
   onReturn: () => void;
 }) {
@@ -941,7 +949,7 @@ function BlockedArrowMotion({
 
   return (
     <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height, overflow: 'visible', zIndex: 22 }}>
-      <ArrowGlyph arrow={collision.arrow} cell={cell} width={width} height={height} color={colors.ink} travel={travel} />
+      <ArrowGlyph arrow={collision.arrow} cell={cell} width={width} height={height} color={colors.ink} travel={travel} arrowStyle={arrowStyle} />
     </View>
   );
 }
@@ -981,6 +989,7 @@ function DepartingArrow({
   distance,
   duration,
   startedAt,
+  arrowStyle,
   onDone,
 }: {
   arrow: Arrow;
@@ -991,6 +1000,7 @@ function DepartingArrow({
   distance: number;
   duration: number;
   startedAt: number;
+  arrowStyle?: ArrowVisualStyle;
   onDone: () => void;
 }) {
   const [travel, setTravel] = useState(0);
@@ -1018,7 +1028,7 @@ function DepartingArrow({
       pointerEvents="none"
       style={{ position: 'absolute', left: 0, top: 0, width, height, overflow: 'visible', zIndex: 20 }}
     >
-      <ArrowGlyph arrow={arrow} cell={cell} width={width} height={height} color={color} travel={travel} />
+      <ArrowGlyph arrow={arrow} cell={cell} width={width} height={height} color={color} travel={travel} arrowStyle={arrowStyle} />
     </View>
   );
 }

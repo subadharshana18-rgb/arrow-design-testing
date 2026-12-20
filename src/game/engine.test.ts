@@ -158,6 +158,7 @@ for (let levelNumber = 10; levelNumber <= 40; levelNumber += 5) {
 }
 
 const hammerLane = {
+  seed: 0,
   rows: 2,
   cols: 4,
   arrows: [

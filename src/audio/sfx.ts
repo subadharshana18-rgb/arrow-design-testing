@@ -1,8 +1,24 @@
+// 2. sfx.ts
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 
 import { readProgress } from '../progress';
 
-export type SfxName = 'click' | 'option' | 'move' | 'bump' | 'heartBreak' | 'popup' | 'start';
+export type SfxName =
+  | 'click'
+  | 'option'
+  | 'move'
+  | 'bump'
+  | 'heartBreak'
+  | 'popup'
+  | 'start'
+  | 'cracker'
+  | 'fireworks'
+  | 'glitch'
+  | 'spacePulse'
+  | 'spaceLock'
+  | 'spaceReveal'
+  | 'dreamAmbient'
+  | 'dreamFairy';
 
 const SOURCES: Record<SfxName, number> = {
   click: require('../../assets/sfx/click.wav'),
@@ -12,11 +28,20 @@ const SOURCES: Record<SfxName, number> = {
   heartBreak: require('../../assets/sfx/heart-break.wav'),
   popup: require('../../assets/sfx/popup.wav'),
   start: require('../../assets/sfx/start.wav'),
+  cracker: require('../../assets/sfx/cracker.wav'),
+  fireworks: require('../../assets/sfx/fireworks.wav'),
+  glitch: require('../../assets/sfx/glitch.wav'),
+  spacePulse: require('../../assets/sfx/space_pulse.mp3'),
+  spaceLock: require('../../assets/sfx/space_lock.mp3'),
+  spaceReveal: require('../../assets/sfx/space_reveal.mp3'),
+  dreamAmbient: require('../../assets/sfx/Dream_ambient.mp3'),
+  dreamFairy: require('../../assets/sfx/Dream_fairy.wav'),
 };
 
 const players = new Map<SfxName, AudioPlayer>();
 let ready: Promise<void> | null = null;
 let modeReady = false;
+let dreamAmbientPlaying = false;
 
 async function ensureMode() {
   if (modeReady) return;
@@ -27,36 +52,38 @@ async function ensureMode() {
       interruptionMode: 'mixWithOthers',
     });
     modeReady = true;
-  } catch {
-    // Web / restricted environments may reject mode changes.
-  }
+  } catch { }
 }
 
 function playerFor(name: SfxName) {
   let player = players.get(name);
   if (!player) {
     player = createAudioPlayer(SOURCES[name], { downloadFirst: true });
-    if (name === 'bump') player.volume = 1;
+    if (name === 'bump' || name === 'fireworks') player.volume = 1;
     else if (name === 'start') player.volume = 0.85;
+    else if (name === 'dreamAmbient') {
+      player.volume = 0.35;
+      player.loop = true;
+    } else if (name === 'dreamFairy') player.volume = 0.95;
+    else if (name === 'glitch') player.volume = 0.9;
     else player.volume = 0.9;
     players.set(name, player);
   }
   return player;
 }
 
-/** Preload short retro SFX so the first tap is not late. */
 export function initSfx() {
   if (ready) return ready;
   ready = (async () => {
     await ensureMode();
     for (const name of Object.keys(SOURCES) as SfxName[]) {
+      if (name === 'dreamAmbient') continue;
       playerFor(name);
     }
   })();
   return ready;
 }
 
-/** Arrow slide — your move vs opponent/bot (distinct SFX). */
 export function playArrowSlide(kind: 'self' | 'opponent') {
   if (!readProgress().snd) return;
   void (async () => {
@@ -67,13 +94,10 @@ export function playArrowSlide(kind: 'self' | 'opponent') {
       player.volume = self ? 1 : 0.92;
       await player.seekTo(0);
       player.play();
-    } catch {
-      /* ignore */
-    }
+    } catch { }
   })();
 }
 
-/** Classic arcade UI blips. Honours Settings → Sound. */
 export function playSfx(name: SfxName) {
   if (!readProgress().snd) return;
   void (async () => {
@@ -82,8 +106,33 @@ export function playSfx(name: SfxName) {
       const player = playerFor(name);
       await player.seekTo(0);
       player.play();
+    } catch { }
+  })();
+}
+
+export function startDreamAmbient() {
+  if (!readProgress().snd || dreamAmbientPlaying) return;
+  dreamAmbientPlaying = true;
+  void (async () => {
+    try {
+      await ensureMode();
+      const player = playerFor('dreamAmbient');
+      player.loop = true;
+      player.volume = 0.35;
+      await player.seekTo(0);
+      player.play();
     } catch {
-      // Ignore playback failures (autoplay policies, missing native module).
+      dreamAmbientPlaying = false;
     }
   })();
+}
+
+export function stopDreamAmbient() {
+  dreamAmbientPlaying = false;
+  const player = players.get('dreamAmbient');
+  if (!player) return;
+  try {
+    player.pause();
+    void player.seekTo(0);
+  } catch { }
 }

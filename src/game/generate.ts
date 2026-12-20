@@ -10,6 +10,21 @@ import { Arrow, Cell, DELTA, Difficulty, Dir, Level } from './types';
 
 const DIRS: Dir[] = ['up', 'down', 'left', 'right'];
 
+export const DAILY_BLITZ_BOARD_COUNT = 10;
+export const DAILY_BLITZ_MIN_ARROWS = 10;
+export const DAILY_BLITZ_MAX_ARROWS = 28;
+
+export function blitzBoardSpec(boardIndex: number) {
+  const idx = Math.max(0, Math.min(DAILY_BLITZ_BOARD_COUNT - 1, Math.floor(boardIndex)));
+  const targetCount = Math.min(DAILY_BLITZ_MAX_ARROWS, 10 + idx * 2); // 10, 12, 14, ..., 28
+  const rows = idx < 2 ? 8 : idx < 5 ? 10 : idx < 8 ? 12 : 14;
+  const cols = rows;
+  const minLen = idx >= 4 ? 3 : 2;
+  const maxLen = idx >= 7 ? 6 : idx >= 4 ? 5 : 4;
+  const maxFreeRatio = Math.max(0.08, 0.28 - idx * 0.02);
+  return { idx, targetCount, rows, cols, minLen, maxLen, maxFreeRatio };
+}
+
 /** Same seed must always build the same board. Online matches depend on this. */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -156,7 +171,6 @@ export function soloRows(levelNumber: number): number {
   const n = Math.max(6, Math.floor(levelNumber));
   if (n > 10) {
     if (n >= 32) return SOLO_MAX_ROWS;
-    // Levels 11–14 grow to 24, levels 15–29 grow from 24 → 44, levels 30–31 → 56.
     if (n <= 14) return 20 + (n - 10) * 1;
     if (n <= 29) return 24 + Math.round(((n - 15) * 20) / 14);
     return SOLO_MAX_ROWS;
@@ -170,12 +184,7 @@ export function soloCols(rows: number): number {
   return Math.max(10, Math.min(SOLO_MAX_ROWS, Math.round((rows * SHAPE_COLS) / SHAPE_ROWS)));
 }
 
-/** Arrow count ramps sharply after level 10, then grows each level up to 160.
- *  Levels 1–10:  16 → 24   (gentle intro)
- *  Levels 11–14: 48 → 57   (hard-mode warm-up)
- *  Levels 15–29: 60 → 80   (steady ramp)
- *  Levels 30+:   80 + (n-30) → cap at 160
- */
+/** Arrow count ramps sharply after level 10, then grows each level up to 160. */
 export function soloArrowCount(levelNumber: number): number {
   const n = Math.max(6, Math.floor(levelNumber));
   if (n <= 10) {
@@ -317,22 +326,86 @@ export function makeDailyLevel(date = new Date()): Level {
   throw new Error(`Could not generate daily puzzle for seed ${seed}`);
 }
 
-/** A compact, solvable board in today's ten-round Daily Blitz. */
+/** Daily Blitz — 10 escalating boards per theme (10 → 28 arrows, rising difficulty). */
 export function makeDailyBlitzLevel(date = new Date(), boardIndex = 0): Level {
-  const index = Math.max(0, Math.floor(boardIndex));
+  const spec = blitzBoardSpec(boardIndex);
+  const index = spec.idx;
   const seed = (dailyPuzzleSeed(date) ^ Math.imul(index + 1, 0x85ebca6b)) >>> 0;
-  const rows = 6;
-  const cols = 6;
-  const count = 11 + Math.floor(index / 3);
 
-  for (let extra = 0; extra < 96; extra += 1) {
-    const generationSeed = (seed + extra) >>> 0;
-    const level = generateSnakeLevel(generationSeed, rows, cols, count, 2, 3);
-    if (level.arrows.length !== count) continue;
+  const { rows, cols, targetCount, minLen, maxLen, maxFreeRatio } = spec;
+  const minAcceptable = Math.max(8, targetCount - 2);
+
+  let bestSolvable: { level: Level; freeCount: number; branching: number } | null = null;
+  let bestAny: Level | null = null;
+
+  for (let extra = 0; extra < 120; extra += 1) {
+    const generationSeed = (seed + Math.imul(extra + 1, 0x9e3779b1)) >>> 0;
+    const level = generateSnakeLevel(generationSeed, rows, cols, targetCount, minLen, maxLen);
+    if (!bestAny || level.arrows.length > bestAny.arrows.length) {
+      bestAny = level;
+    }
+    if (level.arrows.length < minAcceptable) continue;
+
+    lengthenToFill(level);
     const order = solve(level);
-    if (!order || order.length !== count) continue;
+    if (!order || order.length !== level.arrows.length) continue;
+
+    const freeCount = initiallyFreeArrowCount(level);
+    const branching = solutionBranchingScore(level, order);
+
+    if (
+      !bestSolvable ||
+      level.arrows.length > bestSolvable.level.arrows.length ||
+      (level.arrows.length === bestSolvable.level.arrows.length &&
+        (freeCount < bestSolvable.freeCount ||
+          (freeCount === bestSolvable.freeCount && branching < bestSolvable.branching)))
+    ) {
+      bestSolvable = { level, freeCount, branching };
+    }
+
+    if (
+      level.arrows.length >= targetCount &&
+      freeCount <= Math.max(2, Math.floor(level.arrows.length * maxFreeRatio))
+    ) {
+      break;
+    }
+  }
+
+  if (bestSolvable) {
     return {
-      ...level,
+      ...bestSolvable.level,
+      seed,
+      surface: soloSurface(50),
+      shape: `Daily Blitz · Board ${index + 1}`,
+    };
+  }
+
+  for (const [fbRows, fbCols, fbTarget] of [
+    [rows + 2, cols + 2, targetCount],
+    [14, 14, Math.max(10, targetCount)],
+    [12, 12, 10],
+  ] as const) {
+    for (let extra = 0; extra < 64; extra += 1) {
+      const generationSeed = (seed + extra + 900) >>> 0;
+      const level = generateSnakeLevel(generationSeed, fbRows, fbCols, fbTarget, 2, 4);
+      if (level.arrows.length < Math.min(10, fbTarget)) continue;
+      lengthenToFill(level);
+      const order = solve(level);
+      if (!order || order.length !== level.arrows.length) continue;
+      return {
+        ...level,
+        seed,
+        surface: soloSurface(50),
+        shape: `Daily Blitz · Board ${index + 1}`,
+      };
+    }
+  }
+
+  if (bestAny && bestAny.arrows.length > 0) {
+    lengthenToFill(bestAny);
+    return {
+      ...bestAny,
+      seed,
       surface: soloSurface(50),
       shape: `Daily Blitz · Board ${index + 1}`,
     };
@@ -453,7 +526,6 @@ function makeBossSoloLevel(levelNumber: number): Level {
   const shape = levelNumber === 32 ? detailedShapeForGrid(levelNumber, rows, cols) : null;
   const minLen = levelNumber >= 30 ? 6 : 5;
   const maxLen = levelNumber >= 60 ? 12 : levelNumber >= 40 ? 10 : 9;
-  // More attempts for very dense boards.
   const maxExtra = 128;
   let best: Level | null = null;
   for (let extra = 0; extra < maxExtra; extra += 1) {
@@ -479,7 +551,6 @@ function makeBossSoloLevel(levelNumber: number): Level {
       ...(shape ? { shape: `${theme ? `${theme.emoji} ` : ''}${shape.name}`, mask: [...shape.mask] } : {}),
     };
   }
-  // Accept the best board found — tolerance scales with arrow count.
   const tolerance = Math.max(10, Math.round(count * 0.12));
   if (best && best.arrows.length >= count - tolerance) {
     lengthenToFill(best, shape?.mask);
