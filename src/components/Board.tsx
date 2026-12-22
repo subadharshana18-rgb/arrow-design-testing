@@ -16,6 +16,8 @@ const nativeDriver = Platform.OS !== 'web';
 const MIN_HIT_RADIUS = 24;
 const TAP_MOVE_SLOP = 28;
 const NO_CLEARED_ARROWS = new Set<string>();
+const REVEAL_SPREAD_MS = 4000;
+const REVEAL_FADE_MS = 2500;
 
 function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
   const dx = bx - ax;
@@ -102,7 +104,6 @@ type BlockedCollision = {
   impactX: number;
   impactY: number;
 };
-
 function ArrowArrival({
   children,
   enabled,
@@ -122,9 +123,9 @@ function ArrowArrival({
     progress.setValue(0);
     const animation = Animated.timing(progress, {
       toValue: 1,
-      delay: delayMs,
-      duration: ARROW_LAYER_POP_MS,
-      easing: Easing.out(Easing.back(1.35)),
+      delay: delayMs * 0.3,
+      duration: 400,
+      easing: Easing.inOut(Easing.sin),
       useNativeDriver: nativeDriver,
     });
     animation.start();
@@ -132,16 +133,7 @@ function ArrowArrival({
   }, [delayMs, enabled, progress]);
 
   return (
-    <Animated.View
-      pointerEvents="none"
-      style={{
-        opacity: progress,
-        transform: [
-          { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.28, 1] }) },
-          { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) },
-        ],
-      }}
-    >
+    <Animated.View pointerEvents="none" style={{ opacity: progress }}>
       {children}
     </Animated.View>
   );
@@ -236,19 +228,9 @@ export function Board({
       const next = arrow.cells[i];
       body += Math.hypot((next.c - prev.c) * cellSize, (next.r - prev.r) * cellSize);
     }
-    const pace = departPaceRef.current;
-    const slow = pace === 'slow';
-    const fast = pace === 'fast';
-    const exit = (Math.max(level.rows, level.cols) + 2) * cellSize;
+       const exit = (Math.max(level.rows, level.cols) + 2) * cellSize;
     const total = Math.max(cellSize, body) + exit;
-    const speed = cellSize * (slow ? 16 : fast ? 80 : clearOnTap === 'start' ? 80 : 64);
-    const duration = slow
-      ? Math.min(900, Math.max(420, (total / Math.max(speed, 1)) * 1000))
-      : fast
-        ? Math.min(280, Math.max(55, (total / Math.max(speed, 1)) * 1000))
-        : clearOnTap === 'start'
-          ? Math.min(240, Math.max(55, (total / Math.max(speed, 1)) * 1000))
-          : Math.min(360, Math.max(180, (total / Math.max(speed, 1)) * 1000));
+    const duration = 900; // bigger = slower slide
     animatingRef.current = true;
     const startedAt = performance.now();
     setLeaving(arrow);
@@ -754,9 +736,9 @@ export function Board({
             0,
           ],
         });
-        return (
+                return (
           <Animated.View
-            key={arrow.id}
+            key={`${levelStamp}-${arrow.id}`}
             style={{
               pointerEvents: 'none',
               opacity: arrow.id === blockedCollision?.arrow.id ? 0 : 1,
@@ -765,7 +747,7 @@ export function Board({
               ],
             }}
           >
-            <ArrowArrival enabled={animateArrowsOnLoad} delayMs={revealDelays.get(arrow.id) ?? 0}>
+            <ArrowArrival enabled delayMs={revealDelays.get(arrow.id) ?? 0}>
               <ArrowGlyph
                 arrow={arrow}
                 cell={cellSize}
@@ -1014,19 +996,23 @@ function DepartingArrow({
     let frame = 0;
     const origin = startedAt > 0 ? startedAt : performance.now();
     const tick = (now: number) => {
-      const progress = Math.min(1, (now - origin) / duration);
-      setTravel(distance * progress);
+      const progress = Math.max(0, Math.min(1, (now - origin) / duration));
+      const eased = (1 - Math.cos(Math.PI * progress)) / 2; // soft start and stop
+      setTravel(distance * eased);
       if (progress < 1) frame = requestAnimationFrame(tick);
       else onDoneRef.current();
     };
     tick(performance.now());
     return () => cancelAnimationFrame(frame);
   }, [distance, duration, startedAt]);
+  // fully visible for the first 30% of the path, gone by 60%
+  const moved = distance > 0 ? travel / distance : 0;
+  const opacity = Math.max(0, Math.min(1, (0.6 - moved) / 0.3));
 
   return (
     <View
       pointerEvents="none"
-      style={{ position: 'absolute', left: 0, top: 0, width, height, overflow: 'visible', zIndex: 20 }}
+      style={{ position: 'absolute', left: 0, top: 0, width, height, overflow: 'visible', zIndex: 20, opacity }}
     >
       <ArrowGlyph arrow={arrow} cell={cell} width={width} height={height} color={color} travel={travel} arrowStyle={arrowStyle} />
     </View>

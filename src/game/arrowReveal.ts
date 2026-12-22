@@ -1,10 +1,20 @@
 import type { Arrow, Level } from './types';
 
-/** Ms between each outward→inward depth layer (Amaze GO–style ripple). */
-export const ARROW_LAYER_STAGGER_MS = 105;
-export const ARROW_LAYER_POP_MS = 420;
-/** Upper bound for intro arrow delay hook (board zoom + last layer). */
-export const ARROW_REVEAL_MAX_EXTRA_MS = 1600;
+export const ARROW_LAYER_STAGGER_MS = 200;
+export const ARROW_LAYER_POP_MS = 900;
+export const ARROW_REVEAL_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+export const ARROW_BLOCKED_SHAKE_MS = 220;
+export const ARROW_EXIT_BASE_MS = 450;
+export const ARROW_EXIT_PER_UNIT_MS = 25;
+
+export interface ArrowRevealTiming {
+  readonly arrowId: string;
+  readonly depth: number;
+  readonly rank: number;
+  readonly delayMs: number;
+  readonly durationMs: number;
+  readonly easing: string;
+}
 
 const NEIGHBORS = [
   [0, 1],
@@ -13,7 +23,7 @@ const NEIGHBORS = [
   [-1, 0],
 ] as const;
 
-function maskSet(level: Pick<Level, 'rows' | 'cols' | 'mask'>) {
+function playableCellSet(level: Pick<Level, 'rows' | 'cols' | 'mask'>): Set<string> {
   if (level.mask?.length) return new Set(level.mask);
   const set = new Set<string>();
   for (let r = 0; r < level.rows; r += 1) {
@@ -22,13 +32,13 @@ function maskSet(level: Pick<Level, 'rows' | 'cols' | 'mask'>) {
   return set;
 }
 
-/** Playable-cell depth: 0 = outer shell, higher = further inward. */
+/** Outward-to-inward BFS depth grid: 0 = outer edge, higher = deeper inside. */
 export function buildCellDepthGrid(level: Pick<Level, 'rows' | 'cols' | 'mask'>): number[][] {
   const { rows, cols } = level;
-  const playable = maskSet(level);
-  const depths = Array.from({ length: rows }, () => Array(cols).fill(-1));
+  const playable = playableCellSet(level);
+  const depths = Array.from({ length: rows }, () => Array<number>(cols).fill(-1));
+  const queue: Array<{ r: number; c: number; d: number }> = [];
 
-  const queue: { r: number; c: number; d: number }[] = [];
   for (const key of playable) {
     const [r, c] = key.split(',').map(Number);
     const onEdge = NEIGHBORS.some(([dr, dc]) => {
@@ -43,15 +53,14 @@ export function buildCellDepthGrid(level: Pick<Level, 'rows' | 'cols' | 'mask'>)
   }
 
   while (queue.length > 0) {
-    const { r, c, d } = queue.shift()!;
+    const current = queue.shift()!;
     for (const [dr, dc] of NEIGHBORS) {
-      const nr = r + dr;
-      const nc = c + dc;
+      const nr = current.r + dr;
+      const nc = current.c + dc;
       if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
-      if (!playable.has(`${nr},${nc}`)) continue;
-      if (depths[nr][nc] >= 0) continue;
-      depths[nr][nc] = d + 1;
-      queue.push({ r: nr, c: nc, d: d + 1 });
+      if (!playable.has(`${nr},${nc}`) || depths[nr][nc] >= 0) continue;
+      depths[nr][nc] = current.d + 1;
+      queue.push({ r: nr, c: nc, d: current.d + 1 });
     }
   }
 
@@ -64,33 +73,60 @@ export function buildCellDepthGrid(level: Pick<Level, 'rows' | 'cols' | 'mask'>)
   return depths;
 }
 
-/** Outermost cell of this arrow — determines which layer it belongs to. */
 export function arrowRevealDepth(arrow: Arrow, depths: number[][]): number {
-  let best = Infinity;
+  let minDepth = Infinity;
   for (const cell of arrow.cells) {
     const d = depths[cell.r]?.[cell.c];
-    if (d != null && d >= 0 && d < best) best = d;
+    if (d != null && d >= 0 && d < minDepth) minDepth = d;
   }
-  return Number.isFinite(best) ? best : 0;
+  return Number.isFinite(minDepth) ? minDepth : 0;
 }
 
-/** Per-arrow delay (ms) for staggered layer reveal. */
-export function layerRevealDelays(arrows: Arrow[], level: Pick<Level, 'rows' | 'cols' | 'mask'>): Map<string, number> {
+export function buildArrowRevealPlan(
+  arrows: readonly Arrow[],
+  level: Pick<Level, 'rows' | 'cols' | 'mask'>
+): ArrowRevealTiming[] {
   const depths = buildCellDepthGrid(level);
-  const layerValues = arrows.map((arrow) => arrowRevealDepth(arrow, depths));
-  const sorted = [...new Set(layerValues)].sort((a, b) => a - b);
-  const rank = new Map(sorted.map((value, index) => [value, index]));
-  const delays = new Map<string, number>();
-  arrows.forEach((arrow, index) => {
-    const layer = layerValues[index];
-    delays.set(arrow.id, (rank.get(layer) ?? 0) * ARROW_LAYER_STAGGER_MS);
+  const rawDepths = arrows.map((arrow) => arrowRevealDepth(arrow, depths));
+  const ranks = [...new Set(rawDepths)].sort((a, b) => a - b);
+  const rankMap = new Map(ranks.map((depth, index) => [depth, index]));
+
+  return arrows.map((arrow, index) => {
+    const depth = rawDepths[index];
+    const rank = rankMap.get(depth) ?? 0;
+    return {
+      arrowId: arrow.id,
+      depth,
+      rank,
+      delayMs: rank * ARROW_LAYER_STAGGER_MS,
+      durationMs: ARROW_LAYER_POP_MS,
+      easing: ARROW_REVEAL_EASING,
+    };
   });
+}
+
+export function layerRevealDelays(
+  arrows: readonly Arrow[],
+  level: Pick<Level, 'rows' | 'cols' | 'mask'>
+): Map<string, number> {
+  const delays = new Map<string, number>();
+  for (const entry of buildArrowRevealPlan(arrows, level)) {
+    delays.set(entry.arrowId, entry.delayMs);
+  }
   return delays;
 }
 
-export function maxLayerRevealDelay(arrows: Arrow[], level: Pick<Level, 'rows' | 'cols' | 'mask'>): number {
-  const delays = layerRevealDelays(arrows, level);
+export function maxLayerRevealDelay(
+  arrows: readonly Arrow[],
+  level: Pick<Level, 'rows' | 'cols' | 'mask'>
+): number {
   let max = 0;
-  for (const ms of delays.values()) max = Math.max(max, ms);
+  for (const ms of layerRevealDelays(arrows, level).values()) {
+    if (ms > max) max = ms;
+  }
   return max;
+}
+
+export function arrowExitDurationMs(bodyLength: number, travelDistance: number): number {
+  return ARROW_EXIT_BASE_MS + (bodyLength + travelDistance) * ARROW_EXIT_PER_UNIT_MS;
 }

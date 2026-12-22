@@ -221,3 +221,26 @@ export function getArrowStyleBySlot(slotIndex: number): ArrowVisualStyle {
     const safeIndex = ((slotIndex % len) + len) % len;
     return THEME_ARROW_STYLES[safeIndex];
 }
+export const CLASSIC_ARROW_STYLE = {
+    shaftColor: '#17161b',
+    shaftWidth: 0.08,
+    shaftJoin: 'round' as const,
+    tailFill: '#fffdf8',
+    tailRadius: 0.11,
+    tailStrokeWidth: 0.05,
+    headPath: 'M0.26 0 L-0.12 -0.16 L-0.12 0.16 Z',
+    headScale: 1.12,
+    headGradient: {
+        id: 'head-shade',
+        gradientUnits: 'userSpaceOnUse' as const,
+        cx: 0.06,
+        cy: 0,
+        r: 0.28,
+        stops: [
+            { offset: '0%', color: '#ff9b7a' },
+            { offset: '45%', color: '#ff6847' },
+            { offset: '85%', color: '#c93218' },
+            { offset: '100%', color: '#9e210c' },
+        ],
+    },
+};
