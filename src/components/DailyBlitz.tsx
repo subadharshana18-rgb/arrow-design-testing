@@ -112,7 +112,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 // Anchor to local midnight of your starting cycle day (Dec 16, 2026 = slot 0).
 const ROTATION_START_LOCAL_MS = new Date(2026, 11, 16, 0, 0, 0, 0).getTime();
 // Set to 0..6 while testing tonight; MUST be null for production.
-const PREVIEW_THEME_INDEX: number | null = null;
+const PREVIEW_THEME_INDEX: number | null = 1;
 
 type BgProps = {
   width: number;
@@ -169,7 +169,7 @@ const FESTIVAL_THEME: DailyThemeConfig = {
   Beams: FestivalBeams,
   Explosions: FestivalExplosions,
   arrowPalette: { even: '#FFE169', odd: '#FFFDF5', beamAccent: '#FFE169' },
-  arrowStyle: THEME_ARROW_STYLES[0],
+ arrowStyle: { ...THEME_ARROW_STYLES[0], id: 'gem-heart' },
 };
 
 const STRANGER_THINGS_THEME: DailyThemeConfig = {
@@ -215,7 +215,7 @@ const NIGHT_BEACH_THEME: DailyThemeConfig = {
   Beams: BeachBeams,
   Explosions: BeachExplosions,
   arrowPalette: { even: '#67E8F9', odd: '#F0FDFA', beamAccent: '#22D3EE' },
-  arrowStyle: THEME_ARROW_STYLES[3],
+ arrowStyle: { ...THEME_ARROW_STYLES[3], id: 'moonlit-tide' },
   startAmbient: startBeachAmbientAudio,
   stopAmbient: stopBeachAmbientAudio,
   playStrike: playBeachUnlockAudio,
@@ -337,7 +337,7 @@ const DREAMLAND_THEME: DailyThemeConfig = {
     odd: '#FDF2F8',
     beamAccent: '#67E8F9',
   },
-  arrowStyle: THEME_ARROW_STYLES[3],
+arrowStyle: { ...THEME_ARROW_STYLES[3], id: 'unicorn-crystal' },
   playStrike: (isFinale) => {
     playSfx('dreamFairy');
     if (isFinale) playSfx('fireworks');

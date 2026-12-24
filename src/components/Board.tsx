@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { playArrowSlide, playSfx } from '../audio/sfx';
 import { playMoveHaptic } from '../audio/haptics';
@@ -8,9 +8,12 @@ import { canExit, firstExitBlocker, occupancy, withoutArrow } from '../game/engi
 import type { Arrow, Level } from '../game/types';
 import { DELTA } from '../game/types';
 import { colors } from '../theme';
-import { ArrowGlyph } from './ArrowGlyph';
+import { ArrowGlyph as BaseArrowGlyph } from './ArrowGlyph';
+import { MoonlitTideArrow } from './MoonlitTideArrow';
 import { ArrowPathGuides } from './ArrowPathGuides';
-
+import { FestivalArrow } from './FestivalArrow';
+import { UnicornCrystalArrow } from './UnicornCrystalArrow';
+import { StrangerThingsArrow } from './StrangerThingsArrow';
 const nativeDriver = Platform.OS !== 'web';
 /** Finger pad ~7–10mm; keep a floor so dense boards still catch near-miss taps. */
 const MIN_HIT_RADIUS = 24;
@@ -104,6 +107,37 @@ type BlockedCollision = {
   impactX: number;
   impactY: number;
 };
+function ArrowGlyph(props: ComponentProps<typeof BaseArrowGlyph>) {
+  const id = props.arrowStyle?.id;
+  if (
+    props.frozen ||
+    (id !== 'moonlit-tide' &&
+      id !== 'gem-heart' &&
+      id !== 'unicorn-crystal' &&
+      id !== 'stranger-things')
+  ) {
+    return <BaseArrowGlyph {...props} />;
+  }
+  const Custom =
+    id === 'gem-heart'
+      ? FestivalArrow
+      : id === 'unicorn-crystal'
+        ? UnicornCrystalArrow
+        : id === 'stranger-things'
+          ? StrangerThingsArrow
+          : MoonlitTideArrow;
+  return (
+    <Custom
+      arrow={props.arrow}
+      cell={props.cell}
+      width={props.width}
+      height={props.height}
+      travel={props.travel}
+      hit={props.color === colors.ink}
+    />
+  );
+}
+
 function ArrowArrival({
   children,
   enabled,
