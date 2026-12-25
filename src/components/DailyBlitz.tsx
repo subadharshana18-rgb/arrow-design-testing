@@ -112,7 +112,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 // Anchor to local midnight of your starting cycle day (Dec 16, 2026 = slot 0).
 const ROTATION_START_LOCAL_MS = new Date(2026, 11, 16, 0, 0, 0, 0).getTime();
 // Set to 0..6 while testing tonight; MUST be null for production.
-const PREVIEW_THEME_INDEX: number | null = 1;
+const PREVIEW_THEME_INDEX: number | null = 5;
 
 type BgProps = {
   width: number;
@@ -197,7 +197,7 @@ const EGYPT_VAULT_THEME: DailyThemeConfig = {
   Beams: VaultBeams,
   Explosions: VaultExplosions,
   arrowPalette: { even: '#FBBF24', odd: '#FEF3C7', beamAccent: '#2DD4BF' },
-  arrowStyle: THEME_ARROW_STYLES[2],
+   arrowStyle: { ...THEME_ARROW_STYLES[2], id: 'egypt-vault' },
   startAmbient: startVaultAmbientAudio,
   stopAmbient: stopVaultAmbientAudio,
   playStrike: playVaultUnlockAudio,
@@ -298,7 +298,7 @@ const KNOT_LOCK_THEME: DailyThemeConfig = {
     odd: '#0F172A',
     beamAccent: '#F8FAFC',
   },
-  arrowStyle: THEME_ARROW_STYLES[4],
+  arrowStyle: { ...THEME_ARROW_STYLES[4], id: 'knotlock-anchor' },
   startAmbient: () => knotAudio.startAmbient(0.22),
   stopAmbient: () => knotAudio.stopAmbient(),
   playStrike: () => knotAudio.playSfx('untie', 0.95),
@@ -316,7 +316,7 @@ const DEEP_SPACE_THEME: DailyThemeConfig = {
     odd: '#F8FAFC',
     beamAccent: '#818CF8',
   },
-  arrowStyle: THEME_ARROW_STYLES[0],
+  arrowStyle: { ...THEME_ARROW_STYLES[0], id: 'deep-space-stardust' },
   startAmbient: () => startSpaceAmbientAudio(true),
   stopAmbient: stopSpaceAmbientAudio,
   playStrike: () => {

@@ -14,6 +14,9 @@ import { ArrowPathGuides } from './ArrowPathGuides';
 import { FestivalArrow } from './FestivalArrow';
 import { UnicornCrystalArrow } from './UnicornCrystalArrow';
 import { StrangerThingsArrow } from './StrangerThingsArrow';
+import { EgyptArrow } from './EgyptArrow';
+import { KnotlockArrow } from './KnotlockArrow';
+import { DeepSpaceArrow } from './DeepSpaceArrow';
 const nativeDriver = Platform.OS !== 'web';
 /** Finger pad ~7–10mm; keep a floor so dense boards still catch near-miss taps. */
 const MIN_HIT_RADIUS = 24;
@@ -114,18 +117,27 @@ function ArrowGlyph(props: ComponentProps<typeof BaseArrowGlyph>) {
     (id !== 'moonlit-tide' &&
       id !== 'gem-heart' &&
       id !== 'unicorn-crystal' &&
-      id !== 'stranger-things')
+      id !== 'stranger-things' &&
+      id !== 'egypt-vault' &&
+      id !== 'knotlock-anchor' &&
+      id !== 'deep-space-stardust')
   ) {
     return <BaseArrowGlyph {...props} />;
   }
   const Custom =
-    id === 'gem-heart'
-      ? FestivalArrow
-      : id === 'unicorn-crystal'
-        ? UnicornCrystalArrow
-        : id === 'stranger-things'
-          ? StrangerThingsArrow
-          : MoonlitTideArrow;
+    id === 'knotlock-anchor'
+      ? KnotlockArrow
+      : id === 'deep-space-stardust'
+        ? DeepSpaceArrow
+        : id === 'egypt-vault'
+          ? EgyptArrow
+          : id === 'gem-heart'
+            ? FestivalArrow
+            : id === 'unicorn-crystal'
+              ? UnicornCrystalArrow
+              : id === 'stranger-things'
+                ? StrangerThingsArrow
+                : MoonlitTideArrow;
   return (
     <Custom
       arrow={props.arrow}
