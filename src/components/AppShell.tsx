@@ -58,7 +58,6 @@ import {
   todayKey,
   useProgress,
   type GameClearResult,
-  type DailyBlitzThemeName,
   type HolidayTheme,
   type ThemeName,
 } from '../progress';
@@ -133,18 +132,6 @@ const THEMES: { name: ThemeName; swatch: string; unlock: number }[] = [
   { name: 'ink', swatch: '#111114', unlock: 3 },
   { name: 'sage', swatch: '#A9C4A6', unlock: 6 },
 ];
-const DAILY_BLITZ_THEMES: { name: DailyBlitzThemeName; label: string; swatch: string; ink: string }[] = [
-  { name: 'festival', label: 'Festival', swatch: '#7C2D12', ink: '#FFF7D6' },
-  { name: 'stranger-things', label: 'Stranger Things', swatch: '#27121C', ink: '#F8FAFC' },
-  { name: 'night-beach', label: 'Night Beach', swatch: '#082F49', ink: '#ECFEFF' },
-  { name: 'dreamland', label: 'Dreamland', swatch: '#4A1D61', ink: '#FDF2F8' },
-];
-const LOCKED_DAILY_BLITZ_THEMES = [
-  { label: 'Egypt Vault', swatch: '#3B2B12', ink: '#FEF3C7' },
-  { label: 'Knotlock', swatch: '#292018', ink: '#FDE68A' },
-  { label: 'Deep Space', swatch: '#111827', ink: '#E0F2FE' },
-];
-
 const PALETTE = {
   paper: { paper: '#F6F3EC', ink: '#16161A', mute: '#8D8A82', soft: '#E9E5DA', acc: '#FF5A3C', card: '#FFFDF8' },
   ink: { paper: '#111114', ink: '#F1EFE8', mute: '#77756E', soft: '#26262B', acc: '#FF5A3C', card: '#1A1A1F' },
@@ -433,7 +420,6 @@ export function AppShell() {
         <DailyBlitz
           key={`daily-blitz-${attempt}`}
           palette={palette}
-          dailyBlitzTheme={progress.dailyBlitzTheme}
           wide={width >= 1080}
           onBack={() => go(prev === 'game' ? 'daily' : prev, -1)}
           onComplete={(result) => {
@@ -1843,39 +1829,6 @@ function Settings({
               </View>
             </View>
             <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={{ color: palette.mute, fontWeight: '800' }}>Daily Blitz theme</Text>
-              <Text style={{ color: palette.mute, fontWeight: '600' }}>Changes the Blitz board, arrows, background, and sounds.</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                {DAILY_BLITZ_THEMES.map((theme) => {
-                  const selected = progress.dailyBlitzTheme === theme.name;
-                  return (
-                    <Pressable
-                      key={theme.name}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${theme.label} Daily Blitz theme`}
-                      accessibilityState={{ selected }}
-                      sfx="option"
-                      onPress={() => patchProgress({ dailyBlitzTheme: theme.name })}
-                      style={[desk.packCard, { flexBasis: 112, minWidth: 100, minHeight: 100, padding: 14, backgroundColor: theme.swatch, borderColor: selected ? palette.ink : palette.soft, borderWidth: selected ? 3 : 1 }]}
-                    >
-                      <Text style={{ color: theme.ink, fontWeight: '800' }}>{theme.label}</Text>
-                      <Text style={{ color: theme.ink, fontWeight: '700' }}>{selected ? 'Selected' : 'Use'}</Text>
-                    </Pressable>
-                  );
-                })}
-                {LOCKED_DAILY_BLITZ_THEMES.map((theme) => (
-                  <View
-                    key={theme.label}
-                    accessibilityLabel={`${theme.label} Daily Blitz theme locked`}
-                    style={[desk.packCard, { flexBasis: 112, minWidth: 100, minHeight: 100, padding: 14, backgroundColor: theme.swatch, borderColor: palette.soft, opacity: 0.5 }]}
-                  >
-                    <Text style={{ color: theme.ink, fontWeight: '800' }}>{theme.label}</Text>
-                    <Text style={{ color: theme.ink, fontWeight: '700' }}>🔒 Locked</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-            <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
               <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 4 }}>Seasonal theme</Text>
               <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 12 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>
               <HolidayThemePicker selected={progress.holidayTheme} palette={palette} wide />
@@ -2036,39 +1989,6 @@ function Settings({
             </Pressable>
           );
         })}
-      </View>
-      <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Daily Blitz theme</Text>
-      <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>
-        Changes the Blitz board, arrows, background, and sounds.
-      </Text>
-      <View style={[styles.tileRow, { flexWrap: 'wrap' }]}>
-        {DAILY_BLITZ_THEMES.map((theme) => {
-          const selected = progress.dailyBlitzTheme === theme.name;
-          return (
-            <Pressable
-              key={theme.name}
-              accessibilityRole="button"
-              accessibilityLabel={`${theme.label} Daily Blitz theme`}
-              accessibilityState={{ selected }}
-              sfx="option"
-              onPress={() => patchProgress({ dailyBlitzTheme: theme.name })}
-              style={[styles.tile, { flexBasis: '28%', flexGrow: 1, minWidth: 96, minHeight: 104, backgroundColor: theme.swatch, borderColor: selected ? palette.ink : palette.soft, borderWidth: selected ? 3 : 1 }]}
-            >
-              <Text style={{ fontSize: 16, color: theme.ink }}>{selected ? '✓' : ''}</Text>
-              <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 12, textAlign: 'center' }}>{theme.label}</Text>
-            </Pressable>
-          );
-        })}
-        {LOCKED_DAILY_BLITZ_THEMES.map((theme) => (
-          <View
-            key={theme.label}
-            accessibilityLabel={`${theme.label} Daily Blitz theme locked`}
-            style={[styles.tile, { flexBasis: '28%', flexGrow: 1, minWidth: 96, minHeight: 104, backgroundColor: theme.swatch, opacity: 0.5 }]}
-          >
-            <Text style={{ fontSize: 16 }}>🔒</Text>
-            <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 12, textAlign: 'center' }}>{theme.label}</Text>
-          </View>
-        ))}
       </View>
       <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Seasonal theme</Text>
       <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>

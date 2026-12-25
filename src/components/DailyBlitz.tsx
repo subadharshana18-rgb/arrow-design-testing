@@ -17,11 +17,16 @@ import {
 } from 'react-native';
 
 import { playableCellSize } from '../game/boardLayout';
-import { DAILY_BLITZ_BOARD_COUNT, DAILY_BLITZ_REWARDS, dailyBlitzGrade, type DailyBlitzGrade } from '../game/dailyBlitz';
+import {
+  DAILY_BLITZ_BOARD_COUNT,
+  DAILY_BLITZ_REWARDS,
+  dailyBlitzGrade,
+  dailyBlitzThemeIndex,
+  type DailyBlitzGrade,
+} from '../game/dailyBlitz';
 import { makeDailyBlitzLevel } from '../game/generate';
 import { withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
-import type { DailyBlitzThemeName } from '../progress';
 import { playSfx, startDreamAmbient, stopDreamAmbient } from '../audio/sfx';
 
 import {
@@ -107,13 +112,6 @@ const PENALTY_MS = 3_000;
 const STRIKE_EVERY_N_ARROWS = 5; // 4 arrows skipped, 5th arrow strikes
 const nativeDriver = Platform.OS !== 'web';
 const BOARD_CRACKER_COUNTS = [2, 4, 1, 5, 3, 2, 5, 1, 4, 3];
-
-const ROTATION_SLOT_COUNT = 7;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-// Anchor to local midnight of your starting cycle day (Dec 16, 2026 = slot 0).
-const ROTATION_START_LOCAL_MS = new Date(2026, 11, 16, 0, 0, 0, 0).getTime();
-// Set to 0..6 while testing tonight; MUST be null for production.
-const PREVIEW_THEME_INDEX: number | null = 5;
 
 type BgProps = {
   width: number;
@@ -351,30 +349,9 @@ const DAILY_THEME_ROTATION: readonly DailyThemeConfig[] = [
   EGYPT_VAULT_THEME,     // Slot 2 -> Day 3, 10, 17...
   NIGHT_BEACH_THEME,     // Slot 3 -> Day 4, 11, 18...
   KNOT_LOCK_THEME,       // Slot 4 -> Day 5, 12, 19...
-  DEEP_SPACE_THEME,      // Slot 5 -> Day 6, 13, 20, 21...
+  DEEP_SPACE_THEME,      // Slot 5 -> Day 6, 13, 20, 27...
   DREAMLAND_THEME,       // Slot 6 -> Day 7, 14, 21...
 ];
-
-function getRotationSlotIndex(now: Date): number {
-  if (
-    PREVIEW_THEME_INDEX !== null &&
-    PREVIEW_THEME_INDEX >= 0 &&
-    PREVIEW_THEME_INDEX < ROTATION_SLOT_COUNT
-  ) {
-    return PREVIEW_THEME_INDEX;
-  }
-  const localMidnightMs = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-    0,
-    0,
-    0,
-    0,
-  ).getTime();
-  const dayOffset = Math.floor((localMidnightMs - ROTATION_START_LOCAL_MS) / MS_PER_DAY);
-  return ((dayOffset % ROTATION_SLOT_COUNT) + ROTATION_SLOT_COUNT) % ROTATION_SLOT_COUNT;
-}
 
 export type DailyBlitzResult = {
   completed: boolean;
@@ -387,7 +364,6 @@ export type DailyBlitzResult = {
 
 type Props = {
   palette: { paper: string; ink: string; mute: string; soft: string; acc: string; card: string };
-  dailyBlitzTheme: DailyBlitzThemeName;
   wide: boolean;
   onBack: () => void;
   onComplete: (result: DailyBlitzResult) => number;
@@ -467,7 +443,6 @@ function buildBoardCrackers(
 }
 export function DailyBlitz({
   palette,
-  dailyBlitzTheme,
   wide,
   onBack,
   onComplete,
@@ -476,8 +451,8 @@ export function DailyBlitz({
   const { width, height } = useWindowDimensions();
   const [date] = useState(() => new Date());
   const activeTheme = useMemo(
-    () => DAILY_THEME_ROTATION.find((theme) => theme.id === dailyBlitzTheme) ?? DAILY_THEME_ROTATION[getRotationSlotIndex(date)],
-    [date, dailyBlitzTheme],
+    () => DAILY_THEME_ROTATION[dailyBlitzThemeIndex(date, DAILY_THEME_ROTATION.length)],
+    [date],
   );
   const ActiveBg = activeTheme.Bg as ComponentType<BgProps>;
   const ActiveTargets = activeTheme.Targets;
