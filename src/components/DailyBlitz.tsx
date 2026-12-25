@@ -20,12 +20,14 @@ import { playableCellSize } from '../game/boardLayout';
 import {
   DAILY_BLITZ_BOARD_COUNT,
   DAILY_BLITZ_REWARDS,
+  DAILY_BLITZ_THEME_LIST,
   dailyBlitzGrade,
   dailyBlitzThemeIndex,
   type DailyBlitzGrade,
+  type DailyBlitzThemeId,
 } from '../game/dailyBlitz';
 import { makeDailyBlitzLevel } from '../game/generate';
-import { withoutArrow } from '../game/engine';
+import { freeArrows, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { playSfx, startDreamAmbient, stopDreamAmbient } from '../audio/sfx';
 
@@ -146,7 +148,7 @@ type ArrowPalette = {
 };
 
 type DailyThemeConfig = {
-  id: string;
+  id: DailyBlitzThemeId;
   label: string;
   Bg: ComponentType<BgProps>;
   Targets: ComponentType<TargetsProps>;
@@ -362,12 +364,22 @@ export type DailyBlitzResult = {
   coinsEarned: number;
 };
 
+export const DAILY_BLITZ_THEMES = DAILY_BLITZ_THEME_LIST;
+
 type Props = {
   palette: { paper: string; ink: string; mute: string; soft: string; acc: string; card: string };
   wide: boolean;
   onBack: () => void;
   onComplete: (result: DailyBlitzResult) => number;
   onContinue: () => void;
+  /** Optional theme override used only during interactive onboarding preview. */
+  previewThemeId?: DailyBlitzThemeId;
+  /** Safe sandboxed mode used during onboarding: no timer, heart loss, or reward writes. */
+  tutorialMode?: boolean;
+  /** Fired when the player interacts with a real arrow during tutorialMode. */
+  onTutorialInteract?: () => void;
+  /** Fired when the player clears the entire preview board during tutorialMode. */
+  onTutorialBoardClear?: () => void;
 };
 
 function formatTime(milliseconds: number) {
@@ -447,13 +459,20 @@ export function DailyBlitz({
   onBack,
   onComplete,
   onContinue,
+  previewThemeId,
+  tutorialMode = false,
+  onTutorialInteract,
+  onTutorialBoardClear,
 }: Props) {
   const { width, height } = useWindowDimensions();
   const [date] = useState(() => new Date());
-  const activeTheme = useMemo(
-    () => DAILY_THEME_ROTATION[dailyBlitzThemeIndex(date, DAILY_THEME_ROTATION.length)],
-    [date],
-  );
+  const activeTheme = useMemo(() => {
+    if (previewThemeId) {
+      const match = DAILY_THEME_ROTATION.find((theme) => theme.id === previewThemeId);
+      if (match) return match;
+    }
+    return DAILY_THEME_ROTATION[dailyBlitzThemeIndex(date, DAILY_THEME_ROTATION.length)];
+  }, [date, previewThemeId]);
   const ActiveBg = activeTheme.Bg as ComponentType<BgProps>;
   const ActiveTargets = activeTheme.Targets;
   const ActiveBeams = activeTheme.Beams;
@@ -557,9 +576,16 @@ export function DailyBlitz({
   useEffect(() => {
     activeRef.current = true;
     startedAtRef.current = Date.now();
-    playSfx('start');
-    if (activeTheme.startAmbient) {
-      void activeTheme.startAmbient();
+    if (!tutorialMode) {
+      playSfx('start');
+      if (activeTheme.startAmbient) {
+        void activeTheme.startAmbient();
+      }
+    }
+    if (tutorialMode) {
+      return () => {
+        activeRef.current = false;
+      };
     }
     const timer = setInterval(() => {
       if (activeRef.current) setElapsedMs(Date.now() - startedAtRef.current);
@@ -571,16 +597,20 @@ export function DailyBlitz({
         void activeTheme.stopAmbient();
       }
     };
-  }, [activeTheme, runKey]);
+  }, [activeTheme, runKey, tutorialMode]);
 
   useEffect(() => {
+    if (tutorialMode) {
+      stopDreamAmbient();
+      return undefined;
+    }
     if (activeTheme.id === 'dreamland') {
       startDreamAmbient();
       return () => stopDreamAmbient();
     }
     stopDreamAmbient();
     return undefined;
-  }, [activeTheme.id]);
+  }, [activeTheme.id, tutorialMode]);
 
   useEffect(
     () => () => {
@@ -798,6 +828,9 @@ export function DailyBlitz({
     if (next.length === arrowsRef.current.length) return false;
     arrowsRef.current = next;
     setArrows(next);
+    if (tutorialMode) {
+      onTutorialInteract?.();
+    }
     clearedArrowsRunRef.current += 1;
 
     if (isKnotTheme) {
@@ -836,6 +869,23 @@ export function DailyBlitz({
     releaseArrowToHitCracker(releasedArrow, boardDone);
 
     if (boardDone) {
+      if (tutorialMode) {
+        transitioningRef.current = true;
+        setTransitioning(true);
+        if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
+        transitionTimeoutRef.current = setTimeout(() => {
+          transitionTimeoutRef.current = null;
+          if (onTutorialBoardClear) {
+            onTutorialBoardClear();
+            return;
+          }
+          arrowsRef.current = levels[boardIndex].arrows;
+          setArrows(levels[boardIndex].arrows);
+          transitioningRef.current = false;
+          setTransitioning(false);
+        }, 550);
+        return true;
+      }
       transitioningRef.current = true;
       setTransitioning(true);
 
@@ -859,6 +909,10 @@ export function DailyBlitz({
 
   function handleMiss() {
     if (!activeRef.current || transitioningRef.current) return;
+    if (tutorialMode) {
+      onTutorialInteract?.();
+      return;
+    }
     const nextPenalties = penaltiesRef.current + 1;
     penaltiesRef.current = nextPenalties;
     setPenalties(nextPenalties);
@@ -880,6 +934,10 @@ export function DailyBlitz({
   }
 
   function requestBack() {
+    if (tutorialMode) {
+      onBack();
+      return;
+    }
     if (result) {
       onContinue();
       return;
@@ -888,6 +946,7 @@ export function DailyBlitz({
   }
 
   useEffect(() => {
+    if (tutorialMode) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (leaveAsk) {
         setLeaveAsk(false);
@@ -898,7 +957,7 @@ export function DailyBlitz({
       return true;
     });
     return () => sub.remove();
-  }, [leaveAsk, onContinue, result]);
+  }, [leaveAsk, onContinue, result, tutorialMode]);
 
   function replay() {
     if (activeTheme.stopAmbient) {
@@ -935,6 +994,19 @@ export function DailyBlitz({
     () => levels.reduce((sum, lvl) => sum + lvl.arrows.length, 0),
     [levels],
   );
+  const tutorialGuideArrow = useMemo(() => {
+    if (!tutorialMode || transitioning || arrows.length === 0) return undefined;
+    const open = freeArrows({ rows: currentLevel.rows, cols: currentLevel.cols, arrows });
+    if (!isKnotTheme) return open[0];
+    const activeIds = new Set(arrows.map((a) => a.id));
+    return (
+      open.find(
+        (candidate) =>
+          !findBlockingBinding(candidate.id, knotBindings, clearedArrowIds, activeIds),
+      ) ?? open[0]
+    );
+  }, [arrows, clearedArrowIds, currentLevel.cols, currentLevel.rows, isKnotTheme, knotBindings, transitioning, tutorialMode]);
+  const tutorialGuideHead = tutorialGuideArrow?.cells[tutorialGuideArrow.cells.length - 1];
 
   if (result) {
     const scale = celebration.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1] });
@@ -1040,8 +1112,12 @@ export function DailyBlitz({
           <Text style={{ color: '#FFE169', fontWeight: '800', fontSize: 18 }}>←</Text>
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <Text style={[styles.title, { color: '#FFFDF5' }]}>Daily Blitz</Text>
-          <Text style={[styles.subtitle, { color: '#FFD166' }]}>Clear {DAILY_BLITZ_BOARD_COUNT} arrow boards</Text>
+          <Text style={[styles.title, { color: '#FFFDF5' }]}>
+            {tutorialMode ? activeTheme.label : 'Daily Blitz'}
+          </Text>
+          <Text style={[styles.subtitle, { color: '#FFD166' }]}>
+            {tutorialMode ? 'Interactive theme preview · no progress saved' : `Clear ${DAILY_BLITZ_BOARD_COUNT} arrow boards`}
+          </Text>
         </View>
         <View style={styles.noHints}>
           <Text style={styles.noHintsText}>NO HINTS</Text>
@@ -1143,6 +1219,13 @@ export function DailyBlitz({
                 offsetY={0}
               />
             )}
+            {tutorialGuideHead ? (
+              <TutorialTapFinger
+                x={tutorialGuideHead.c * cellSize}
+                y={tutorialGuideHead.r * cellSize}
+                cell={cellSize}
+              />
+            ) : null}
           </View>
         </BoardZoom>
       </View>
@@ -1169,6 +1252,66 @@ export function DailyBlitz({
         onLeave={onBack}
         onCancel={() => setLeaveAsk(false)}
       />
+    </View>
+  );
+}
+
+function TutorialTapFinger({ x, y, cell }: { x: number; y: number; cell: number }) {
+  const [press] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(240),
+        Animated.timing(press, {
+          toValue: 1,
+          duration: 380,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: nativeDriver,
+        }),
+        Animated.timing(press, {
+          toValue: 0,
+          duration: 260,
+          useNativeDriver: nativeDriver,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [press]);
+  const size = Math.max(40, cell * 1.15);
+  return (
+    <View
+      pointerEvents="none"
+      style={{ position: 'absolute', left: x, top: y, width: cell, height: cell, zIndex: 35 }}
+    >
+      <Animated.View
+        style={{
+          position: 'absolute',
+          left: cell / 2 - 18,
+          top: cell / 2 - 18,
+          width: 36,
+          height: 36,
+          borderRadius: 18,
+          borderWidth: 3,
+          borderColor: '#FFE169',
+          opacity: press.interpolate({ inputRange: [0, 0.65, 1], outputRange: [0, 0.25, 0.85] }),
+          transform: [{ scale: press.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1.4] }) }],
+        }}
+      />
+      <Animated.Text
+        style={{
+          position: 'absolute',
+          left: cell * 0.14,
+          top: cell * 0.18,
+          fontSize: size,
+          transform: [
+            { translateY: press.interpolate({ inputRange: [0, 1], outputRange: [-6, 8] }) },
+            { scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.88] }) },
+          ],
+        }}
+      >
+        👆
+      </Animated.Text>
     </View>
   );
 }

@@ -52,7 +52,7 @@
     "web": "expo start --web",
     "server": "node --env-file-if-exists=.env server/index.js",
     "db": "node server/db.js",
-    "test": "tsx src/game/engine.test.ts && tsx src/game/bot.test.ts && tsx src/game/botDuel.test.ts && tsx src/game/speedRace.test.ts && node src/net/watchLink.test.js && node server/raceBoard.test.js && node server/leaderboard.test.js && node server/db.test.js && node server/admobRewards.test.js",
+    "test": "tsx src/game/engine.test.ts && tsx src/game/bot.test.ts && tsx src/game/botDuel.test.ts && tsx src/game/speedRace.test.ts && tsx src/game/dailyBlitzThemeRotation.test.ts && tsx src/onboarding/onboarding.test.ts && node src/net/watchLink.test.js && node server/raceBoard.test.js && node server/leaderboard.test.js && node server/db.test.js && node server/admobRewards.test.js",
     "lint": "expo lint",
     "android:verify-aab": "powershell -ExecutionPolicy Bypass -File ./scripts/Verify-ReleaseAabManifest.ps1"
   },

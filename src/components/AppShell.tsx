@@ -82,6 +82,10 @@ import { SfxPressable as Pressable } from './SfxPressable';
 import { SharedDuel } from './SharedDuel';
 import { SpeedRace } from './SpeedRace';
 import { io, type Socket } from 'socket.io-client';
+import { OnboardingProvider, TutorialTarget, useOnboarding } from '../onboarding/context';
+import { OnboardingOverlay } from '../onboarding/OnboardingOverlay';
+import { TUTORIAL_THEME_1, TUTORIAL_THEME_2 } from '../onboarding/steps';
+import { ONBOARDING_STEP_COUNT } from '../onboarding/types';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
 import { shareRoomInvite } from '../net/roomInvite';
 import { showMultiplayerInterstitialIfDue } from '../ads/showMultiplayerInterstitial';
@@ -157,7 +161,17 @@ const HOLIDAY_PALETTES: Partial<Record<HolidayTheme, (typeof PALETTE)['paper']>>
 };
 
 export function AppShell() {
+  const { user } = useSession();
+  return (
+    <OnboardingProvider userId={user?.id}>
+      <AppShellInner />
+    </OnboardingProvider>
+  );
+}
+
+function AppShellInner() {
   const progress = useProgress();
+  const onboarding = useOnboarding();
   const { width } = useWindowDimensions();
   const wide = width >= 768;
   const spacious = width >= 600 && width < 768;
@@ -246,6 +260,9 @@ export function AppShell() {
   }
 
   function go(next: ScreenName, dir = 1) {
+    if (next === 'settings' && onboarding.active && onboarding.step === 4) {
+      onboarding.markSettingsEntered();
+    }
     if (next === screen || screenTransitionRef.current) return;
     screenTransitionRef.current = true;
     Animated.timing(fade, { toValue: 0, duration: 120, useNativeDriver: nativeDriver }).start(({ finished }) => {
@@ -296,25 +313,78 @@ export function AppShell() {
     if (index >= 0) {
       Animated.spring(pill, { toValue: index, useNativeDriver: nativeDriver, speed: 16, bounciness: 8 }).start();
     }
+    const onboardingThemeView =
+      onboarding.active && (onboarding.step === 2 || onboarding.step === 3);
     Animated.spring(navY, {
-      toValue: screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? 140 : 0,
+      toValue:
+        onboardingThemeView || screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race'
+          ? 140
+          : 0,
       useNativeDriver: nativeDriver,
       speed: 14,
       bounciness: 4,
     }).start();
-  }, [navY, pill, screen]);
+  }, [navY, onboarding.active, onboarding.step, pill, screen]);
 
   useEffect(() => {
+    if (!onboarding.hydrated || onboarding.active) return;
     if (screen !== 'home' || dailyFlowPromptedRef.current) return;
     const timer = setTimeout(() => {
-      if (dailyFlowPromptedRef.current) return;
+      if (dailyFlowPromptedRef.current || onboarding.active) return;
       dailyFlowPromptedRef.current = true;
       const current = readProgress();
       const today = todayKey();
       if (current.claimed !== today || !current.dailyDone.includes(today)) setGiftOpen(true);
     }, 0);
     return () => clearTimeout(timer);
-  }, [progress.claimed, progress.dailyDone, screen]);
+  }, [onboarding.active, onboarding.hydrated, progress.claimed, progress.dailyDone, screen]);
+
+  useEffect(() => {
+    if (!onboarding.active) return;
+    const timer = setTimeout(() => {
+      if (onboarding.step === 0 && screen !== 'home') {
+        setScreen('home');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 1 && !onboarding.completion.enteredRegularGame && screen !== 'home') {
+        setScreen('home');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 1 && onboarding.completion.enteredRegularGame && (screen !== 'game' || daily)) {
+        setDaily(false);
+        setScreen('game');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 4 && !onboarding.completion.enteredSettings && screen === 'game') {
+        setScreen('home');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 4 && onboarding.completion.enteredSettings && screen !== 'settings') {
+        setScreen('settings');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 5 && !onboarding.completion.enteredMultiplayer && screen !== 'home') {
+        setScreen('home');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 5 && onboarding.completion.enteredMultiplayer && screen !== 'multiplayer') {
+        setScreen('multiplayer');
+        slide.setValue(0);
+        fade.setValue(1);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [
+    daily,
+    fade,
+    onboarding.active,
+    onboarding.completion.enteredMultiplayer,
+    onboarding.completion.enteredRegularGame,
+    onboarding.completion.enteredSettings,
+    onboarding.step,
+    screen,
+    slide,
+  ]);
 
   useEffect(() => {
     if (sheet !== 'win' || !daily || streakEarned) return;
@@ -345,10 +415,23 @@ export function AppShell() {
       fade.setValue(1);
       setScreen('game');
     }
+    if (!isDaily && onboarding.active && (onboarding.step === 0 || onboarding.step === 1)) {
+      onboarding.markRegularGameEntered();
+      if (onboarding.step === 0) onboarding.goToStep(1);
+    }
   }
 
   /** After a clear, always open the next level (unlock first if needed). */
   function advanceAfterWin() {
+    if (onboarding.active && !daily && (onboarding.step === 1 || levelNumber === 1)) {
+      // Never advance into Level 2 during onboarding — jump straight to Daily Blitz: Stranger Things.
+      setShowStreakEarned(false);
+      setStreakEarned(null);
+      setSheet(null);
+      onboarding.markRegularGameEntered();
+      onboarding.goToStep(2);
+      return;
+    }
     if (streakEarned) {
       setSheet(null);
       setShowStreakEarned(true);
@@ -363,6 +446,13 @@ export function AppShell() {
     if (daily) {
       setSheet(null);
       go('daily', -1);
+      return;
+    }
+    if (onboarding.active && (onboarding.step === 1 || levelNumber === 1)) {
+      // After clearing the Regular Game tutorial level, advance straight into Daily Blitz: Stranger Things.
+      setSheet(null);
+      onboarding.markRegularGameEntered();
+      onboarding.goToStep(2);
       return;
     }
     if (levelNumber >= SOLO_LEVEL_COUNT) {
@@ -384,14 +474,98 @@ export function AppShell() {
   }
 
   function playDuel() {
+    if (onboarding.active && onboarding.step === 5) {
+      onboarding.markMultiplayerEntered();
+    }
     setPrev(screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? prev : screen);
     go('multiplayer', 1);
   }
 
+  const onboardingThemePreview = onboarding.active
+    ? onboarding.step === 2
+      ? {
+          themeId: TUTORIAL_THEME_1.id, // Stranger Things
+          onInteract: onboarding.markStrangerInteracted,
+          onBoardClear: () => {
+            onboarding.markStrangerInteracted();
+            onboarding.goToStep(3);
+          },
+        }
+      : onboarding.step === 3
+        ? {
+            themeId: TUTORIAL_THEME_2.id, // Festival
+            onInteract: onboarding.markFestivalInteracted,
+            onBoardClear: () => {
+              onboarding.markFestivalInteracted();
+              onboarding.goToStep(4);
+            },
+          }
+        : null
+    : null;
+
+  const onboardingResumeBanner =
+    onboarding.paused && screen === 'home' ? (
+      <View
+        style={{
+          marginHorizontal: 18,
+          marginTop: 8,
+          marginBottom: 4,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderRadius: 16,
+          backgroundColor: palette.ink,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+        }}
+      >
+        <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 13, flex: 1 }}>
+          Tutorial paused · Step {onboarding.step + 1} of {ONBOARDING_STEP_COUNT}
+        </Text>
+        <Pressable accessibilityRole="button" onPress={onboarding.resume} style={{ backgroundColor: palette.acc, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 }}>
+          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Resume</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={onboarding.skipTutorial} hitSlop={8}>
+          <Text style={{ color: palette.paper, opacity: 0.78, fontWeight: '700', fontSize: 12 }}>Skip</Text>
+        </Pressable>
+      </View>
+    ) : null;
+
+  const onboardingOverlayNode = (
+    <OnboardingOverlay
+      currentScreen={screen}
+      isDailyGame={daily}
+      onFinishHome={() => {
+        onboarding.finishTutorial();
+        setScreen('home');
+        slide.setValue(0);
+        fade.setValue(1);
+      }}
+      onStartPlaying={() => {
+        onboarding.finishTutorial();
+        play(Math.min(progress.lv, SOLO_LEVEL_COUNT), false);
+      }}
+    />
+  );
+
   const slot = navW > 0 ? (navW - 14) / TABS.length : 0;
   const shellWidth = wide ? Math.min(width - 48, 1120) : width;
-  const stage = (
+  const stage = onboardingThemePreview ? (
+    <DailyBlitz
+      key={`tutorial-blitz-${onboarding.step}-${onboardingThemePreview.themeId}`}
+      palette={palette}
+      wide={width >= 1080}
+      previewThemeId={onboardingThemePreview.themeId}
+      tutorialMode
+      onTutorialInteract={onboardingThemePreview.onInteract}
+      onTutorialBoardClear={onboardingThemePreview.onBoardClear}
+      onBack={onboarding.prevStep}
+      onComplete={() => 0}
+      onContinue={onboarding.nextStep}
+    />
+  ) : (
     <>
+      {onboardingResumeBanner}
       {screen === 'home' ? (
         <Home
           palette={palette}
@@ -572,7 +746,7 @@ export function AppShell() {
             <View style={{ gap: 6 }}>
               {TABS.map((tab) => {
                 const on = screen === tab;
-                return (
+                const item = (
                   <Pressable
                     key={tab}
                     accessibilityRole="button"
@@ -585,6 +759,14 @@ export function AppShell() {
                     <Text style={{ color: on ? palette.paper : palette.ink, fontWeight: '800', fontSize: 15 }}>{TAB_LABELS[tab]}</Text>
                   </Pressable>
                 );
+                if (tab === 'settings') {
+                  return (
+                    <TutorialTarget key={tab} id="settings-tab">
+                      {item}
+                    </TutorialTarget>
+                  );
+                }
+                return item;
               })}
             </View>
           </View>
@@ -613,6 +795,7 @@ export function AppShell() {
             palette={palette}
             wide
             streakPending={Boolean(streakEarned)}
+            tutorialNextLabel={onboarding.active && !daily && (onboarding.step === 1 || levelNumber === 1) ? 'Next: Stranger Things' : undefined}
             onWinNext={advanceAfterWin}
             onRestart={() => play(levelNumber, daily)}
           />
@@ -663,6 +846,7 @@ export function AppShell() {
           />
         </View>
       </View>
+      {onboardingOverlayNode}
       </SafeAreaView>
     );
   }
@@ -676,7 +860,11 @@ export function AppShell() {
         </Animated.View>
 
         <Animated.View
-          pointerEvents={sheet || screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? 'none' : 'auto'}
+          pointerEvents={
+            onboardingThemePreview || sheet || screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race'
+              ? 'none'
+              : 'auto'
+          }
           style={[styles.nav, { backgroundColor: palette.card, borderColor: palette.soft, transform: [{ translateY: navY }] }]}
           onLayout={(event) => setNavW(event.nativeEvent.layout.width)}
         >
@@ -697,11 +885,21 @@ export function AppShell() {
               },
             ]}
           />
-          {TABS.map((tab, index) => (
-            <Pressable key={tab} accessibilityRole="button" accessibilityLabel={TAB_LABELS[tab]} sfx="option" style={styles.navBtn} onPress={() => go(tab, index >= TABS.indexOf(screen) ? 1 : -1)}>
-              <NavIcon name={tab} color={screen === tab ? palette.paper : palette.mute} />
-            </Pressable>
-          ))}
+          {TABS.map((tab, index) => {
+            const btn = (
+              <Pressable key={tab} accessibilityRole="button" accessibilityLabel={TAB_LABELS[tab]} sfx="option" style={styles.navBtn} onPress={() => go(tab, index >= TABS.indexOf(screen) ? 1 : -1)}>
+                <NavIcon name={tab} color={screen === tab ? palette.paper : palette.mute} />
+              </Pressable>
+            );
+            if (tab === 'settings') {
+              return (
+                <TutorialTarget key={tab} id="settings-tab" style={{ flex: 1 }}>
+                  {btn}
+                </TutorialTarget>
+              );
+            }
+            return btn;
+          })}
         </Animated.View>
 
         {toast ? (
@@ -719,6 +917,7 @@ export function AppShell() {
           coinsEarned={winRewardCoins}
           palette={palette}
           streakPending={Boolean(streakEarned)}
+          tutorialNextLabel={onboarding.active && !daily && (onboarding.step === 1 || levelNumber === 1) ? 'Next: Stranger Things' : undefined}
           onWinNext={advanceAfterWin}
           onRestart={() => play(levelNumber, daily)}
         />
@@ -769,6 +968,7 @@ export function AppShell() {
           onCancel={() => setHubLeaveAsk(false)}
         />
       </View>
+      {onboardingOverlayNode}
     </SafeAreaView>
   );
 }
@@ -789,6 +989,7 @@ function ResultSheet({
   palette,
   wide = false,
   streakPending = false,
+  tutorialNextLabel,
   onWinNext,
   onRestart,
 }: {
@@ -801,6 +1002,7 @@ function ResultSheet({
   palette: (typeof PALETTE)['paper'];
   wide?: boolean;
   streakPending?: boolean;
+  tutorialNextLabel?: string;
   onWinNext: () => void;
   onRestart: () => void;
 }) {
@@ -817,7 +1019,7 @@ function ResultSheet({
   const kind = sheet ?? shown;
   const won = kind === 'win';
   const clearedSolo = !daily && levelNumber >= SOLO_LEVEL_COUNT;
-  const continueLabel = streakPending ? 'View streak' : soloWinContinueLabel(levelNumber, daily, clearedSolo);
+  const continueLabel = tutorialNextLabel ?? (streakPending ? 'View streak' : soloWinContinueLabel(levelNumber, daily, clearedSolo));
   const autoAdvanceLevel = won && !daily && levelNumber > 0 && levelNumber < SOLO_LEVEL_COUNT;
   const [autoSec, setAutoSec] = useState(0);
   const autoCancelledRef = useRef(false);
@@ -1141,9 +1343,11 @@ function Home({
             </Text>
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-            <Pressable accessibilityRole="button" onPress={onPlay} style={[desk.play, { backgroundColor: '#2F6BFF' }]}>
-              <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? 'Play again' : `Play level ${Math.min(progress.lv, SOLO_LEVEL_COUNT)}`}</Text>
-            </Pressable>
+            <TutorialTarget id="home-play">
+              <Pressable accessibilityRole="button" onPress={onPlay} style={[desk.play, { backgroundColor: '#2F6BFF' }]}>
+                <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? 'Play again' : `Play level ${Math.min(progress.lv, SOLO_LEVEL_COUNT)}`}</Text>
+              </Pressable>
+            </TutorialTarget>
             <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" onPress={() => router.push('/leaderboard')} style={[desk.play, { backgroundColor: palette.card }]}>
               <Text style={[styles.ctaText, { color: palette.ink }]}>🏆 Leaderboard</Text>
             </Pressable>
@@ -1170,18 +1374,20 @@ function Home({
             <Text style={[desk.statNum, { color: palette.ink }]}>{done ? 'Done' : 'Open'}</Text>
             <Text style={{ color: palette.mute, fontWeight: '700' }}>{done ? 'Come back tomorrow' : 'One board for today'}</Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Multiplayer"
-            onPress={onRace}
-            style={[desk.wideCard, { backgroundColor: palette.acc, borderColor: palette.soft }]}
-          >
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
-              <Text style={{ color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>1v1 or Two player</Text>
-            </View>
-            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
-          </Pressable>
+          <TutorialTarget id="multiplayer-button">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Multiplayer"
+              onPress={onRace}
+              style={[desk.wideCard, { backgroundColor: palette.acc, borderColor: palette.soft }]}
+            >
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
+                <Text style={{ color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>1v1 or Two player</Text>
+              </View>
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
+            </Pressable>
+          </TutorialTarget>
         </View>
       </View>
     );
@@ -1228,10 +1434,12 @@ function Home({
               <Text style={styles.tileMark}>📅</Text>
               {done ? <Text style={{ color: palette.ink, fontWeight: '800' }}>✓</Text> : <View style={[styles.dot, { backgroundColor: palette.acc }]} />}
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Multiplayer" onPress={onRace} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={styles.tileMark}>👥</Text>
-              <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>2</Text>
-            </Pressable>
+            <TutorialTarget id="multiplayer-button" style={{ flex: 1 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Multiplayer" onPress={onRace} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+                <Text style={styles.tileMark}>👥</Text>
+                <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>2</Text>
+              </Pressable>
+            </TutorialTarget>
             <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" onPress={() => router.push('/leaderboard')} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
               <Text style={styles.tileMark}>🏆</Text>
               <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>Today</Text>
@@ -1239,9 +1447,11 @@ function Home({
           </View>
         </Rise>
         <Rise index={5}>
-          <Pressable accessibilityRole="button" onPress={onPlay} style={[styles.cta, { backgroundColor: '#2F6BFF' }]}>
-            <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? '↺' : 'Play'}</Text>
-          </Pressable>
+          <TutorialTarget id="home-play">
+            <Pressable accessibilityRole="button" onPress={onPlay} style={[styles.cta, { backgroundColor: '#2F6BFF' }]}>
+              <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? '↺' : 'Play'}</Text>
+            </Pressable>
+          </TutorialTarget>
         </Rise>
       </View>
     </ScrollView>

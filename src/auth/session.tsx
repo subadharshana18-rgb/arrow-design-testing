@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { io } from 'socket.io-client';
 
 import { createAccount, credentialRecord, deleteAccount as removeStoredAccount, matchAccount, nameChangeRecord, playAsGuest, renameUser, setUsername, signInWithGoogle, type AuthFailure, type Role, type User } from './accounts';
+import { clearOnboardingRecord, markOnboardingEligible } from '../onboarding/storage';
 import { activateProgress, clearUserProgress, grantSignupCoins, markJoined } from '../progress';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
 import { deviceStore, SESSION_KEY, useStorageState } from './storage';
@@ -340,6 +341,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
           await removeStoredAccount(deviceStore, result.user);
           return 'blocked';
         }
+        await markOnboardingEligible(deviceStore, result.user.id);
         setSession(JSON.stringify(result.user));
         return null;
       },
@@ -348,6 +350,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
         if ('error' in result) return result.error;
         const access = await syncPlayer(result.user, 'guest');
         if (access === 'blocked') return 'blocked';
+        if (result.created) await markOnboardingEligible(deviceStore, result.user.id);
         setSession(JSON.stringify(result.user));
         return null;
       },
@@ -365,6 +368,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
         }
         const access = await syncPlayer(nextUser, 'google');
         if (access === 'blocked') return 'blocked';
+        if (result.created) await markOnboardingEligible(deviceStore, nextUser.id);
         // Bootstrap admin / super emails open the admin desk with Google (no password).
         if (access && typeof access === 'object') {
           setSession(JSON.stringify(access.user));
@@ -389,6 +393,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
         const result = await removeStoredAccount(deviceStore, user);
         if ('error' in result) return result.error;
         await releaseUsername(user.id);
+        await clearOnboardingRecord(deviceStore, user.id);
         clearUserProgress(user.id);
         setSession(null);
         return null;

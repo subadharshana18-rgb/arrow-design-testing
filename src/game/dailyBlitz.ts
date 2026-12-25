@@ -1,4 +1,15 @@
 export const DAILY_BLITZ_BOARD_COUNT = 10;
+export const DAILY_BLITZ_THEME_LIST = [
+  { id: 'festival', label: 'Festival', accent: '#FFE169' },
+  { id: 'stranger-things', label: 'Stranger Things', accent: '#EF4444' },
+  { id: 'egypt-vault', label: 'Egypt Vault', accent: '#FBBF24' },
+  { id: 'night-beach', label: 'Night Beach', accent: '#22D3EE' },
+  { id: 'knot-lock', label: 'Black Flag Rigging', accent: '#F59E0B' },
+  { id: 'deep-space', label: 'Deep Space', accent: '#38BDF8' },
+  { id: 'dreamland', label: 'Dreamland', accent: '#F472B6' },
+] as const;
+export type DailyBlitzThemeId = (typeof DAILY_BLITZ_THEME_LIST)[number]['id'];
+export type DailyBlitzThemeMeta = (typeof DAILY_BLITZ_THEME_LIST)[number];
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 // Local midnight start of the seven-theme cycle.
 const THEME_ROTATION_START_LOCAL_MS = new Date(2026, 11, 16, 0, 0, 0, 0).getTime();
