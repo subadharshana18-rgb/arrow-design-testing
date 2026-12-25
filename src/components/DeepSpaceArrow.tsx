@@ -189,18 +189,16 @@ export function DeepSpaceArrow({
             x2="34"
             y2="0"
           >
-            {hit ? (
-              <>
-                <Stop offset="0" stopColor="#f43f5e" />
-                <Stop offset="1" stopColor="#ffe4e6" />
-              </>
-            ) : (
-              <>
-                <Stop offset="0" stopColor="#e879f9" />
-                <Stop offset="0.45" stopColor="#fb923c" />
-                <Stop offset="1" stopColor="#fef08a" />
-              </>
-            )}
+            {hit
+              ? [
+                  <Stop key="hit-start" offset="0" stopColor="#f43f5e" />,
+                  <Stop key="hit-end" offset="1" stopColor="#ffe4e6" />,
+                ]
+              : [
+                  <Stop key="space-start" offset="0" stopColor="#e879f9" />,
+                  <Stop key="space-middle" offset="0.45" stopColor="#fb923c" />,
+                  <Stop key="space-end" offset="1" stopColor="#fef08a" />,
+                ]}
           </LinearGradient>
           <RadialGradient
             id={flareGradientId}

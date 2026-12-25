@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform } from 'react-native';
 import Svg, { Circle, Defs, G, Path, RadialGradient, Stop } from 'react-native-svg';
 
-import { CLASSIC_ARROW_STYLE } from '../game/arrowStyles';
+import { CLASSIC_ARROW_STYLE, type ArrowVisualStyle } from '../game/arrowStyles';
 import { DELTA } from '../game/types';
 import type { Arrow, Cell } from '../game/types';
 
@@ -14,7 +14,7 @@ type Props = {
   color: string;
   frozen?: boolean;
   travel?: number;
-  arrowStyle?: object; // kept so old callers still compile; not used now
+  arrowStyle?: ArrowVisualStyle;
   revealDelayMs?: number;
   revealKey?: string | number;
 };
