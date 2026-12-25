@@ -183,6 +183,7 @@ export function AppShell() {
   const [levelNumber, setLevelNumber] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [daily, setDaily] = useState(false);
+  const [dailyBlitzPractice, setDailyBlitzPractice] = useState(false);
   const [toast, setToast] = useState('');
   const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
   const [resultStars, setResultStars] = useState(3);
@@ -348,6 +349,7 @@ export function AppShell() {
     setPrev(screen === 'game' ? prev : screen);
     setLevelNumber(level);
     setDaily(isDaily);
+    setDailyBlitzPractice(false);
     setAttempt((current) => current + 1);
     setShowStreakEarned(false);
     setStreakEarned(null);
@@ -358,6 +360,23 @@ export function AppShell() {
       fade.setValue(1);
       setScreen('game');
     }
+  }
+
+  function playDailyBlitzTheme(theme: DailyBlitzThemeName) {
+    if (screenTransitionRef.current) return;
+    patchProgress({ dailyBlitzTheme: theme });
+    setPrev(screen === 'game' ? prev : screen);
+    setLevelNumber(9);
+    setDaily(true);
+    setDailyBlitzPractice(true);
+    setAttempt((current) => current + 1);
+    setShowStreakEarned(false);
+    setStreakEarned(null);
+    setSheet(null);
+    setResultStars(3);
+    slide.setValue(0);
+    fade.setValue(1);
+    setScreen('game');
   }
 
   /** After a clear, always open the next level (unlock first if needed). */
@@ -428,15 +447,17 @@ export function AppShell() {
       ) : null}
       {screen === 'daily' ? <Daily palette={palette} wide={wide} progress={progress} onPlay={() => play(9, true)} /> : null}
       {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
-      {screen === 'settings' ? <Settings palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
+      {screen === 'settings' ? <Settings palette={palette} wide={wide} progress={progress} onToast={showToast} onPlayBlitzTheme={playDailyBlitzTheme} /> : null}
       {screen === 'game' && daily ? (
         <DailyBlitz
           key={`daily-blitz-${attempt}`}
           palette={palette}
           dailyBlitzTheme={progress.dailyBlitzTheme}
+          practice={dailyBlitzPractice}
           wide={width >= 1080}
-          onBack={() => go(prev === 'game' ? 'daily' : prev, -1)}
+          onBack={() => go(prev === 'game' ? (dailyBlitzPractice ? 'settings' : 'daily') : prev, -1)}
           onComplete={(result) => {
+            if (dailyBlitzPractice) return 0;
             const reward = dailyChallengeReward(readProgress(), new Date(), result.coinsEarned);
             if (!reward) return 0;
             patchProgress({
@@ -458,7 +479,7 @@ export function AppShell() {
               return;
             }
             setStreakEarned(null);
-            go('daily', -1);
+            go(dailyBlitzPractice ? prev : 'daily', -1);
           }}
         />
       ) : null}
@@ -1688,11 +1709,13 @@ function Settings({
   palette,
   progress,
   onToast,
+  onPlayBlitzTheme,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   progress: ReturnType<typeof useProgress>;
   onToast: (message: string) => void;
+  onPlayBlitzTheme: (theme: DailyBlitzThemeName) => void;
   wide?: boolean;
 }) {
   const router = useRouter();
@@ -1844,7 +1867,7 @@ function Settings({
             </View>
             <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
               <Text style={{ color: palette.mute, fontWeight: '800' }}>Daily Blitz theme</Text>
-              <Text style={{ color: palette.mute, fontWeight: '600' }}>Changes the Blitz board, arrows, background, and sounds.</Text>
+              <Text style={{ color: palette.mute, fontWeight: '600' }}>Tap any unlocked theme to play it. Replay and explore all four whenever you like.</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                 {DAILY_BLITZ_THEMES.map((theme) => {
                   const selected = progress.dailyBlitzTheme === theme.name;
@@ -1852,14 +1875,14 @@ function Settings({
                     <Pressable
                       key={theme.name}
                       accessibilityRole="button"
-                      accessibilityLabel={`${theme.label} Daily Blitz theme`}
+                      accessibilityLabel={`Play ${theme.label} Daily Blitz theme`}
                       accessibilityState={{ selected }}
                       sfx="option"
-                      onPress={() => patchProgress({ dailyBlitzTheme: theme.name })}
+                      onPress={() => onPlayBlitzTheme(theme.name)}
                       style={[desk.packCard, { flexBasis: 112, minWidth: 100, minHeight: 100, padding: 14, backgroundColor: theme.swatch, borderColor: selected ? palette.ink : palette.soft, borderWidth: selected ? 3 : 1 }]}
                     >
                       <Text style={{ color: theme.ink, fontWeight: '800' }}>{theme.label}</Text>
-                      <Text style={{ color: theme.ink, fontWeight: '700' }}>{selected ? 'Selected' : 'Use'}</Text>
+                      <Text style={{ color: theme.ink, fontWeight: '700' }}>{selected ? 'Selected · Play' : 'Play'}</Text>
                     </Pressable>
                   );
                 })}
@@ -2039,7 +2062,7 @@ function Settings({
       </View>
       <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Daily Blitz theme</Text>
       <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>
-        Changes the Blitz board, arrows, background, and sounds.
+        Tap any unlocked theme to play it. Replay and explore all four whenever you like.
       </Text>
       <View style={[styles.tileRow, { flexWrap: 'wrap' }]}>
         {DAILY_BLITZ_THEMES.map((theme) => {
@@ -2048,14 +2071,15 @@ function Settings({
             <Pressable
               key={theme.name}
               accessibilityRole="button"
-              accessibilityLabel={`${theme.label} Daily Blitz theme`}
+              accessibilityLabel={`Play ${theme.label} Daily Blitz theme`}
               accessibilityState={{ selected }}
               sfx="option"
-              onPress={() => patchProgress({ dailyBlitzTheme: theme.name })}
+              onPress={() => onPlayBlitzTheme(theme.name)}
               style={[styles.tile, { flexBasis: '28%', flexGrow: 1, minWidth: 96, minHeight: 104, backgroundColor: theme.swatch, borderColor: selected ? palette.ink : palette.soft, borderWidth: selected ? 3 : 1 }]}
             >
               <Text style={{ fontSize: 16, color: theme.ink }}>{selected ? '✓' : ''}</Text>
               <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 12, textAlign: 'center' }}>{theme.label}</Text>
+              <Text style={{ color: theme.ink, fontWeight: '700', fontSize: 11 }}>{selected ? 'Selected · Play' : 'Play'}</Text>
             </Pressable>
           );
         })}

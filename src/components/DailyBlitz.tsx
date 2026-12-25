@@ -388,6 +388,7 @@ export type DailyBlitzResult = {
 type Props = {
   palette: { paper: string; ink: string; mute: string; soft: string; acc: string; card: string };
   dailyBlitzTheme: DailyBlitzThemeName;
+  practice?: boolean;
   wide: boolean;
   onBack: () => void;
   onComplete: (result: DailyBlitzResult) => number;
@@ -468,6 +469,7 @@ function buildBoardCrackers(
 export function DailyBlitz({
   palette,
   dailyBlitzTheme,
+  practice = false,
   wide,
   onBack,
   onComplete,
@@ -970,7 +972,7 @@ export function DailyBlitz({
         showsVerticalScrollIndicator={false}
       >
         <Pressable accessibilityRole="button" onPress={onContinue} style={[styles.backButton, { backgroundColor: palette.soft }]}>
-          <Text style={{ color: palette.ink, fontWeight: '800' }}>← Daily</Text>
+          <Text style={{ color: palette.ink, fontWeight: '800' }}>{practice ? '← Settings' : '← Daily'}</Text>
         </Pressable>
         <Animated.View
           style={[
@@ -979,7 +981,7 @@ export function DailyBlitz({
           ]}
         >
           <Text style={styles.celebrationEmoji}>{result.completed ? '🎉' : '💪'}</Text>
-          <Text style={[styles.eyebrow, { color: palette.acc }]}>DAILY BLITZ</Text>
+          <Text style={[styles.eyebrow, { color: palette.acc }]}>{practice ? 'PRACTICE BLITZ' : 'DAILY BLITZ'}</Text>
           <Text style={[styles.resultTitle, { color: palette.ink }]}>
             {result.completed ? `All ${DAILY_BLITZ_BOARD_COUNT} boards cleared!` : 'Run over'}
           </Text>
@@ -1006,38 +1008,46 @@ export function DailyBlitz({
               <Text style={[styles.statLabel, { color: palette.mute }]}>PENALTIES</Text>
             </View>
           </View>
-          <View style={[styles.rewardBox, { backgroundColor: palette.soft }]}>
-            <Text style={[styles.rewardAmount, { color: palette.ink }]}>+{result.coinsEarned} 🪙</Text>
-            <Text style={[styles.rewardCaption, { color: palette.mute }]}>
-              {result.completed
-                ? result.coinsEarned > 0
-                  ? 'Daily reward earned'
-                  : 'Today’s daily reward was already claimed'
-                : `Clear all ${DAILY_BLITZ_BOARD_COUNT} boards to earn a grade reward`}
-            </Text>
-          </View>
-          <View style={styles.tiers}>
-            {(['S', 'A', 'B', 'C'] as const).map((grade) => (
-              <View
-                key={grade}
-                style={[
-                  styles.tier,
-                  { backgroundColor: palette.paper },
-                  result.grade === grade && result.completed
-                    ? { borderColor: palette.acc, backgroundColor: palette.card }
-                    : { borderColor: palette.soft },
-                ]}
-              >
-                <Text style={[styles.tierGrade, { color: palette.ink }]}>{grade}</Text>
-                <Text style={[styles.tierReward, { color: palette.mute }]}>{DAILY_BLITZ_REWARDS[grade]} 🪙</Text>
+          {practice ? (
+            <View style={[styles.rewardBox, { backgroundColor: palette.soft }]}>
+              <Text style={[styles.rewardCaption, { color: palette.mute }]}>Practice mode · replay any theme whenever you like</Text>
+            </View>
+          ) : (
+            <>
+              <View style={[styles.rewardBox, { backgroundColor: palette.soft }]}>
+                <Text style={[styles.rewardAmount, { color: palette.ink }]}>+{result.coinsEarned} 🪙</Text>
+                <Text style={[styles.rewardCaption, { color: palette.mute }]}>
+                  {result.completed
+                    ? result.coinsEarned > 0
+                      ? 'Daily reward earned'
+                      : 'Today’s daily reward was already claimed'
+                    : `Clear all ${DAILY_BLITZ_BOARD_COUNT} boards to earn a grade reward`}
+                </Text>
               </View>
-            ))}
-          </View>
+              <View style={styles.tiers}>
+                {(['S', 'A', 'B', 'C'] as const).map((grade) => (
+                  <View
+                    key={grade}
+                    style={[
+                      styles.tier,
+                      { backgroundColor: palette.paper },
+                      result.grade === grade && result.completed
+                        ? { borderColor: palette.acc, backgroundColor: palette.card }
+                        : { borderColor: palette.soft },
+                    ]}
+                  >
+                    <Text style={[styles.tierGrade, { color: palette.ink }]}>{grade}</Text>
+                    <Text style={[styles.tierReward, { color: palette.mute }]}>{DAILY_BLITZ_REWARDS[grade]} 🪙</Text>
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
           <Pressable accessibilityRole="button" onPress={replay} style={[styles.primaryButton, { backgroundColor: palette.ink }]}>
             <Text style={[styles.primaryText, { color: palette.paper }]}>Play again</Text>
           </Pressable>
           <Pressable accessibilityRole="button" onPress={onContinue} style={styles.secondaryButton}>
-            <Text style={[styles.secondaryText, { color: palette.mute }]}>Back to daily</Text>
+            <Text style={[styles.secondaryText, { color: palette.mute }]}>{practice ? 'Back to settings' : 'Back to daily'}</Text>
           </Pressable>
         </Animated.View>
       </ScrollView>
@@ -1065,8 +1075,10 @@ export function DailyBlitz({
           <Text style={{ color: '#FFE169', fontWeight: '800', fontSize: 18 }}>←</Text>
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <Text style={[styles.title, { color: '#FFFDF5' }]}>Daily Blitz</Text>
-          <Text style={[styles.subtitle, { color: '#FFD166' }]}>Clear {DAILY_BLITZ_BOARD_COUNT} arrow boards</Text>
+          <Text style={[styles.title, { color: '#FFFDF5' }]}>{practice ? `${activeTheme.label} Practice` : 'Daily Blitz'}</Text>
+          <Text style={[styles.subtitle, { color: '#FFD166' }]}>
+            {practice ? 'Explore this theme · replay anytime' : `Clear ${DAILY_BLITZ_BOARD_COUNT} arrow boards`}
+          </Text>
         </View>
         <View style={styles.noHints}>
           <Text style={styles.noHintsText}>NO HINTS</Text>
@@ -1190,7 +1202,7 @@ export function DailyBlitz({
         cardColor={palette.card}
         inkColor={palette.ink}
         softColor={palette.soft}
-        detail="Your current Daily Blitz run will not be saved."
+        detail={practice ? 'Your practice run will end. You can play any theme again from Settings.' : 'Your current Daily Blitz run will not be saved.'}
         onLeave={onBack}
         onCancel={() => setLeaveAsk(false)}
       />
