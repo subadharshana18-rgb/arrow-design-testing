@@ -139,12 +139,6 @@ const DAILY_BLITZ_THEMES: { name: DailyBlitzThemeName; label: string; swatch: st
   { name: 'night-beach', label: 'Night Beach', swatch: '#082F49', ink: '#ECFEFF' },
   { name: 'dreamland', label: 'Dreamland', swatch: '#4A1D61', ink: '#FDF2F8' },
 ];
-const LOCKED_DAILY_BLITZ_THEMES = [
-  { label: 'Egypt Vault', swatch: '#3B2B12', ink: '#FEF3C7' },
-  { label: 'Knotlock', swatch: '#292018', ink: '#FDE68A' },
-  { label: 'Deep Space', swatch: '#111827', ink: '#E0F2FE' },
-];
-
 const PALETTE = {
   paper: { paper: '#F6F3EC', ink: '#16161A', mute: '#8D8A82', soft: '#E9E5DA', acc: '#FF5A3C', card: '#FFFDF8' },
   ink: { paper: '#111114', ink: '#F1EFE8', mute: '#77756E', soft: '#26262B', acc: '#FF5A3C', card: '#1A1A1F' },
@@ -1863,16 +1857,6 @@ function Settings({
                     </Pressable>
                   );
                 })}
-                {LOCKED_DAILY_BLITZ_THEMES.map((theme) => (
-                  <View
-                    key={theme.label}
-                    accessibilityLabel={`${theme.label} Daily Blitz theme locked`}
-                    style={[desk.packCard, { flexBasis: 112, minWidth: 100, minHeight: 100, padding: 14, backgroundColor: theme.swatch, borderColor: palette.soft, opacity: 0.5 }]}
-                  >
-                    <Text style={{ color: theme.ink, fontWeight: '800' }}>{theme.label}</Text>
-                    <Text style={{ color: theme.ink, fontWeight: '700' }}>🔒 Locked</Text>
-                  </View>
-                ))}
               </View>
             </View>
             <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
@@ -2059,16 +2043,6 @@ function Settings({
             </Pressable>
           );
         })}
-        {LOCKED_DAILY_BLITZ_THEMES.map((theme) => (
-          <View
-            key={theme.label}
-            accessibilityLabel={`${theme.label} Daily Blitz theme locked`}
-            style={[styles.tile, { flexBasis: '28%', flexGrow: 1, minWidth: 96, minHeight: 104, backgroundColor: theme.swatch, opacity: 0.5 }]}
-          >
-            <Text style={{ fontSize: 16 }}>🔒</Text>
-            <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 12, textAlign: 'center' }}>{theme.label}</Text>
-          </View>
-        ))}
       </View>
       <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Seasonal theme</Text>
       <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>
