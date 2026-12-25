@@ -127,16 +127,30 @@ const TAB_LABELS: Partial<Record<ScreenName, string>> = {
   shop: 'Shop',
   settings: 'Settings',
 };
-const THEMES: { name: ThemeName; swatch: string; unlock: number }[] = [
-  { name: 'paper', swatch: '#F6F3EC', unlock: 1 },
-  { name: 'ink', swatch: '#111114', unlock: 3 },
-  { name: 'sage', swatch: '#A9C4A6', unlock: 6 },
+const THEMES: { name: ThemeName; label: string; swatch: string; ink: string; unlock?: number; locked?: boolean }[] = [
+  { name: 'paper', label: 'Paper', swatch: '#F6F3EC', ink: '#16161A', unlock: 1 },
+  { name: 'ink', label: 'Ink', swatch: '#111114', ink: '#F1EFE8', unlock: 3 },
+  { name: 'sage', label: 'Sage', swatch: '#A9C4A6', ink: '#1C2B20', unlock: 6 },
+  { name: 'festival', label: 'Festival', swatch: '#FFF4D1', ink: '#5B2638', unlock: 1 },
+  { name: 'stranger-things', label: 'Stranger Things', swatch: '#1C1018', ink: '#F8FAFC', unlock: 1 },
+  { name: 'night-beach', label: 'Night Beach', swatch: '#DDF8FC', ink: '#123A46', unlock: 1 },
+  { name: 'dreamland', label: 'Dreamland', swatch: '#FFF0FA', ink: '#4B285B', unlock: 1 },
+  { name: 'egypt-vault', label: 'Egypt Vault', swatch: '#211B14', ink: '#FDE68A', locked: true },
+  { name: 'knot-lock', label: 'Knotlock', swatch: '#201912', ink: '#F7D27A', locked: true },
+  { name: 'deep-space', label: 'Deep Space', swatch: '#08111F', ink: '#E0F2FE', locked: true },
 ];
 
 const PALETTE = {
   paper: { paper: '#F6F3EC', ink: '#16161A', mute: '#8D8A82', soft: '#E9E5DA', acc: '#FF5A3C', card: '#FFFDF8' },
   ink: { paper: '#111114', ink: '#F1EFE8', mute: '#77756E', soft: '#26262B', acc: '#FF5A3C', card: '#1A1A1F' },
   sage: { paper: '#E3EBE0', ink: '#1C2B20', mute: '#78897B', soft: '#CFDCCB', acc: '#2F9E6B', card: '#EEF4EC' },
+  festival: { paper: '#FFF4D1', ink: '#5B2638', mute: '#8A6571', soft: '#F4DCA7', acc: '#E85D2A', card: '#FFFAE9' },
+  'stranger-things': { paper: '#160D14', ink: '#F8FAFC', mute: '#BAA8B3', soft: '#3A1D2B', acc: '#EF4444', card: '#24131E' },
+  'night-beach': { paper: '#DDF8FC', ink: '#123A46', mute: '#5C7D85', soft: '#BFEAF0', acc: '#0891B2', card: '#F2FDFF' },
+  dreamland: { paper: '#FFF0FA', ink: '#4B285B', mute: '#8A7195', soft: '#F0D8EF', acc: '#D946EF', card: '#FFF9FE' },
+  'egypt-vault': { paper: '#211B14', ink: '#FDE68A', mute: '#C4A969', soft: '#45351C', acc: '#F59E0B', card: '#302619' },
+  'knot-lock': { paper: '#201912', ink: '#F7D27A', mute: '#B39A70', soft: '#44321E', acc: '#D99527', card: '#2D2318' },
+  'deep-space': { paper: '#08111F', ink: '#E0F2FE', mute: '#91A7BC', soft: '#1D2C40', acc: '#38BDF8', card: '#101D2D' },
 };
 const HOLIDAY_PALETTES: Partial<Record<HolidayTheme, (typeof PALETTE)['paper']>> = {
   christmas: {
@@ -551,14 +565,7 @@ export function AppShell() {
   }
 
   if (wide) {
-    const canvas =
-      progress.holidayTheme !== 'off'
-        ? palette.paper
-        : progress.theme === 'ink'
-          ? '#0C0C0F'
-          : progress.theme === 'sage'
-            ? '#D5E2D2'
-            : '#E6E0D4';
+    const canvas = palette.paper;
     const player =
       user?.guest && !user.nameChange ? `Guest ${user.id}` : user ? user.nameChange || user.name : 'Player';
     return (
@@ -1583,9 +1590,9 @@ function Shop({
           ))}
         </View>
         <Text style={[styles.section, { color: palette.mute, marginTop: 8 }]}>Themes</Text>
-        <View style={desk.packRow}>
+        <View style={[desk.packRow, { flexWrap: 'wrap' }]}>
           {THEMES.map((theme) => {
-            const locked = !freePlay && progress.lv < theme.unlock;
+            const locked = Boolean(theme.locked) || (!freePlay && theme.unlock !== undefined && progress.lv < theme.unlock);
             const equipped = progress.theme === theme.name;
             return (
               <Pressable
@@ -1595,16 +1602,16 @@ function Shop({
                 sfx="option"
                 onPress={() => {
                   if (locked) {
-                    onToast(`Reach level ${theme.unlock} to unlock`);
+                    onToast(theme.locked ? 'This theme is coming soon' : `Reach level ${theme.unlock} to unlock`);
                     return;
                   }
                   patchProgress({ theme: theme.name });
                 }}
-                style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
+                style={[desk.packCard, { flexBasis: 112, minWidth: 100, minHeight: 100, padding: 14, backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
               >
-                <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 18, textTransform: 'capitalize' }}>{theme.name}</Text>
-                <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
-                  {locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use this'}
+                <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 18 }}>{theme.label}</Text>
+                <Text style={{ color: theme.ink, fontWeight: '700' }}>
+                  {theme.locked ? '🔒 Locked' : locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use this'}
                 </Text>
               </Pressable>
             );
@@ -1643,9 +1650,9 @@ function Shop({
           </Pressable>
         ))}
       </View>
-      <View style={styles.tileRow}>
+      <View style={[styles.tileRow, { flexWrap: 'wrap' }]}>
         {THEMES.map((theme) => {
-          const locked = !freePlay && progress.lv < theme.unlock;
+          const locked = Boolean(theme.locked) || (!freePlay && theme.unlock !== undefined && progress.lv < theme.unlock);
           const equipped = progress.theme === theme.name;
           return (
             <Pressable
@@ -1655,14 +1662,15 @@ function Shop({
               sfx="option"
               onPress={() => {
                 if (locked) {
-                  onToast(`Reach level ${theme.unlock} to unlock`);
+                  onToast(theme.locked ? 'This theme is coming soon' : `Reach level ${theme.unlock} to unlock`);
                   return;
                 }
                 patchProgress({ theme: theme.name });
               }}
-              style={[styles.tile, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.45 : 1 }]}
+              style={[styles.tile, { flexBasis: '28%', flexGrow: 1, minWidth: 96, minHeight: 104, backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
             >
-              <Text style={{ fontSize: 18 }}>{locked ? '🔒' : equipped ? '✓' : ''}</Text>
+              <Text style={{ fontSize: 18, color: theme.ink }}>{theme.locked ? '🔒' : equipped ? '✓' : ''}</Text>
+              <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 12, textAlign: 'center' }}>{theme.label}</Text>
             </Pressable>
           );
         })}
@@ -1804,25 +1812,33 @@ function Settings({
             ) : null}
             <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
               <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 12 }}>Theme</Text>
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                {THEMES.map((theme) => (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                {THEMES.map((theme) => {
+                  const locked = Boolean(theme.locked) || (!freePlay && theme.unlock !== undefined && progress.lv < theme.unlock);
+                  const equipped = progress.theme === theme.name;
+                  return (
                   <Pressable
                     key={theme.name}
                     accessibilityRole="button"
                     accessibilityLabel={theme.name}
+                    accessibilityState={{ disabled: locked, selected: equipped }}
                     sfx="option"
                     onPress={() => {
-                      if (!freePlay && progress.lv < theme.unlock) onToast(`Reach level ${theme.unlock} to unlock`);
-                      else patchProgress({ theme: theme.name });
+                      if (locked) {
+                        onToast(theme.locked ? 'This theme is coming soon' : `Reach level ${theme.unlock} to unlock`);
+                        return;
+                      }
+                      patchProgress({ theme: theme.name });
                     }}
-                    style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: progress.theme === theme.name ? palette.ink : palette.soft, borderWidth: progress.theme === theme.name ? 3 : 1 }]}
+                    style={[desk.packCard, { flexBasis: 112, minWidth: 100, minHeight: 100, padding: 14, backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
                   >
-                    <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', textTransform: 'capitalize' }}>{theme.name}</Text>
-                    <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
-                      {!freePlay && progress.lv < theme.unlock ? `Level ${theme.unlock}` : progress.theme === theme.name ? 'In use' : 'Use'}
+                    <Text style={{ color: theme.ink, fontWeight: '800' }}>{theme.label}</Text>
+                    <Text style={{ color: theme.ink, fontWeight: '700' }}>
+                      {theme.locked ? '🔒 Locked' : locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use'}
                     </Text>
                   </Pressable>
-                ))}
+                  );
+                })}
               </View>
             </View>
             <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
@@ -1961,27 +1977,35 @@ function Settings({
         </View>
       ) : null}
       <Text style={[styles.section, { color: palette.mute }]}>Theme</Text>
-      <View style={styles.tileRow}>
-        {THEMES.map((theme) => (
+      <View style={[styles.tileRow, { flexWrap: 'wrap' }]}>
+        {THEMES.map((theme) => {
+          const locked = Boolean(theme.locked) || (!freePlay && theme.unlock !== undefined && progress.lv < theme.unlock);
+          const equipped = progress.theme === theme.name;
+          return (
           <Pressable
             key={theme.name}
             accessibilityRole="button"
             accessibilityLabel={theme.name}
+            accessibilityState={{ disabled: locked, selected: equipped }}
             sfx="option"
             onPress={() => {
-              if (!freePlay && progress.lv < theme.unlock) onToast(`Reach level ${theme.unlock} to unlock`);
-              else patchProgress({ theme: theme.name });
+              if (locked) {
+                onToast(theme.locked ? 'This theme is coming soon' : `Reach level ${theme.unlock} to unlock`);
+                return;
+              }
+              patchProgress({ theme: theme.name });
             }}
-            style={[styles.tile, { backgroundColor: theme.swatch, borderColor: progress.theme === theme.name ? palette.ink : palette.soft, borderWidth: progress.theme === theme.name ? 3 : 1 }]}
+            style={[styles.tile, { flexBasis: '28%', flexGrow: 1, minWidth: 96, minHeight: 104, backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
           >
-            <Text style={{ fontSize: 16, color: theme.name === 'ink' ? '#F1EFE8' : '#16161A' }}>
-              {!freePlay && progress.lv < theme.unlock ? '🔒' : progress.theme === theme.name ? '✓' : ''}
+            <Text style={{ fontSize: 16, color: theme.ink }}>
+              {theme.locked ? '🔒' : equipped ? '✓' : ''}
             </Text>
-            <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
-              {theme.name}
+            <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 13, textAlign: 'center' }}>
+              {theme.label}
             </Text>
           </Pressable>
-        ))}
+          );
+        })}
       </View>
       <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Seasonal theme</Text>
       <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>

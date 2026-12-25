@@ -1,6 +1,16 @@
 import { useSyncExternalStore } from 'react';
 
-export type ThemeName = 'paper' | 'ink' | 'sage';
+export type ThemeName =
+  | 'paper'
+  | 'ink'
+  | 'sage'
+  | 'festival'
+  | 'stranger-things'
+  | 'night-beach'
+  | 'dreamland'
+  | 'egypt-vault'
+  | 'knot-lock'
+  | 'deep-space';
 export type HolidayTheme = 'off' | 'christmas' | 'newYear';
 
 export type Progress = {
@@ -93,6 +103,22 @@ function blank(): Progress {
 function hydrate(saved: Partial<Progress> | null): Progress {
   if (!saved) return blank();
   const next = { ...initial, ...saved, stars: saved.stars ?? {} };
+  if (
+    ![
+      'paper',
+      'ink',
+      'sage',
+      'festival',
+      'stranger-things',
+      'night-beach',
+      'dreamland',
+      'egypt-vault',
+      'knot-lock',
+      'deep-space',
+    ].includes(next.theme)
+  ) {
+    next.theme = initial.theme;
+  }
   if (typeof saved.leaderboardPromptOn !== 'string') next.leaderboardPromptOn = '';
   next.holidayTheme =
     saved.holidayTheme === 'christmas' || saved.holidayTheme === 'newYear' ? saved.holidayTheme : 'off';
