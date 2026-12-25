@@ -1,16 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
-export type ThemeName =
-  | 'paper'
-  | 'ink'
-  | 'sage'
-  | 'festival'
-  | 'stranger-things'
-  | 'night-beach'
-  | 'dreamland'
-  | 'egypt-vault'
-  | 'knot-lock'
-  | 'deep-space';
+export type ThemeName = 'paper' | 'ink' | 'sage';
+export type DailyBlitzThemeName = 'festival' | 'stranger-things' | 'night-beach' | 'dreamland';
 export type HolidayTheme = 'off' | 'christmas' | 'newYear';
 
 export type Progress = {
@@ -28,6 +19,7 @@ export type Progress = {
   /** Last calendar day the streak was counted. */
   streakOn: string;
   theme: ThemeName;
+  dailyBlitzTheme: DailyBlitzThemeName;
   holidayTheme: HolidayTheme;
   stars: Record<string, number>;
   snd: boolean;
@@ -70,6 +62,7 @@ const initial: Progress = {
   leaderboardPromptOn: '',
   streakOn: '',
   theme: 'paper',
+  dailyBlitzTheme: 'festival',
   holidayTheme: 'off',
   stars: {},
   snd: true,
@@ -103,21 +96,16 @@ function blank(): Progress {
 function hydrate(saved: Partial<Progress> | null): Progress {
   if (!saved) return blank();
   const next = { ...initial, ...saved, stars: saved.stars ?? {} };
-  if (
-    ![
-      'paper',
-      'ink',
-      'sage',
-      'festival',
-      'stranger-things',
-      'night-beach',
-      'dreamland',
-      'egypt-vault',
-      'knot-lock',
-      'deep-space',
-    ].includes(next.theme)
-  ) {
+  if (next.theme !== 'paper' && next.theme !== 'ink' && next.theme !== 'sage') {
     next.theme = initial.theme;
+  }
+  if (
+    next.dailyBlitzTheme !== 'festival' &&
+    next.dailyBlitzTheme !== 'stranger-things' &&
+    next.dailyBlitzTheme !== 'night-beach' &&
+    next.dailyBlitzTheme !== 'dreamland'
+  ) {
+    next.dailyBlitzTheme = initial.dailyBlitzTheme;
   }
   if (typeof saved.leaderboardPromptOn !== 'string') next.leaderboardPromptOn = '';
   next.holidayTheme =

@@ -58,6 +58,7 @@ import {
   todayKey,
   useProgress,
   type GameClearResult,
+  type DailyBlitzThemeName,
   type HolidayTheme,
   type ThemeName,
 } from '../progress';
@@ -127,30 +128,27 @@ const TAB_LABELS: Partial<Record<ScreenName, string>> = {
   shop: 'Shop',
   settings: 'Settings',
 };
-const THEMES: { name: ThemeName; label: string; swatch: string; ink: string; unlock?: number; locked?: boolean }[] = [
-  { name: 'paper', label: 'Paper', swatch: '#F6F3EC', ink: '#16161A', unlock: 1 },
-  { name: 'ink', label: 'Ink', swatch: '#111114', ink: '#F1EFE8', unlock: 3 },
-  { name: 'sage', label: 'Sage', swatch: '#A9C4A6', ink: '#1C2B20', unlock: 6 },
-  { name: 'festival', label: 'Festival', swatch: '#FFF4D1', ink: '#5B2638', unlock: 1 },
-  { name: 'stranger-things', label: 'Stranger Things', swatch: '#1C1018', ink: '#F8FAFC', unlock: 1 },
-  { name: 'night-beach', label: 'Night Beach', swatch: '#DDF8FC', ink: '#123A46', unlock: 1 },
-  { name: 'dreamland', label: 'Dreamland', swatch: '#FFF0FA', ink: '#4B285B', unlock: 1 },
-  { name: 'egypt-vault', label: 'Egypt Vault', swatch: '#211B14', ink: '#FDE68A', locked: true },
-  { name: 'knot-lock', label: 'Knotlock', swatch: '#201912', ink: '#F7D27A', locked: true },
-  { name: 'deep-space', label: 'Deep Space', swatch: '#08111F', ink: '#E0F2FE', locked: true },
+const THEMES: { name: ThemeName; swatch: string; unlock: number }[] = [
+  { name: 'paper', swatch: '#F6F3EC', unlock: 1 },
+  { name: 'ink', swatch: '#111114', unlock: 3 },
+  { name: 'sage', swatch: '#A9C4A6', unlock: 6 },
+];
+const DAILY_BLITZ_THEMES: { name: DailyBlitzThemeName; label: string; swatch: string; ink: string }[] = [
+  { name: 'festival', label: 'Festival', swatch: '#7C2D12', ink: '#FFF7D6' },
+  { name: 'stranger-things', label: 'Stranger Things', swatch: '#27121C', ink: '#F8FAFC' },
+  { name: 'night-beach', label: 'Night Beach', swatch: '#082F49', ink: '#ECFEFF' },
+  { name: 'dreamland', label: 'Dreamland', swatch: '#4A1D61', ink: '#FDF2F8' },
+];
+const LOCKED_DAILY_BLITZ_THEMES = [
+  { label: 'Egypt Vault', swatch: '#3B2B12', ink: '#FEF3C7' },
+  { label: 'Knotlock', swatch: '#292018', ink: '#FDE68A' },
+  { label: 'Deep Space', swatch: '#111827', ink: '#E0F2FE' },
 ];
 
 const PALETTE = {
   paper: { paper: '#F6F3EC', ink: '#16161A', mute: '#8D8A82', soft: '#E9E5DA', acc: '#FF5A3C', card: '#FFFDF8' },
   ink: { paper: '#111114', ink: '#F1EFE8', mute: '#77756E', soft: '#26262B', acc: '#FF5A3C', card: '#1A1A1F' },
   sage: { paper: '#E3EBE0', ink: '#1C2B20', mute: '#78897B', soft: '#CFDCCB', acc: '#2F9E6B', card: '#EEF4EC' },
-  festival: { paper: '#FFF4D1', ink: '#5B2638', mute: '#8A6571', soft: '#F4DCA7', acc: '#E85D2A', card: '#FFFAE9' },
-  'stranger-things': { paper: '#160D14', ink: '#F8FAFC', mute: '#BAA8B3', soft: '#3A1D2B', acc: '#EF4444', card: '#24131E' },
-  'night-beach': { paper: '#DDF8FC', ink: '#123A46', mute: '#5C7D85', soft: '#BFEAF0', acc: '#0891B2', card: '#F2FDFF' },
-  dreamland: { paper: '#FFF0FA', ink: '#4B285B', mute: '#8A7195', soft: '#F0D8EF', acc: '#D946EF', card: '#FFF9FE' },
-  'egypt-vault': { paper: '#211B14', ink: '#FDE68A', mute: '#C4A969', soft: '#45351C', acc: '#F59E0B', card: '#302619' },
-  'knot-lock': { paper: '#201912', ink: '#F7D27A', mute: '#B39A70', soft: '#44321E', acc: '#D99527', card: '#2D2318' },
-  'deep-space': { paper: '#08111F', ink: '#E0F2FE', mute: '#91A7BC', soft: '#1D2C40', acc: '#38BDF8', card: '#101D2D' },
 };
 const HOLIDAY_PALETTES: Partial<Record<HolidayTheme, (typeof PALETTE)['paper']>> = {
   christmas: {
@@ -435,6 +433,7 @@ export function AppShell() {
         <DailyBlitz
           key={`daily-blitz-${attempt}`}
           palette={palette}
+          dailyBlitzTheme={progress.dailyBlitzTheme}
           wide={width >= 1080}
           onBack={() => go(prev === 'game' ? 'daily' : prev, -1)}
           onComplete={(result) => {
@@ -565,7 +564,14 @@ export function AppShell() {
   }
 
   if (wide) {
-    const canvas = palette.paper;
+    const canvas =
+      progress.holidayTheme !== 'off'
+        ? palette.paper
+        : progress.theme === 'ink'
+          ? '#0C0C0F'
+          : progress.theme === 'sage'
+            ? '#D5E2D2'
+            : '#E6E0D4';
     const player =
       user?.guest && !user.nameChange ? `Guest ${user.id}` : user ? user.nameChange || user.name : 'Player';
     return (
@@ -1590,9 +1596,9 @@ function Shop({
           ))}
         </View>
         <Text style={[styles.section, { color: palette.mute, marginTop: 8 }]}>Themes</Text>
-        <View style={[desk.packRow, { flexWrap: 'wrap' }]}>
+        <View style={desk.packRow}>
           {THEMES.map((theme) => {
-            const locked = Boolean(theme.locked) || (!freePlay && theme.unlock !== undefined && progress.lv < theme.unlock);
+            const locked = !freePlay && progress.lv < theme.unlock;
             const equipped = progress.theme === theme.name;
             return (
               <Pressable
@@ -1602,16 +1608,16 @@ function Shop({
                 sfx="option"
                 onPress={() => {
                   if (locked) {
-                    onToast(theme.locked ? 'This theme is coming soon' : `Reach level ${theme.unlock} to unlock`);
-                    return;
+                    onToast(`Reach level ${theme.unlock} to unlock`);
+                  } else {
+                    patchProgress({ theme: theme.name });
                   }
-                  patchProgress({ theme: theme.name });
                 }}
-                style={[desk.packCard, { flexBasis: 112, minWidth: 100, minHeight: 100, padding: 14, backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
+                style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
               >
-                <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 18 }}>{theme.label}</Text>
-                <Text style={{ color: theme.ink, fontWeight: '700' }}>
-                  {theme.locked ? '🔒 Locked' : locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use this'}
+                <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 18, textTransform: 'capitalize' }}>{theme.name}</Text>
+                <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
+                  {locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use this'}
                 </Text>
               </Pressable>
             );
@@ -1650,9 +1656,9 @@ function Shop({
           </Pressable>
         ))}
       </View>
-      <View style={[styles.tileRow, { flexWrap: 'wrap' }]}>
+      <View style={styles.tileRow}>
         {THEMES.map((theme) => {
-          const locked = Boolean(theme.locked) || (!freePlay && theme.unlock !== undefined && progress.lv < theme.unlock);
+          const locked = !freePlay && progress.lv < theme.unlock;
           const equipped = progress.theme === theme.name;
           return (
             <Pressable
@@ -1662,15 +1668,14 @@ function Shop({
               sfx="option"
               onPress={() => {
                 if (locked) {
-                  onToast(theme.locked ? 'This theme is coming soon' : `Reach level ${theme.unlock} to unlock`);
-                  return;
+                  onToast(`Reach level ${theme.unlock} to unlock`);
+                } else {
+                  patchProgress({ theme: theme.name });
                 }
-                patchProgress({ theme: theme.name });
               }}
-              style={[styles.tile, { flexBasis: '28%', flexGrow: 1, minWidth: 96, minHeight: 104, backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
+              style={[styles.tile, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.45 : 1 }]}
             >
-              <Text style={{ fontSize: 18, color: theme.ink }}>{theme.locked ? '🔒' : equipped ? '✓' : ''}</Text>
-              <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 12, textAlign: 'center' }}>{theme.label}</Text>
+              <Text style={{ fontSize: 18 }}>{locked ? '🔒' : equipped ? '✓' : ''}</Text>
             </Pressable>
           );
         })}
@@ -1812,33 +1817,62 @@ function Settings({
             ) : null}
             <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
               <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 12 }}>Theme</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              <View style={{ flexDirection: 'row', gap: 12 }}>
                 {THEMES.map((theme) => {
-                  const locked = Boolean(theme.locked) || (!freePlay && theme.unlock !== undefined && progress.lv < theme.unlock);
+                  const locked = !freePlay && progress.lv < theme.unlock;
                   const equipped = progress.theme === theme.name;
                   return (
-                  <Pressable
-                    key={theme.name}
-                    accessibilityRole="button"
-                    accessibilityLabel={theme.name}
-                    accessibilityState={{ disabled: locked, selected: equipped }}
-                    sfx="option"
-                    onPress={() => {
-                      if (locked) {
-                        onToast(theme.locked ? 'This theme is coming soon' : `Reach level ${theme.unlock} to unlock`);
-                        return;
-                      }
-                      patchProgress({ theme: theme.name });
-                    }}
-                    style={[desk.packCard, { flexBasis: 112, minWidth: 100, minHeight: 100, padding: 14, backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
-                  >
-                    <Text style={{ color: theme.ink, fontWeight: '800' }}>{theme.label}</Text>
-                    <Text style={{ color: theme.ink, fontWeight: '700' }}>
-                      {theme.locked ? '🔒 Locked' : locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use'}
-                    </Text>
-                  </Pressable>
+                    <Pressable
+                      key={theme.name}
+                      accessibilityRole="button"
+                      accessibilityLabel={theme.name}
+                      sfx="option"
+                      onPress={() => {
+                        if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
+                        else patchProgress({ theme: theme.name });
+                      }}
+                      style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
+                    >
+                      <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', textTransform: 'capitalize' }}>{theme.name}</Text>
+                      <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
+                        {locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use'}
+                      </Text>
+                    </Pressable>
                   );
                 })}
+              </View>
+            </View>
+            <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+              <Text style={{ color: palette.mute, fontWeight: '800' }}>Daily Blitz theme</Text>
+              <Text style={{ color: palette.mute, fontWeight: '600' }}>Changes the Blitz board, arrows, background, and sounds.</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                {DAILY_BLITZ_THEMES.map((theme) => {
+                  const selected = progress.dailyBlitzTheme === theme.name;
+                  return (
+                    <Pressable
+                      key={theme.name}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${theme.label} Daily Blitz theme`}
+                      accessibilityState={{ selected }}
+                      sfx="option"
+                      onPress={() => patchProgress({ dailyBlitzTheme: theme.name })}
+                      style={[desk.packCard, { flexBasis: 112, minWidth: 100, minHeight: 100, padding: 14, backgroundColor: theme.swatch, borderColor: selected ? palette.ink : palette.soft, borderWidth: selected ? 3 : 1 }]}
+                    >
+                      <Text style={{ color: theme.ink, fontWeight: '800' }}>{theme.label}</Text>
+                      <Text style={{ color: theme.ink, fontWeight: '700' }}>{selected ? 'Selected' : 'Use'}</Text>
+                    </Pressable>
+                  );
+                })}
+                {LOCKED_DAILY_BLITZ_THEMES.map((theme) => (
+                  <View
+                    key={theme.label}
+                    accessibilityLabel={`${theme.label} Daily Blitz theme locked`}
+                    style={[desk.packCard, { flexBasis: 112, minWidth: 100, minHeight: 100, padding: 14, backgroundColor: theme.swatch, borderColor: palette.soft, opacity: 0.5 }]}
+                  >
+                    <Text style={{ color: theme.ink, fontWeight: '800' }}>{theme.label}</Text>
+                    <Text style={{ color: theme.ink, fontWeight: '700' }}>🔒 Locked</Text>
+                  </View>
+                ))}
               </View>
             </View>
             <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
@@ -1977,35 +2011,64 @@ function Settings({
         </View>
       ) : null}
       <Text style={[styles.section, { color: palette.mute }]}>Theme</Text>
-      <View style={[styles.tileRow, { flexWrap: 'wrap' }]}>
+      <View style={styles.tileRow}>
         {THEMES.map((theme) => {
-          const locked = Boolean(theme.locked) || (!freePlay && theme.unlock !== undefined && progress.lv < theme.unlock);
+          const locked = !freePlay && progress.lv < theme.unlock;
           const equipped = progress.theme === theme.name;
           return (
-          <Pressable
-            key={theme.name}
-            accessibilityRole="button"
-            accessibilityLabel={theme.name}
-            accessibilityState={{ disabled: locked, selected: equipped }}
-            sfx="option"
-            onPress={() => {
-              if (locked) {
-                onToast(theme.locked ? 'This theme is coming soon' : `Reach level ${theme.unlock} to unlock`);
-                return;
-              }
-              patchProgress({ theme: theme.name });
-            }}
-            style={[styles.tile, { flexBasis: '28%', flexGrow: 1, minWidth: 96, minHeight: 104, backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
-          >
-            <Text style={{ fontSize: 16, color: theme.ink }}>
-              {theme.locked ? '🔒' : equipped ? '✓' : ''}
-            </Text>
-            <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 13, textAlign: 'center' }}>
-              {theme.label}
-            </Text>
-          </Pressable>
+            <Pressable
+              key={theme.name}
+              accessibilityRole="button"
+              accessibilityLabel={theme.name}
+              sfx="option"
+              onPress={() => {
+                if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
+                else patchProgress({ theme: theme.name });
+              }}
+              style={[styles.tile, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.45 : 1 }]}
+            >
+              <Text style={{ fontSize: 16, color: theme.name === 'ink' ? '#F1EFE8' : '#16161A' }}>
+                {locked ? '🔒' : equipped ? '✓' : ''}
+              </Text>
+              <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
+                {theme.name}
+              </Text>
+            </Pressable>
           );
         })}
+      </View>
+      <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Daily Blitz theme</Text>
+      <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>
+        Changes the Blitz board, arrows, background, and sounds.
+      </Text>
+      <View style={[styles.tileRow, { flexWrap: 'wrap' }]}>
+        {DAILY_BLITZ_THEMES.map((theme) => {
+          const selected = progress.dailyBlitzTheme === theme.name;
+          return (
+            <Pressable
+              key={theme.name}
+              accessibilityRole="button"
+              accessibilityLabel={`${theme.label} Daily Blitz theme`}
+              accessibilityState={{ selected }}
+              sfx="option"
+              onPress={() => patchProgress({ dailyBlitzTheme: theme.name })}
+              style={[styles.tile, { flexBasis: '28%', flexGrow: 1, minWidth: 96, minHeight: 104, backgroundColor: theme.swatch, borderColor: selected ? palette.ink : palette.soft, borderWidth: selected ? 3 : 1 }]}
+            >
+              <Text style={{ fontSize: 16, color: theme.ink }}>{selected ? '✓' : ''}</Text>
+              <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 12, textAlign: 'center' }}>{theme.label}</Text>
+            </Pressable>
+          );
+        })}
+        {LOCKED_DAILY_BLITZ_THEMES.map((theme) => (
+          <View
+            key={theme.label}
+            accessibilityLabel={`${theme.label} Daily Blitz theme locked`}
+            style={[styles.tile, { flexBasis: '28%', flexGrow: 1, minWidth: 96, minHeight: 104, backgroundColor: theme.swatch, opacity: 0.5 }]}
+          >
+            <Text style={{ fontSize: 16 }}>🔒</Text>
+            <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 12, textAlign: 'center' }}>{theme.label}</Text>
+          </View>
+        ))}
       </View>
       <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Seasonal theme</Text>
       <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>

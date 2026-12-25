@@ -21,6 +21,7 @@ import { DAILY_BLITZ_BOARD_COUNT, DAILY_BLITZ_REWARDS, dailyBlitzGrade, type Dai
 import { makeDailyBlitzLevel } from '../game/generate';
 import { withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
+import type { DailyBlitzThemeName } from '../progress';
 import { playSfx, startDreamAmbient, stopDreamAmbient } from '../audio/sfx';
 
 import {
@@ -386,6 +387,7 @@ export type DailyBlitzResult = {
 
 type Props = {
   palette: { paper: string; ink: string; mute: string; soft: string; acc: string; card: string };
+  dailyBlitzTheme: DailyBlitzThemeName;
   wide: boolean;
   onBack: () => void;
   onComplete: (result: DailyBlitzResult) => number;
@@ -465,6 +467,7 @@ function buildBoardCrackers(
 }
 export function DailyBlitz({
   palette,
+  dailyBlitzTheme,
   wide,
   onBack,
   onComplete,
@@ -473,8 +476,8 @@ export function DailyBlitz({
   const { width, height } = useWindowDimensions();
   const [date] = useState(() => new Date());
   const activeTheme = useMemo(
-    () => DAILY_THEME_ROTATION[getRotationSlotIndex(date)],
-    [date],
+    () => DAILY_THEME_ROTATION.find((theme) => theme.id === dailyBlitzTheme) ?? DAILY_THEME_ROTATION[getRotationSlotIndex(date)],
+    [date, dailyBlitzTheme],
   );
   const ActiveBg = activeTheme.Bg as ComponentType<BgProps>;
   const ActiveTargets = activeTheme.Targets;

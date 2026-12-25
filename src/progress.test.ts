@@ -33,6 +33,7 @@ function fresh(): Progress {
     leaderboardPromptOn: '',
     streakOn: '',
     theme: 'paper',
+    dailyBlitzTheme: 'festival',
     holidayTheme: 'off',
     stars: {},
     snd: true,
