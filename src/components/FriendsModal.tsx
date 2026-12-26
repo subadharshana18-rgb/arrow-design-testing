@@ -2,16 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
-  Platform,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
-import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Line, Path } from 'react-native-svg';
 
 import type { User } from '../auth/accounts';
 import {
@@ -74,7 +72,7 @@ function FriendsIcon({
   color,
   size = 16,
 }: {
-  name: 'refresh' | 'close' | 'users' | 'userPlus' | 'swords' | 'check' | 'search' | 'copy' | 'share' | 'trash';
+  name: 'refresh' | 'close' | 'users' | 'userPlus' | 'swords' | 'check' | 'search' | 'share' | 'trash';
   color: string;
   size?: number;
 }) {
@@ -142,14 +140,6 @@ function FriendsIcon({
       <Svg {...stroke} viewBox="0 0 24 24">
         <Circle cx="11" cy="11" r="6.5" />
         <Line x1="16" y1="16" x2="20" y2="20" />
-      </Svg>
-    );
-  }
-  if (name === 'copy') {
-    return (
-      <Svg {...stroke} viewBox="0 0 24 24">
-        <Rect x="9" y="9" width="11" height="11" rx="2" />
-        <Path d="M5 15H4a1 1 0 01-1-1V5a2 2 0 012-2h9a1 1 0 011 1v1" />
       </Svg>
     );
   }
@@ -287,20 +277,6 @@ export function FriendsModal({
     }, 300);
     return () => clearTimeout(debounce);
   }, [executeSearch, query, tab, visible]);
-
-  async function handleCopyOwnId() {
-    if (!userId) return;
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText(userId);
-        onToast(`Copied ${userId}`);
-        return;
-      } catch {
-        // Fallback below.
-      }
-    }
-    void Share.share({ message: `Add me on Dual Dart! My ID: ${userId}` }).catch(() => undefined);
-  }
 
   async function handleSendRequest(toUserId: string) {
     if (!userId) return;
@@ -745,27 +721,6 @@ export function FriendsModal({
 
             {tab === 'add' ? (
               <View style={{ gap: 10 }}>
-                {userId ? (
-                  <View style={[styles.ownIdCard, { backgroundColor: palette.ink }]}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={[styles.ownIdLabel, { color: palette.paper }]}>YOUR FRIEND ID</Text>
-                      <Text style={[styles.ownIdValue, { color: palette.paper }]} numberOfLines={1}>
-                        {userId}
-                      </Text>
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Copy your Friend ID"
-                      sfx="option"
-                      onPress={() => void handleCopyOwnId()}
-                      style={[styles.copyOwnBtn, { backgroundColor: palette.acc }]}
-                    >
-                      <FriendsIcon name="copy" color="#fff" size={13.5} />
-                      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12.5 }}>Copy</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-
                 <View style={styles.searchRow}>
                   <View
                     style={[
@@ -991,33 +946,6 @@ const styles = StyleSheet.create({
   list: {
     gap: 8,
     paddingBottom: 6,
-  },
-  ownIdCard: {
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  ownIdLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-    opacity: 0.72,
-  },
-  ownIdValue: {
-    fontSize: 17,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  copyOwnBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
   },
   row: {
     flexDirection: 'row',
