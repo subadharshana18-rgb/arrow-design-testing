@@ -10,6 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 
 import type { User } from '../auth/accounts';
 import {
@@ -41,6 +42,80 @@ type Props = {
   onClose: () => void;
   onToast: (message: string) => void;
 };
+
+function initialFor(name: string): string {
+  return (name.trim().charAt(0) || 'P').toUpperCase();
+}
+
+function ReferIcon({
+  name,
+  color,
+  size = 16,
+}: {
+  name: 'gift' | 'close' | 'copy' | 'share' | 'check' | 'coin';
+  color: string;
+  size?: number;
+}) {
+  const stroke = {
+    width: size,
+    height: size,
+    fill: 'none' as const,
+    stroke: color,
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  };
+  if (name === 'gift') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Rect x="3" y="8" width="18" height="4" rx="1" />
+        <Path d="M5 12h14v7a2 2 0 01-2 2H7a2 2 0 01-2-2v-7z" />
+        <Line x1="12" y1="8" x2="12" y2="21" />
+        <Path d="M12 8H9a2.5 2.5 0 110-5c2.2 0 3 5 3 5zm0 0h3a2.5 2.5 0 100-5c-2.2 0-3 5-3 5z" />
+      </Svg>
+    );
+  }
+  if (name === 'close') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Line x1="6" y1="6" x2="18" y2="18" />
+        <Line x1="18" y1="6" x2="6" y2="18" />
+      </Svg>
+    );
+  }
+  if (name === 'copy') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Rect x="9" y="9" width="11" height="11" rx="2" />
+        <Path d="M5 15H4a1 1 0 01-1-1V5a2 2 0 012-2h9a1 1 0 011 1v1" />
+      </Svg>
+    );
+  }
+  if (name === 'share') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Circle cx="18" cy="5.5" r="2.5" />
+        <Circle cx="6" cy="12" r="2.5" />
+        <Circle cx="18" cy="18.5" r="2.5" />
+        <Line x1="8.3" y1="10.8" x2="15.7" y2="6.7" />
+        <Line x1="8.3" y1="13.2" x2="15.7" y2="17.3" />
+      </Svg>
+    );
+  }
+  if (name === 'coin') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Circle cx="12" cy="12" r="8.5" />
+        <Path d="M12 7.5v9M9.5 10c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2-1.1 1.8-2.5 2-2.5.9-2.5 2 1.1 2 2.5 2 2.5-.9 2.5-2" />
+      </Svg>
+    );
+  }
+  return (
+    <Svg {...stroke} strokeWidth={2.5} viewBox="0 0 24 24">
+      <Path d="M5 12.5l4.5 4.5L19 7.5" />
+    </Svg>
+  );
+}
 
 export function ReferModal({ visible, userId, user, palette, onClose, onToast }: Props) {
   const { width } = useWindowDimensions();
@@ -131,7 +206,7 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
       return;
     }
     const credited = creditReferralCoins(response.data.claimKey, response.data.coins);
-    onToast(credited ? `+${response.data.coins} coins earned! 🎉` : 'Already credited');
+    onToast(credited ? `+${response.data.coins} coins earned!` : 'Already credited');
     void loadSummary();
   }
 
@@ -146,14 +221,17 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
             {
               backgroundColor: palette.card,
               borderColor: palette.soft,
-              maxWidth: wide ? 520 : 420,
+              maxWidth: wide ? 520 : 430,
             },
           ]}
         >
           <View style={styles.header}>
+            <View style={[styles.headerBadge, { backgroundColor: palette.ink }]}>
+              <ReferIcon name="gift" color={palette.paper} size={20} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.eyebrow, { color: palette.acc }]}>INVITE &amp; EARN</Text>
-              <Text style={[styles.title, { color: palette.ink }]}>Refer Friends, Earn {reward} 🪙</Text>
+              <Text style={[styles.title, { color: palette.ink }]}>Refer Friends, Earn {reward}</Text>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -161,7 +239,7 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
               onPress={onClose}
               style={[styles.closeBtn, { backgroundColor: palette.soft }]}
             >
-              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 16 }}>✕</Text>
+              <ReferIcon name="close" color={palette.ink} size={16} />
             </Pressable>
           </View>
 
@@ -198,6 +276,7 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
                       onPress={() => void handleCopy()}
                       style={[styles.codeBtn, { backgroundColor: 'rgba(255,255,255,0.16)' }]}
                     >
+                      <ReferIcon name="copy" color={palette.paper} size={14} />
                       <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 13 }}>Copy code</Text>
                     </Pressable>
                     <Pressable
@@ -205,6 +284,7 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
                       onPress={() => void handleShare()}
                       style={[styles.codeBtn, { backgroundColor: palette.acc }]}
                     >
+                      <ReferIcon name="share" color="#fff" size={14} />
                       <Text style={{ color: '#fff', fontWeight: '900', fontSize: 13 }}>Share invite</Text>
                     </Pressable>
                   </View>
@@ -217,7 +297,10 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
                     <Text style={[styles.statLabel, { color: palette.mute }]}>Invited</Text>
                   </View>
                   <View style={[styles.statBox, { backgroundColor: palette.paper, borderColor: palette.soft }]}>
-                    <Text style={[styles.statNum, { color: palette.ink }]}>{summary.stats.totalCoinsEarned} 🪙</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <ReferIcon name="coin" color={palette.acc} size={18} />
+                      <Text style={[styles.statNum, { color: palette.ink }]}>{summary.stats.totalCoinsEarned}</Text>
+                    </View>
                     <Text style={[styles.statLabel, { color: palette.mute }]}>Coins Earned</Text>
                   </View>
                 </View>
@@ -225,13 +308,18 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
                 {/* Redeem a friend's referral code (one-time) */}
                 {summary.incomingReferral ? (
                   <View style={[styles.incomingBox, { backgroundColor: palette.paper, borderColor: palette.soft }]}>
-                    <View style={{ flex: 1 }}>
+                    <View style={[styles.avatar, { backgroundColor: palette.soft }]}>
+                      <Text style={{ color: palette.ink, fontWeight: '900', fontSize: 14 }}>
+                        {initialFor(summary.incomingReferral.referrerName)}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1, gap: 1 }}>
                       <Text style={[styles.rowName, { color: palette.ink }]}>
                         Referred by {summary.incomingReferral.referrerName}
                       </Text>
                       <Text style={[styles.rowMeta, { color: palette.mute }]}>
                         {summary.incomingReferral.rewarded
-                          ? `Earned +${summary.incomingReferral.rewardCoins} coins ✅`
+                          ? `Earned +${summary.incomingReferral.rewardCoins} coins`
                           : summary.incomingReferral.canClaim
                             ? 'First game complete — claim your reward!'
                             : 'Finish 1 game to unlock your reward'}
@@ -246,6 +334,11 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
                       >
                         <Text style={styles.claimText}>Claim +{summary.incomingReferral.rewardCoins}</Text>
                       </Pressable>
+                    ) : summary.incomingReferral.rewarded ? (
+                      <View style={styles.earnedPill}>
+                        <ReferIcon name="check" color="#059669" size={12} />
+                        <Text style={{ color: '#059669', fontWeight: '800', fontSize: 12 }}>Earned</Text>
+                      </View>
                     ) : null}
                   </View>
                 ) : (
@@ -296,13 +389,18 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
                       key={item.id}
                       style={[styles.row, { backgroundColor: palette.paper, borderColor: palette.soft }]}
                     >
-                      <View style={{ flex: 1 }}>
+                      <View style={[styles.avatar, { backgroundColor: palette.soft }]}>
+                        <Text style={{ color: palette.ink, fontWeight: '900', fontSize: 14 }}>
+                          {initialFor(item.friendName)}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1, gap: 1 }}>
                         <Text style={[styles.rowName, { color: palette.ink }]} numberOfLines={1}>
                           {item.friendName}
                         </Text>
                         <Text style={[styles.rowMeta, { color: palette.mute }]}>
                           {item.rewarded
-                            ? `Earned +${item.rewardCoins} coins ✅`
+                            ? `Earned +${item.rewardCoins} coins`
                             : item.canClaim
                               ? '1st game done — ready to claim!'
                               : 'Joined · waiting for 1st game'}
@@ -318,7 +416,10 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
                           <Text style={styles.claimText}>Claim +{item.rewardCoins}</Text>
                         </Pressable>
                       ) : item.rewarded ? (
-                        <Text style={{ color: '#10B981', fontWeight: '900', fontSize: 12 }}>Earned ✓</Text>
+                        <View style={styles.earnedPill}>
+                          <ReferIcon name="check" color="#059669" size={12} />
+                          <Text style={{ color: '#059669', fontWeight: '800', fontSize: 12 }}>Earned</Text>
+                        </View>
                       ) : (
                         <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>Pending</Text>
                       )}
@@ -353,21 +454,28 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
+  },
+  headerBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   eyebrow: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '900',
-    letterSpacing: 1.5,
+    letterSpacing: 1.4,
   },
   title: {
-    fontSize: 21,
+    fontSize: 20,
     fontWeight: '900',
-    marginTop: 2,
+    marginTop: 1,
   },
   closeBtn: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: 99,
     alignItems: 'center',
     justifyContent: 'center',
@@ -437,6 +545,8 @@ const styles = StyleSheet.create({
   },
   codeBtn: {
     flex: 1,
+    flexDirection: 'row',
+    gap: 6,
     minHeight: 42,
     borderRadius: 14,
     alignItems: 'center',
@@ -463,9 +573,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   section: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '800',
-    letterSpacing: 0.8,
+    letterSpacing: 0.9,
     textTransform: 'uppercase',
   },
   applyRow: {
@@ -505,6 +615,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
+  avatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   rowName: {
     fontSize: 14,
     fontWeight: '800',
@@ -522,5 +639,14 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 12,
     fontWeight: '900',
+  },
+  earnedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(16,185,129,0.12)',
+    borderRadius: 99,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
 });
