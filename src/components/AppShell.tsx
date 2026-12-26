@@ -95,7 +95,7 @@ import { SharedDuel } from './SharedDuel';
 import { SpeedRace } from './SpeedRace';
 import { io, type Socket } from 'socket.io-client';
 import { OnboardingProvider, TutorialTarget, useOnboarding } from '../onboarding/context';
-import { OnboardingBar, OnboardingPointers } from '../onboarding/OnboardingOverlay';
+import { OnboardingBar, OnboardingGridRowBar, OnboardingPointers } from '../onboarding/OnboardingOverlay';
 import { TUTORIAL_THEME_1, TUTORIAL_THEME_2 } from '../onboarding/steps';
 import { ONBOARDING_STEP_COUNT } from '../onboarding/types';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
@@ -680,7 +680,14 @@ function AppShellInner() {
       </View>
     ) : null;
 
-  const showTutorialBarOnTop = height < 520 || Platform.OS !== 'web';
+  const showTutorialBarOnTop = width < 768 || height < 520 || Platform.OS !== 'web';
+  const showTutorialInlineNextToGrid =
+    !showTutorialBarOnTop &&
+    onboarding.active &&
+    onboarding.step !== 6 &&
+    screen === 'game' &&
+    !daily &&
+    !onboardingThemePreview;
   const onboardingBarNode = (
     <OnboardingBar
       currentScreen={screen}
@@ -799,6 +806,11 @@ function AppShellInner() {
           worldTheme={progress.worldTheme}
           hints={progress.hints}
           erasers={progress.erasers}
+          inlineTutorialBar={
+            showTutorialInlineNextToGrid ? (
+              <OnboardingGridRowBar currentScreen={screen} isDailyGame={daily} />
+            ) : null
+          }
           onBack={() => go(prev === 'game' ? 'levels' : prev, -1)}
           onHint={() => {
             if (progress.hints < 1) showToast('💡 0');
@@ -1056,7 +1068,7 @@ function AppShellInner() {
           />
         </View>
       </View>
-      {showTutorialBarOnTop ? null : onboardingBarNode}
+      {showTutorialBarOnTop || showTutorialInlineNextToGrid ? null : onboardingBarNode}
       {onboardingPointersNode}
       </SafeAreaView>
     );
@@ -2743,7 +2755,7 @@ function Settings({
 
   const appearanceCard = (
     <View style={[cardSurface, { gap: 14 }]}>
-      <View style={{ gap: 10 }}>
+      <TutorialTarget id="settings-theme" style={{ gap: 10 }}>
         <Text style={sectionLabel}>Theme</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {THEMES.map((theme) => {
@@ -2788,7 +2800,7 @@ function Settings({
             );
           })}
         </View>
-      </View>
+      </TutorialTarget>
       <View style={{ height: 1, backgroundColor: palette.soft }} />
       <View style={{ gap: 8 }}>
         <Text style={sectionLabel}>Seasonal</Text>
@@ -4413,6 +4425,7 @@ function Game({
   worldTheme,
   hints,
   erasers,
+  inlineTutorialBar,
   onBack,
   onHint,
   onBuyEraser,
@@ -4428,6 +4441,7 @@ function Game({
   worldTheme: boolean;
   hints: number;
   erasers: number;
+  inlineTutorialBar?: ReactNode;
   onBack: () => void;
   onHint: () => void;
   onBuyEraser: () => boolean;
@@ -4744,6 +4758,7 @@ function Game({
                   accent={palette.acc}
                   onPress={() => patchProgress({ pathGuides: !pathGuides })}
                 />
+                {inlineTutorialBar}
               </View>
             </GameStageIntro>
           </View>
@@ -4822,6 +4837,7 @@ function Game({
               accent={palette.acc}
               onPress={() => patchProgress({ pathGuides: !pathGuides })}
             />
+            {inlineTutorialBar}
           </View>
         </GameStageIntro>
       </View>

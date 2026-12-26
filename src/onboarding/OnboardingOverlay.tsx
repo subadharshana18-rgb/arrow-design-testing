@@ -186,6 +186,7 @@ function activeSpotlightFor(
 ): OnboardingTargetId | null {
   if (step === 1 && currentScreen === 'home') return 'home-play';
   if (step === 4 && currentScreen !== 'settings') return 'settings-tab';
+  if (step === 4 && currentScreen === 'settings') return 'settings-theme';
   if (step === 5 && currentScreen === 'home') return 'multiplayer-button';
   return null;
 }
@@ -200,7 +201,7 @@ function captionFor(
   const isInsideRegularGame = step === 1 && currentScreen === 'game' && !isDailyGame;
   const isInsideSettings = step === 4 && currentScreen === 'settings';
   const isInsideMultiplayer = step === 5 && currentScreen === 'multiplayer';
-  if (step === 0) return 'Welcome! Starting tour…';
+  if (step === 0) return 'Welcome! This is the tutorial — follow the hand';
   if (step === 1 && !isInsideRegularGame) return '1/5 Regular · tap Play';
   if (isInsideRegularGame) return '1/5 Regular · follow the hand to clear Level 1';
   if (step === 2)
@@ -212,7 +213,7 @@ function captionFor(
       ? '3/5 Festival · clear the board to continue'
       : '3/5 Festival · tap the glowing arrow';
   if (step === 4 && !isInsideSettings) return '4/5 Settings · tap the Settings tab';
-  if (isInsideSettings) return '4/5 Settings · viewing options, next up Multiplayer…';
+  if (isInsideSettings) return '4/5 Settings · check out Themes, next Multiplayer…';
   if (step === 5 && !isInsideMultiplayer) return '5/5 Multiplayer · tap Multiplayer';
   if (isInsideMultiplayer) return '5/5 Multiplayer · Add Friend is in Two player…';
   if (step === 6) return 'All done! Opening Level 2…';
@@ -253,16 +254,17 @@ export function OnboardingBar({
   const isInsideMultiplayer = step === 5 && currentScreen === 'multiplayer';
   const hasSpotlight = activeSpotlightFor(step, currentScreen) !== null;
 
-  const autoAdvanceMs =
-    active && !hasSpotlight
-      ? step === 0
-        ? 2200
-        : isInsideSettings || isInsideMultiplayer
-          ? 4000
+  const autoAdvanceMs = active
+    ? isInsideSettings || isInsideMultiplayer
+      ? 4000
+      : !hasSpotlight
+        ? step === 0
+          ? 3200
           : step === 6
             ? 1800
             : 0
-      : 0;
+        : 0
+    : 0;
 
   useEffect(() => {
     autoProgress.setValue(0);
@@ -414,6 +416,55 @@ export function OnboardingBar({
 }
 
 /**
+ * Compact pill bar placed right next to the `Grid` toggle on desktop web game screens.
+ */
+export function OnboardingGridRowBar({
+  currentScreen,
+  isDailyGame,
+}: {
+  currentScreen: string;
+  isDailyGame: boolean;
+}) {
+  const { active, step, canGoNext, exitAndPause, skipTutorial } = useOnboarding();
+  if (!active || step === 6) return null;
+  const meta = ONBOARDING_STEPS[step];
+  const captionText = captionFor(step, canGoNext, currentScreen, isDailyGame, meta.title);
+
+  return (
+    <View pointerEvents="box-none" style={styles.gridRowWrap}>
+      <View style={styles.gridRowBar}>
+        <Text numberOfLines={1} style={styles.gridRowCaption}>
+          {captionText}
+        </Text>
+        <View style={styles.navBtns}>
+          <Text style={styles.stepNum}>
+            {step + 1}/{ONBOARDING_STEP_COUNT}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Skip Tutorial"
+            onPress={skipTutorial}
+            hitSlop={6}
+            style={styles.skipPill}
+          >
+            <Text style={styles.skipText}>Skip</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Exit tutorial and pause"
+            onPress={exitAndPause}
+            hitSlop={6}
+            style={styles.exitPill}
+          >
+            <Text style={styles.exitText}>Exit</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/**
  * Non-blocking overlay (`pointerEvents="none"`) that draws only the pulsing glow ring
  * and a single pointing hand on the target button — zero dark scrim hiding other buttons.
  */
@@ -457,6 +508,20 @@ export function OnboardingPointers({ currentScreen, isDailyGame }: PointerProps)
       left: spotlightRect.x + spotlightRect.width + 10,
       top: spotlightRect.y + spotlightRect.height / 2 - (isShort ? 16 : 24),
     };
+  } else if (activeTargetId === 'settings-theme') {
+    if (roomRight >= 64) {
+      pointerDirection = 'left';
+      pointerStyle = {
+        left: Math.min(width - 56, spotlightRect.x + spotlightRect.width + 10),
+        top: spotlightRect.y + spotlightRect.height / 2 - (isShort ? 16 : 24),
+      };
+    } else {
+      pointerDirection = 'down';
+      pointerStyle = {
+        left: Math.max(8, Math.min(width - 56, spotlightRect.x + spotlightRect.width / 2 - 22)),
+        top: Math.max(6, spotlightRect.y - (isShort ? 44 : 62)),
+      };
+    }
   } else if (useSidePointer) {
     if (roomRight >= roomLeft && roomRight >= 54) {
       pointerDirection = 'left';
@@ -637,6 +702,35 @@ const styles = StyleSheet.create({
   autoFill: {
     height: 3,
     backgroundColor: '#FBBF24',
+  },
+  gridRowWrap: {
+    position: 'absolute',
+    left: 78,
+    right: 10,
+    bottom: 6,
+    zIndex: 25,
+    elevation: 25,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  gridRowBar: {
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#111827',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  gridRowCaption: {
+    color: '#FFFDF8',
+    fontSize: 12,
+    fontWeight: '800',
+    flexShrink: 1,
   },
   prevPill: {
     paddingHorizontal: 10,

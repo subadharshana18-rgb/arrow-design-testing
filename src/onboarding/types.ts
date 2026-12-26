@@ -18,7 +18,8 @@ export type OnboardingTargetId =
   | 'settings-tab'
   | 'multiplayer-button'
   | 'multiplayer-add-friend'
-  | 'settings-panel';
+  | 'settings-panel'
+  | 'settings-theme';
 
 export type MultiplayerTopic = 'find' | 'invite' | 'join';
 
