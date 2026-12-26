@@ -14,7 +14,8 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
+import Constants from 'expo-constants';
 
 import { playSfx } from '../audio/sfx';
 import { AUTH_MESSAGES } from '../auth/accounts';
@@ -2130,12 +2131,19 @@ function Settings({
   const initial = (shown.trim().charAt(0) || 'P').toUpperCase();
   const freePlay = user?.role === 'admin' || user?.role === 'super';
   const activeWorldTheme = soloThemeForLevel(progress.lv);
-  const rows: { key: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides'; mark: string; label: string }[] = [
-    { key: 'snd', mark: '🔊', label: 'Sound' },
-    { key: 'hap', mark: '📳', label: 'Haptics' },
-    ...(activeWorldTheme ? [{ key: 'worldTheme' as const, mark: activeWorldTheme.emoji, label: activeWorldTheme.label }] : []),
-    { key: 'pathGuides', mark: '⊞', label: 'Path grid lines' },
-    { key: 'rem', mark: '🔔', label: 'Reminder' },
+  const appVersion = Constants.expoConfig?.version ?? '1.1.16';
+  const rows: {
+    key: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides';
+    label: string;
+    subtitle: string;
+  }[] = [
+    { key: 'snd', label: 'Sound', subtitle: 'Effects & UI clicks' },
+    { key: 'hap', label: 'Haptics', subtitle: 'Touch vibration feedback' },
+    ...(activeWorldTheme
+      ? [{ key: 'worldTheme' as const, label: activeWorldTheme.label, subtitle: 'World stage colors & decor' }]
+      : []),
+    { key: 'pathGuides', label: 'Path grid lines', subtitle: 'Show arrow exit lanes' },
+    { key: 'rem', label: 'Reminder', subtitle: 'Daily streak nudge' },
   ];
 
   function runDelete() {
@@ -2254,13 +2262,29 @@ function Settings({
           >
             <Text style={{ color: palette.paper, fontSize: 20, fontWeight: '900' }}>{initial}</Text>
           </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }} numberOfLines={1}>
-              {shown}
-            </Text>
-            {user.guest && user.nameChange ? null : (
+          <View style={{ flex: 1, gap: 3 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18, flexShrink: 1 }} numberOfLines={1}>
+                {shown}
+              </Text>
+              <View
+                style={{
+                  backgroundColor: palette.soft,
+                  borderRadius: 99,
+                  paddingHorizontal: 8,
+                  paddingVertical: 2,
+                }}
+              >
+                <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 11 }}>
+                  Lv {progress.lv}
+                </Text>
+              </View>
+            </View>
+            {user.guest && user.nameChange ? (
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12.5 }}>Guest account</Text>
+            ) : (
               <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 13 }} numberOfLines={1}>
-                {user.guest ? `Guest ID · ${user.id}` : user.email}
+                {user.guest ? `Guest · ${user.id}` : user.email}
               </Text>
             )}
           </View>
@@ -2354,8 +2378,22 @@ function Settings({
             borderBottomWidth: idx < rows.length - 1 ? 1 : 0,
           }}
         >
-          <Text style={{ fontSize: 19, width: 26, textAlign: 'center' }}>{row.mark}</Text>
-          <Text style={{ color: palette.ink, fontWeight: '700', fontSize: 15, flex: 1 }}>{row.label}</Text>
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 11,
+              backgroundColor: palette.soft,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <SettingsIcon name={row.key} color={palette.ink} />
+          </View>
+          <View style={{ flex: 1, gap: 1 }}>
+            <Text style={{ color: palette.ink, fontWeight: '700', fontSize: 15 }}>{row.label}</Text>
+            <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12 }}>{row.subtitle}</Text>
+          </View>
           <Toggle
             on={progress[row.key]}
             ink={palette.ink}
@@ -2404,6 +2442,9 @@ function Settings({
       <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, paddingTop: 4 }}>
         <LegalLinks ink={palette.ink} mute={palette.mute} />
       </View>
+      <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5, textAlign: 'center', opacity: 0.72, marginTop: 2 }}>
+        Dual Dart · v{appVersion}
+      </Text>
     </View>
   );
 
@@ -2445,6 +2486,86 @@ function Settings({
   );
 }
 
+function SettingsIcon({
+  name,
+  color,
+}: {
+  name: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides' | 'off' | 'christmas' | 'newYear';
+  color: string;
+}) {
+  const stroke = {
+    width: 18,
+    height: 18,
+    fill: 'none' as const,
+    stroke: color,
+    strokeWidth: 1.9,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  };
+  if (name === 'snd') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Path d="M11 5L6 9H3v6h3l5 4V5z" />
+        <Path d="M15.5 8.5a5 5 0 010 7" />
+        <Path d="M18.5 6a8.5 8.5 0 010 12" />
+      </Svg>
+    );
+  }
+  if (name === 'hap') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Rect x="7" y="4" width="10" height="16" rx="2" />
+        <Path d="M4 9v6M20 9v6" />
+      </Svg>
+    );
+  }
+  if (name === 'worldTheme') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Circle cx="12" cy="12" r="8" />
+        <Path d="M4.5 12h15M12 4a12 12 0 010 16M12 4a12 12 0 000 16" />
+      </Svg>
+    );
+  }
+  if (name === 'pathGuides') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Rect x="4" y="4" width="16" height="16" rx="2" />
+        <Line x1="4" y1="12" x2="20" y2="12" />
+        <Line x1="12" y1="4" x2="12" y2="20" />
+      </Svg>
+    );
+  }
+  if (name === 'rem') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Path d="M6 17h12l-1.5-2.5V10a4.5 4.5 0 00-9 0v4.5L6 17z" />
+        <Path d="M10 19a2 2 0 004 0" />
+      </Svg>
+    );
+  }
+  if (name === 'off') {
+    return (
+      <Svg {...stroke} width={14} height={14} viewBox="0 0 24 24">
+        <Circle cx="12" cy="12" r="7" />
+      </Svg>
+    );
+  }
+  if (name === 'christmas') {
+    return (
+      <Svg {...stroke} width={14} height={14} viewBox="0 0 24 24">
+        <Path d="M12 3L6 11h4l-3 6h10l-3-6h4L12 3z" />
+        <Line x1="12" y1="17" x2="12" y2="21" />
+      </Svg>
+    );
+  }
+  return (
+    <Svg {...stroke} width={14} height={14} viewBox="0 0 24 24">
+      <Path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
+    </Svg>
+  );
+}
+
 function HolidayThemePicker({
   selected,
   palette,
@@ -2452,10 +2573,10 @@ function HolidayThemePicker({
   selected: HolidayTheme;
   palette: (typeof PALETTE)['paper'];
 }) {
-  const options: { value: HolidayTheme; label: string; emoji: string }[] = [
-    { value: 'off', label: 'Off', emoji: '○' },
-    { value: 'christmas', label: 'Christmas', emoji: '🎄' },
-    { value: 'newYear', label: 'New Year', emoji: '🎆' },
+  const options: { value: HolidayTheme; label: string }[] = [
+    { value: 'off', label: 'Off' },
+    { value: 'christmas', label: 'Christmas' },
+    { value: 'newYear', label: 'New Year' },
   ];
 
   return (
@@ -2484,11 +2605,11 @@ function HolidayThemePicker({
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 5,
+              gap: 6,
               backgroundColor: active ? palette.ink : 'transparent',
             }}
           >
-            <Text style={{ fontSize: 13 }}>{option.emoji}</Text>
+            <SettingsIcon name={option.value} color={active ? palette.paper : palette.ink} />
             <Text style={{ color: active ? palette.paper : palette.ink, fontWeight: '800', fontSize: 12.5 }}>
               {option.label}
             </Text>
