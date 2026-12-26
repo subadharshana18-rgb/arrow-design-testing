@@ -2123,10 +2123,12 @@ function Settings({
   const { user, signOut, rename, deleteAccount } = useSession();
   const [deleteAsk, setDeleteAsk] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [showAccountOptions, setShowAccountOptions] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const shown = user ? user.nameChange || user.name : '';
+  const initial = (shown.trim().charAt(0) || 'P').toUpperCase();
   const freePlay = user?.role === 'admin' || user?.role === 'super';
   const activeWorldTheme = soloThemeForLevel(progress.lv);
   const rows: { key: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides'; mark: string; label: string }[] = [
@@ -2147,16 +2149,34 @@ function Settings({
     });
   }
 
+  function submitRename() {
+    setSaving(true);
+    void rename(draft).then((error) => {
+      setSaving(false);
+      if (error) {
+        onToast(error === 'name' || error === 'taken' ? AUTH_MESSAGES[error] : 'Could not save');
+        return;
+      }
+      setEditing(false);
+      onToast('Name saved');
+    });
+  }
+
   const deletePrompt = (
     <Modal visible={deleteAsk} transparent animationType="fade" onRequestClose={() => { if (!deleting) setDeleteAsk(false); }}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.48)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
         <View style={[styles.leaveCard, { backgroundColor: palette.card }]}>
-          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 20, textAlign: 'center' }}>Are you sure you want to delete your account?</Text>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 19, textAlign: 'center' }}>
+            Delete account?
+          </Text>
+          <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 14, textAlign: 'center', lineHeight: 20 }}>
+            This permanently removes your account and saved progress from this device.
+          </Text>
           <Pressable accessibilityRole="button" disabled={deleting} sfx="click" onPress={runDelete} style={[styles.cta, { backgroundColor: colors.red }]}>
-            <Text style={[styles.ctaText, { color: colors.accentInk }]}>{deleting ? 'Deleting…' : 'Delete'}</Text>
+            <Text style={[styles.ctaText, { color: colors.accentInk, fontSize: 16 }]}>{deleting ? 'Deleting…' : 'Delete account'}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" disabled={deleting} sfx="option" onPress={() => setDeleteAsk(false)} style={[styles.cta, { backgroundColor: palette.soft }]}>
-            <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
+            <Text style={[styles.ctaText, { color: palette.ink, fontSize: 16 }]}>Cancel</Text>
           </Pressable>
         </View>
       </View>
@@ -2167,274 +2187,162 @@ function Settings({
     if (deleteAsk) playSfx('popup');
   }, [deleteAsk]);
 
-  if (wide) {
-    return (
-      <View style={{ flex: 1 }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={desk.pagePad}>
-        <Text style={[desk.pageTitle, { color: palette.ink }]}>Settings</Text>
-        <View style={desk.split}>
-          <View style={{ flex: 1.1, gap: 14 }}>
-            {user ? (
-              <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-                <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 8 }}>Username</Text>
-                {editing ? (
-                  <View style={{ gap: 10 }}>
-                    <TextInput
-                      value={draft}
-                      onChangeText={setDraft}
-                      accessibilityLabel="Username"
-                      placeholder="Username"
-                      placeholderTextColor={palette.mute}
-                      maxLength={20}
-                      autoCapitalize="none"
-                      style={[styles.nameInput, { color: palette.ink, borderColor: palette.soft }]}
-                    />
-                    <View style={styles.editRow}>
-                      <Pressable accessibilityRole="button" disabled={saving} onPress={() => setEditing(false)} style={[styles.editBtn, { backgroundColor: palette.soft }]}>
-                        <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Cancel</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={saving}
-                        onPress={() => {
-                          setSaving(true);
-                          void rename(draft).then((error) => {
-                            setSaving(false);
-                            if (error) {
-                              onToast(error === 'name' || error === 'taken' ? AUTH_MESSAGES[error] : 'Could not save');
-                              return;
-                            }
-                            setEditing(false);
-                            onToast('Name saved');
-                          });
-                        }}
-                        style={[styles.editBtn, { backgroundColor: palette.ink }]}
-                      >
-                        <Text style={[styles.ctaText, { color: palette.paper, fontSize: 15 }]}>{saving ? 'Saving' : 'Save'}</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                ) : (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={[styles.cardTitle, { color: palette.ink, fontSize: 22 }]} numberOfLines={1}>{shown}</Text>
-                      {user.guest && user.nameChange ? null : (
-                        <Text style={{ color: palette.mute, fontWeight: '700' }} numberOfLines={1}>
-                          {user.guest ? `Guest ID ${user.id}` : user.email}
-                        </Text>
-                      )}
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Edit name"
-                      onPress={() => {
-                        setDraft(shown);
-                        setEditing(true);
-                      }}
-                      style={[styles.editBtn, { backgroundColor: palette.soft }]}
-                    >
-                      <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Edit</Text>
-                    </Pressable>
-                  </View>
-                )}
-              </View>
-            ) : null}
-            <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 12 }}>Theme</Text>
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                {THEMES.map((theme) => {
-                  const locked = !freePlay && progress.lv < theme.unlock;
-                  const equipped = progress.theme === theme.name;
-                  return (
-                    <Pressable
-                      key={theme.name}
-                      accessibilityRole="button"
-                      accessibilityLabel={theme.name}
-                      sfx="option"
-                      onPress={() => {
-                        if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
-                        else patchProgress({ theme: theme.name });
-                      }}
-                      style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
-                    >
-                      <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', textTransform: 'capitalize' }}>{theme.name}</Text>
-                      <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
-                        {locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-            <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 4 }}>Seasonal theme</Text>
-              <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 12 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>
-              <HolidayThemePicker selected={progress.holidayTheme} palette={palette} wide />
-            </View>
-          </View>
-          <View style={[desk.panel, { flex: 0.9, backgroundColor: palette.card, borderColor: palette.soft, justifyContent: 'space-between' }]}>
-            <View>
-              {rows.map((row) => (
-                <View key={row.key} style={[styles.setRow, { borderBottomColor: palette.soft, borderBottomWidth: 1 }]}>
-                  <Text style={styles.tileMark}>{row.mark}</Text>
-                  <Text style={[styles.cardTitle, { color: palette.ink, flex: 1 }]}>{row.label}</Text>
-                  <Toggle
-                    on={progress[row.key]}
-                    ink={palette.ink}
-                    soft={palette.soft}
-                    paper={palette.paper}
-                    onPress={() => {
-                      patchProgress({ [row.key]: !progress[row.key] });
-                      if (row.key === 'rem' && !progress.rem) onToast('🔔');
-                    }}
-                  />
-                </View>
-              ))}
-            </View>
-            <View style={{ gap: 12, marginTop: 24 }}>
-              <Pressable accessibilityRole="button" onPress={signOut} style={[styles.cta, { backgroundColor: palette.ink }]}>
-                <Text style={[styles.ctaText, { color: palette.paper }]}>Sign out</Text>
-              </Pressable>
-              {user ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setDeleteAsk(true)}
-                  style={[styles.cta, { backgroundColor: colors.red }]}
-                >
-                  <Text style={[styles.ctaText, { color: colors.accentInk }]}>Delete account</Text>
-                </Pressable>
-              ) : null}
-              {freePlay ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => router.push(user?.role === 'super' ? '/super-admin' : '/admin')}
-                  style={[styles.cta, { backgroundColor: palette.acc }]}
-                >
-                  <Text style={[styles.ctaText, { color: colors.accentInk }]}>Admin panel</Text>
-                </Pressable>
-              ) : null}
-              <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, marginTop: 4 }}>
-                <LegalLinks ink={palette.ink} mute={palette.mute} />
-              </View>
-            </View>
-          </View>
-        </View>
-      </ScrollView>
-      {deletePrompt}
-      </View>
-    );
-  }
-  return (
-    <View style={{ flex: 1 }}>
-    <ScrollView contentContainerStyle={styles.pad}>
-      <Text style={[styles.h, { color: palette.ink }]}>Settings</Text>
-      {user ? (
-        <View style={[styles.card, styles.profileCard, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-          {editing ? (
-            <View style={{ flex: 1, gap: 10 }}>
-              <TextInput
-                value={draft}
-                onChangeText={setDraft}
-                accessibilityLabel="Username"
-                placeholder="Username"
-                placeholderTextColor={palette.mute}
-                maxLength={20}
-                autoCapitalize="none"
-                style={[styles.nameInput, { color: palette.ink, borderColor: palette.soft }]}
-              />
-              <View style={styles.editRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={saving}
-                  onPress={() => {
-                    setEditing(false);
-                  }}
-                  style={[styles.editBtn, { backgroundColor: palette.soft }]}
-                >
-                  <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={saving}
-                  onPress={() => {
-                    setSaving(true);
-                    void rename(draft).then((error) => {
-                      setSaving(false);
-                      if (error) {
-                        onToast(error === 'name' || error === 'taken' ? AUTH_MESSAGES[error] : 'Could not save');
-                        return;
-                      }
-                      setEditing(false);
-                      onToast('Name saved');
-                    });
-                  }}
-                  style={[styles.editBtn, { backgroundColor: palette.ink }]}
-                >
-                  <Text style={[styles.ctaText, { color: palette.paper, fontSize: 15 }]}>{saving ? 'Saving' : 'Save'}</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : (
-            <>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[styles.cardTitle, { color: palette.ink }]} numberOfLines={1}>
-                  {shown}
-                </Text>
-                {user.guest && user.nameChange ? null : (
-                  <Text style={{ color: palette.mute, fontWeight: '700' }} numberOfLines={1}>
-                    {user.guest ? `Guest ID ${user.id}` : user.email}
-                  </Text>
-                )}
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Edit name"
-                onPress={() => {
-                  setDraft(shown);
-                  setEditing(true);
-                }}
-                style={[styles.editBtn, { backgroundColor: palette.soft }]}
-              >
-                <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Edit</Text>
-              </Pressable>
-            </>
-          )}
-        </View>
-      ) : null}
-      <Text style={[styles.section, { color: palette.mute }]}>Theme</Text>
-      <View style={styles.tileRow}>
-        {THEMES.map((theme) => {
-          const locked = !freePlay && progress.lv < theme.unlock;
-          const equipped = progress.theme === theme.name;
-          return (
-            <Pressable
-              key={theme.name}
-              accessibilityRole="button"
-              accessibilityLabel={theme.name}
-              sfx="option"
-              onPress={() => {
-                if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
-                else patchProgress({ theme: theme.name });
-              }}
-              style={[styles.tile, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.45 : 1 }]}
-            >
-              <Text style={{ fontSize: 16, color: theme.name === 'ink' ? '#F1EFE8' : '#16161A' }}>
-                {locked ? '🔒' : equipped ? '✓' : ''}
-              </Text>
-              <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
-                {theme.name}
-              </Text>
+  const cardSurface = {
+    backgroundColor: palette.card,
+    borderColor: palette.soft,
+    borderWidth: 1,
+    borderRadius: 22,
+    padding: wide ? 20 : 16,
+  } as const;
+
+  const sectionLabel = {
+    color: palette.mute,
+    fontWeight: '800' as const,
+    fontSize: 11.5,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase' as const,
+  };
+
+  const profileCard = user ? (
+    <View style={[cardSurface, { gap: 12 }]}>
+      {editing ? (
+        <View style={{ gap: 10 }}>
+          <Text style={sectionLabel}>Edit username</Text>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            accessibilityLabel="Username"
+            placeholder="Username"
+            placeholderTextColor={palette.mute}
+            maxLength={20}
+            autoCapitalize="none"
+            style={[styles.nameInput, { color: palette.ink, backgroundColor: palette.paper, borderColor: palette.soft }]}
+          />
+          <View style={styles.editRow}>
+            <Pressable accessibilityRole="button" disabled={saving} onPress={() => setEditing(false)} style={[styles.editBtn, { flex: 1, backgroundColor: palette.soft }]}>
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 14 }}>Cancel</Text>
             </Pressable>
-          );
-        })}
+            <Pressable accessibilityRole="button" disabled={saving} onPress={submitRename} style={[styles.editBtn, { flex: 1, backgroundColor: palette.ink }]}>
+              <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 14 }}>{saving ? 'Saving…' : 'Save'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <View
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 24,
+              backgroundColor: palette.ink,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={{ color: palette.paper, fontSize: 20, fontWeight: '900' }}>{initial}</Text>
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }} numberOfLines={1}>
+              {shown}
+            </Text>
+            {user.guest && user.nameChange ? null : (
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 13 }} numberOfLines={1}>
+                {user.guest ? `Guest ID · ${user.id}` : user.email}
+              </Text>
+            )}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Edit name"
+            sfx="option"
+            onPress={() => {
+              setDraft(shown);
+              setEditing(true);
+            }}
+            style={{
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderRadius: 99,
+              backgroundColor: palette.soft,
+            }}
+          >
+            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }}>Edit</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  ) : null;
+
+  const appearanceCard = (
+    <View style={[cardSurface, { gap: 14 }]}>
+      <View style={{ gap: 10 }}>
+        <Text style={sectionLabel}>Theme</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {THEMES.map((theme) => {
+            const locked = !freePlay && progress.lv < theme.unlock;
+            const equipped = progress.theme === theme.name;
+            const labelColor = theme.name === 'ink' ? '#F1EFE8' : '#16161A';
+            return (
+              <Pressable
+                key={theme.name}
+                accessibilityRole="button"
+                accessibilityLabel={theme.name}
+                sfx="option"
+                onPress={() => {
+                  if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
+                  else patchProgress({ theme: theme.name });
+                }}
+                style={{
+                  flex: 1,
+                  minHeight: 54,
+                  borderRadius: 16,
+                  backgroundColor: theme.swatch,
+                  borderColor: equipped ? palette.acc : palette.soft,
+                  borderWidth: equipped ? 2.5 : 1,
+                  opacity: locked ? 0.52 : 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                }}
+              >
+                <Text style={{ color: labelColor, fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
+                  {equipped ? '✓ ' : locked ? '🔒 ' : ''}
+                  {theme.name}
+                </Text>
+                {locked ? (
+                  <Text style={{ color: labelColor, fontSize: 10.5, fontWeight: '700', opacity: 0.8 }}>
+                    Lv {theme.unlock}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
-      <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Seasonal theme</Text>
-      <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>
-      <HolidayThemePicker selected={progress.holidayTheme} palette={palette} />
-      {rows.map((row) => (
-        <View key={row.key} style={[styles.setRow, { borderBottomColor: palette.soft, borderBottomWidth: 1 }]}>
-          <Text style={styles.tileMark}>{row.mark}</Text>
-          <Text style={[styles.cardTitle, { color: palette.ink, flex: 1 }]}>{row.label}</Text>
+      <View style={{ height: 1, backgroundColor: palette.soft }} />
+      <View style={{ gap: 8 }}>
+        <Text style={sectionLabel}>Seasonal</Text>
+        <HolidayThemePicker selected={progress.holidayTheme} palette={palette} />
+      </View>
+    </View>
+  );
+
+  const preferencesCard = (
+    <View style={[cardSurface, { paddingVertical: 6 }]}>
+      {rows.map((row, idx) => (
+        <View
+          key={row.key}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            paddingVertical: 13,
+            borderBottomColor: palette.soft,
+            borderBottomWidth: idx < rows.length - 1 ? 1 : 0,
+          }}
+        >
+          <Text style={{ fontSize: 19, width: 26, textAlign: 'center' }}>{row.mark}</Text>
+          <Text style={{ color: palette.ink, fontWeight: '700', fontSize: 15, flex: 1 }}>{row.label}</Text>
           <Toggle
             on={progress[row.key]}
             ink={palette.ink}
@@ -2447,36 +2355,118 @@ function Settings({
           />
         </View>
       ))}
+    </View>
+  );
+
+  const accountCard = (
+    <View style={[cardSurface, { gap: 10 }]}>
       <Pressable
         accessibilityRole="button"
         onPress={signOut}
-        style={[styles.cta, { backgroundColor: palette.ink, marginTop: 20 }]}
+        style={{
+          minHeight: 48,
+          borderRadius: 15,
+          backgroundColor: palette.ink,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
       >
-        <Text style={[styles.ctaText, { color: palette.paper }]}>Sign out</Text>
+        <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 15 }}>Sign out</Text>
       </Pressable>
-      {user ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setDeleteAsk(true)}
-          style={[styles.cta, { backgroundColor: colors.red, marginTop: 12 }]}
-        >
-          <Text style={[styles.ctaText, { color: colors.accentInk }]}>Delete account</Text>
-        </Pressable>
-      ) : null}
       {freePlay ? (
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push(user?.role === 'super' ? '/super-admin' : '/admin')}
-          style={[styles.cta, { backgroundColor: palette.acc, marginTop: 12 }]}
+          style={{
+            minHeight: 46,
+            borderRadius: 15,
+            backgroundColor: palette.acc,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
         >
-          <Text style={[styles.ctaText, { color: colors.accentInk }]}>Admin panel</Text>
+          <Text style={{ color: colors.accentInk, fontWeight: '800', fontSize: 15 }}>Admin panel</Text>
         </Pressable>
       ) : null}
-      <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, marginTop: 16 }}>
+      <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, paddingTop: 4 }}>
         <LegalLinks ink={palette.ink} mute={palette.mute} />
       </View>
-    </ScrollView>
-    {deletePrompt}
+      {user ? (
+        <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, paddingTop: 8, gap: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="More account options"
+            accessibilityState={{ expanded: showAccountOptions }}
+            sfx="option"
+            onPress={() => setShowAccountOptions((current) => !current)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingVertical: 4,
+            }}
+          >
+            <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 13 }}>More account options</Text>
+            <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 13 }}>
+              {showAccountOptions ? '▾' : '▸'}
+            </Text>
+          </Pressable>
+          {showAccountOptions ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setDeleteAsk(true)}
+              style={{
+                minHeight: 44,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: colors.red,
+                backgroundColor: 'transparent',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: colors.red, fontWeight: '800', fontSize: 14 }}>Delete account</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+
+  if (wide) {
+    return (
+      <View style={{ flex: 1 }}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ padding: 32, paddingBottom: 48, gap: 20, maxWidth: 960, width: '100%', alignSelf: 'center' }}
+        >
+          <Text style={[desk.pageTitle, { color: palette.ink }]}>Settings</Text>
+          <View style={{ flexDirection: 'row', gap: 20, alignItems: 'flex-start' }}>
+            <View style={{ flex: 1.05, gap: 16 }}>
+              {profileCard}
+              {appearanceCard}
+            </View>
+            <View style={{ flex: 0.95, gap: 16 }}>
+              {preferencesCard}
+              {accountCard}
+            </View>
+          </View>
+        </ScrollView>
+        {deletePrompt}
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={[styles.pad, { gap: 14 }]}>
+        <Text style={[styles.h, { color: palette.ink }]}>Settings</Text>
+        {profileCard}
+        {appearanceCard}
+        {preferencesCard}
+        {accountCard}
+      </ScrollView>
+      {deletePrompt}
     </View>
   );
 }
@@ -2484,11 +2474,9 @@ function Settings({
 function HolidayThemePicker({
   selected,
   palette,
-  wide = false,
 }: {
   selected: HolidayTheme;
   palette: (typeof PALETTE)['paper'];
-  wide?: boolean;
 }) {
   const options: { value: HolidayTheme; label: string; emoji: string }[] = [
     { value: 'off', label: 'Off', emoji: '○' },
@@ -2497,7 +2485,15 @@ function HolidayThemePicker({
   ];
 
   return (
-    <View style={{ flexDirection: 'row', gap: 8 }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        backgroundColor: palette.soft,
+        borderRadius: 14,
+        padding: 4,
+        gap: 4,
+      }}
+    >
       {options.map((option) => {
         const active = selected === option.value;
         return (
@@ -2505,23 +2501,21 @@ function HolidayThemePicker({
             key={option.value}
             accessibilityRole="button"
             accessibilityLabel={`${option.label} seasonal theme`}
+            sfx="option"
             onPress={() => patchProgress({ holidayTheme: option.value })}
             style={{
               flex: 1,
-              minHeight: wide ? 76 : 68,
-              paddingHorizontal: 4,
-              paddingVertical: 8,
+              minHeight: 38,
+              borderRadius: 11,
+              flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 4,
-              borderRadius: 16,
-              backgroundColor: active ? palette.ink : palette.soft,
-              borderColor: active ? palette.acc : palette.soft,
-              borderWidth: active ? 2 : 1,
+              gap: 5,
+              backgroundColor: active ? palette.ink : 'transparent',
             }}
           >
-            <Text style={{ fontSize: wide ? 20 : 18 }}>{option.emoji}</Text>
-            <Text style={{ color: active ? palette.paper : palette.ink, fontWeight: '800', fontSize: 12 }}>
+            <Text style={{ fontSize: 13 }}>{option.emoji}</Text>
+            <Text style={{ color: active ? palette.paper : palette.ink, fontWeight: '800', fontSize: 12.5 }}>
               {option.label}
             </Text>
           </Pressable>
