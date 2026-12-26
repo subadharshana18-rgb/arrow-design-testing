@@ -193,6 +193,15 @@ export function FriendsModal({
             </View>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Refresh friends"
+              sfx="option"
+              onPress={() => void loadFriends()}
+              style={[styles.closeBtn, { backgroundColor: palette.soft }]}
+            >
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 16 }}>↻</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel="Close friends"
               onPress={onClose}
               style={[styles.closeBtn, { backgroundColor: palette.soft }]}

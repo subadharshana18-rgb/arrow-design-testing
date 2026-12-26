@@ -2403,6 +2403,8 @@ function Duel({
   const localMatchRef = useRef(false);
   const pendingFriendInviteRef = useRef<{ id: string; name: string } | null>(null);
   const lastAutoNonceRef = useRef<number>(0);
+  const onAutoActionHandledRef = useRef(onAutoActionHandled);
+  onAutoActionHandledRef.current = onAutoActionHandled;
   const botMissedTurnRef = useRef<string | null>(null);
   const searchingRef = useRef(false);
   const searchAttemptRef = useRef(0);
@@ -2825,15 +2827,17 @@ function Duel({
 
   useEffect(() => {
     if (!autoAction || lastAutoNonceRef.current === autoAction.nonce) return;
-    lastAutoNonceRef.current = autoAction.nonce;
+    const currentAction = autoAction;
     const timer = setTimeout(() => {
-      if (autoAction.type === 'create') {
+      if (lastAutoNonceRef.current === currentAction.nonce) return;
+      lastAutoNonceRef.current = currentAction.nonce;
+      if (currentAction.type === 'create') {
         pendingFriendInviteRef.current = {
-          id: autoAction.inviteFriendId,
-          name: autoAction.inviteFriendName,
+          id: currentAction.inviteFriendId,
+          name: currentAction.inviteFriendName,
         };
         setLobby('code');
-        setNote(`Creating room for ${autoAction.inviteFriendName}…`);
+        setNote(`Creating room for ${currentAction.inviteFriendName}…`);
         requestRoomCodeEvent('create', {
           name: playerName,
           emoji: '🚀',
@@ -2842,7 +2846,7 @@ function Duel({
           coins: coinBalance(),
         });
       } else {
-        const cleanCode = autoAction.code.trim().toUpperCase();
+        const cleanCode = currentAction.code.trim().toUpperCase();
         setCode(cleanCode);
         setLobby('code');
         setNote(`Joining room ${cleanCode}…`);
@@ -2853,10 +2857,10 @@ function Duel({
           coins: coinBalance(),
         });
       }
-      onAutoActionHandled?.();
+      onAutoActionHandledRef.current?.();
     }, 0);
     return () => clearTimeout(timer);
-  }, [autoAction, onAutoActionHandled, playerName]);
+  }, [autoAction, playerName]);
 
   useEffect(() => {
     if (!room || room.started || !room.code || !user?.id) return;
