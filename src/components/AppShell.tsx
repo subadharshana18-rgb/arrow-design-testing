@@ -6,6 +6,7 @@ import {
   Modal,
   Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -2156,6 +2157,20 @@ function Settings({
     });
   }
 
+  function runCopyGuestId() {
+    if (!user?.guest) return;
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard
+        .writeText(user.id)
+        .then(() => onToast(`Copied ${user.id}`))
+        .catch(() => {
+          void Share.share({ message: user.id }).catch(() => undefined);
+        });
+      return;
+    }
+    void Share.share({ message: user.id }).catch(() => undefined);
+  }
+
   function submitRename() {
     setSaving(true);
     void rename(draft).then((error) => {
@@ -2282,9 +2297,23 @@ function Settings({
             </View>
             {user.guest && user.nameChange ? (
               <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12.5 }}>Guest account</Text>
+            ) : user.guest ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Copy Guest ID"
+                sfx="option"
+                hitSlop={6}
+                onPress={runCopyGuestId}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start' }}
+              >
+                <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 13 }} numberOfLines={1}>
+                  Guest · {user.id}
+                </Text>
+                <SettingsIcon name="copy" color={palette.mute} />
+              </Pressable>
             ) : (
               <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 13 }} numberOfLines={1}>
-                {user.guest ? `Guest · ${user.id}` : user.email}
+                {user.email}
               </Text>
             )}
           </View>
@@ -2342,10 +2371,12 @@ function Settings({
                   gap: 2,
                 }}
               >
-                <Text style={{ color: labelColor, fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
-                  {equipped ? '✓ ' : locked ? '🔒 ' : ''}
-                  {theme.name}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  {equipped ? <SettingsIcon name="check" color={labelColor} /> : locked ? <SettingsIcon name="lock" color={labelColor} /> : null}
+                  <Text style={{ color: labelColor, fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
+                    {theme.name}
+                  </Text>
+                </View>
                 {locked ? (
                   <Text style={{ color: labelColor, fontSize: 10.5, fontWeight: '700', opacity: 0.8 }}>
                     Lv {theme.unlock}
@@ -2365,47 +2396,52 @@ function Settings({
   );
 
   const preferencesCard = (
-    <View style={[cardSurface, { paddingVertical: 6 }]}>
-      {rows.map((row, idx) => (
-        <View
-          key={row.key}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            paddingVertical: 13,
-            borderBottomColor: palette.soft,
-            borderBottomWidth: idx < rows.length - 1 ? 1 : 0,
-          }}
-        >
+    <View style={[cardSurface, { paddingBottom: 6, gap: 4 }]}>
+      <Text style={[sectionLabel, { marginBottom: 2 }]}>Preferences</Text>
+      {rows.map((row, idx) => {
+        const active = progress[row.key];
+        return (
           <View
+            key={row.key}
             style={{
-              width: 36,
-              height: 36,
-              borderRadius: 11,
-              backgroundColor: palette.soft,
+              flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'center',
+              gap: 12,
+              paddingVertical: 13,
+              borderBottomColor: palette.soft,
+              borderBottomWidth: idx < rows.length - 1 ? 1 : 0,
             }}
           >
-            <SettingsIcon name={row.key} color={palette.ink} />
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 11,
+                backgroundColor: palette.soft,
+                opacity: active ? 1 : 0.52,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <SettingsIcon name={row.key} color={active ? palette.ink : palette.mute} />
+            </View>
+            <View style={{ flex: 1, gap: 1 }}>
+              <Text style={{ color: palette.ink, fontWeight: '700', fontSize: 15 }}>{row.label}</Text>
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12 }}>{row.subtitle}</Text>
+            </View>
+            <Toggle
+              on={active}
+              ink={palette.ink}
+              soft={palette.soft}
+              paper={palette.paper}
+              onPress={() => {
+                patchProgress({ [row.key]: !active });
+                if (row.key === 'rem' && !active) onToast('Daily reminder enabled');
+              }}
+            />
           </View>
-          <View style={{ flex: 1, gap: 1 }}>
-            <Text style={{ color: palette.ink, fontWeight: '700', fontSize: 15 }}>{row.label}</Text>
-            <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12 }}>{row.subtitle}</Text>
-          </View>
-          <Toggle
-            on={progress[row.key]}
-            ink={palette.ink}
-            soft={palette.soft}
-            paper={palette.paper}
-            onPress={() => {
-              patchProgress({ [row.key]: !progress[row.key] });
-              if (row.key === 'rem' && !progress.rem) onToast('🔔');
-            }}
-          />
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 
@@ -2415,14 +2451,16 @@ function Settings({
         accessibilityRole="button"
         onPress={signOut}
         style={{
-          minHeight: 48,
+          minHeight: 46,
           borderRadius: 15,
-          backgroundColor: palette.ink,
+          backgroundColor: 'transparent',
+          borderWidth: 1.5,
+          borderColor: palette.soft,
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 15 }}>Sign out</Text>
+        <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 15 }}>Sign out</Text>
       </Pressable>
       {freePlay ? (
         <Pressable
@@ -2442,10 +2480,13 @@ function Settings({
       <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, paddingTop: 4 }}>
         <LegalLinks ink={palette.ink} mute={palette.mute} />
       </View>
-      <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5, textAlign: 'center', opacity: 0.72, marginTop: 2 }}>
-        Dual Dart · v{appVersion}
-      </Text>
     </View>
+  );
+
+  const versionFooter = (
+    <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5, textAlign: 'center', opacity: 0.72, paddingVertical: 4 }}>
+      Dual Dart · v{appVersion}
+    </Text>
   );
 
   if (wide) {
@@ -2466,6 +2507,7 @@ function Settings({
               {accountCard}
             </View>
           </View>
+          {versionFooter}
         </ScrollView>
         {deletePrompt}
       </View>
@@ -2480,6 +2522,7 @@ function Settings({
         {appearanceCard}
         {preferencesCard}
         {accountCard}
+        {versionFooter}
       </ScrollView>
       {deletePrompt}
     </View>
@@ -2490,7 +2533,7 @@ function SettingsIcon({
   name,
   color,
 }: {
-  name: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides' | 'off' | 'christmas' | 'newYear';
+  name: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides' | 'off' | 'christmas' | 'newYear' | 'check' | 'lock' | 'copy';
   color: string;
 }) {
   const stroke = {
@@ -2548,6 +2591,29 @@ function SettingsIcon({
     return (
       <Svg {...stroke} width={14} height={14} viewBox="0 0 24 24">
         <Circle cx="12" cy="12" r="7" />
+      </Svg>
+    );
+  }
+  if (name === 'check') {
+    return (
+      <Svg {...stroke} width={13} height={13} strokeWidth={2.6} viewBox="0 0 24 24">
+        <Path d="M5 12.5l4.5 4.5L19 7.5" />
+      </Svg>
+    );
+  }
+  if (name === 'lock') {
+    return (
+      <Svg {...stroke} width={12.5} height={12.5} strokeWidth={2.1} viewBox="0 0 24 24">
+        <Rect x="5" y="11" width="14" height="10" rx="2" />
+        <Path d="M8 11V8a4 4 0 018 0v3" />
+      </Svg>
+    );
+  }
+  if (name === 'copy') {
+    return (
+      <Svg {...stroke} width={12.5} height={12.5} strokeWidth={2} viewBox="0 0 24 24">
+        <Rect x="9" y="9" width="11" height="11" rx="2" />
+        <Path d="M5 15H4a1 1 0 01-1-1V5a2 2 0 012-2h9a1 1 0 011 1v1" />
       </Svg>
     );
   }
