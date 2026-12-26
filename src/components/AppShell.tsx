@@ -2123,7 +2123,6 @@ function Settings({
   const { user, signOut, rename, deleteAccount } = useSession();
   const [deleteAsk, setDeleteAsk] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [showAccountOptions, setShowAccountOptions] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -2226,6 +2225,20 @@ function Settings({
               <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 14 }}>{saving ? 'Saving…' : 'Save'}</Text>
             </Pressable>
           </View>
+          <Pressable
+            accessibilityRole="button"
+            sfx="option"
+            hitSlop={8}
+            onPress={() => {
+              setEditing(false);
+              setDeleteAsk(true);
+            }}
+            style={{ alignSelf: 'center', marginTop: 4 }}
+          >
+            <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12, textDecorationLine: 'underline' }}>
+              Delete account
+            </Text>
+          </Pressable>
         </View>
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
@@ -2391,45 +2404,6 @@ function Settings({
       <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, paddingTop: 4 }}>
         <LegalLinks ink={palette.ink} mute={palette.mute} />
       </View>
-      {user ? (
-        <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, paddingTop: 8, gap: 8 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="More account options"
-            accessibilityState={{ expanded: showAccountOptions }}
-            sfx="option"
-            onPress={() => setShowAccountOptions((current) => !current)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingVertical: 4,
-            }}
-          >
-            <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 13 }}>More account options</Text>
-            <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 13 }}>
-              {showAccountOptions ? '▾' : '▸'}
-            </Text>
-          </Pressable>
-          {showAccountOptions ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setDeleteAsk(true)}
-              style={{
-                minHeight: 44,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: colors.red,
-                backgroundColor: 'transparent',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Text style={{ color: colors.red, fontWeight: '800', fontSize: 14 }}>Delete account</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
     </View>
   );
 
