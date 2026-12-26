@@ -41,6 +41,8 @@ type Props = {
   palette: Palette;
   onClose: () => void;
   onToast: (message: string) => void;
+  /** Optional shortcut to jump straight to Friends. */
+  onOpenFriends?: () => void;
 };
 
 function initialFor(name: string): string {
@@ -52,7 +54,7 @@ function ReferIcon({
   color,
   size = 16,
 }: {
-  name: 'gift' | 'close' | 'copy' | 'share' | 'check' | 'coin';
+  name: 'gift' | 'close' | 'copy' | 'share' | 'check' | 'coin' | 'userPlus' | 'arrowRight';
   color: string;
   size?: number;
 }) {
@@ -110,6 +112,24 @@ function ReferIcon({
       </Svg>
     );
   }
+  if (name === 'userPlus') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Circle cx="9.5" cy="8" r="3.5" />
+        <Path d="M3 19c0-3 2.9-5 6.5-5s6.5 2 6.5 5" />
+        <Line x1="19" y1="8" x2="19" y2="14" />
+        <Line x1="16" y1="11" x2="22" y2="11" />
+      </Svg>
+    );
+  }
+  if (name === 'arrowRight') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Line x1="5" y1="12" x2="19" y2="12" />
+        <Path d="M13 6l6 6-6 6" />
+      </Svg>
+    );
+  }
   return (
     <Svg {...stroke} strokeWidth={2.5} viewBox="0 0 24 24">
       <Path d="M5 12.5l4.5 4.5L19 7.5" />
@@ -117,7 +137,7 @@ function ReferIcon({
   );
 }
 
-export function ReferModal({ visible, userId, user, palette, onClose, onToast }: Props) {
+export function ReferModal({ visible, userId, user, palette, onClose, onToast, onOpenFriends }: Props) {
   const { width } = useWindowDimensions();
   const wide = width >= 640;
   const [loading, setLoading] = useState(false);
@@ -244,18 +264,20 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
           </View>
 
           <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-            {/* GPay-style 3-step guide */}
-            <View style={[styles.stepsBox, { backgroundColor: palette.paper, borderColor: palette.soft }]}>
+            {/* Compact GPay-style 3-step guide */}
+            <View style={[styles.stepsGrid, { backgroundColor: palette.paper, borderColor: palette.soft }]}>
               {[
-                { num: '1', text: 'Share your unique code with a friend' },
-                { num: '2', text: 'Your friend joins & finishes 1 game' },
-                { num: '3', text: `Both of you earn +${reward} free coins!` },
-              ].map((step) => (
-                <View key={step.num} style={styles.stepRow}>
-                  <View style={[styles.stepBadge, { backgroundColor: palette.acc }]}>
+                { num: '1', label: 'Share code' },
+                { num: '2', label: 'Play 1 game' },
+                { num: '3', label: `+${reward} coins` },
+              ].map((step, idx) => (
+                <View key={step.num} style={styles.stepPill}>
+                  <View style={[styles.stepBadge, { backgroundColor: idx === 2 ? '#10B981' : palette.acc }]}>
                     <Text style={styles.stepNum}>{step.num}</Text>
                   </View>
-                  <Text style={[styles.stepText, { color: palette.ink }]}>{step.text}</Text>
+                  <Text style={[styles.stepPillText, { color: palette.ink }]} numberOfLines={1}>
+                    {step.label}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -429,6 +451,28 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast }:
               </>
             ) : null}
           </ScrollView>
+          {onOpenFriends ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Switch to Add Friend"
+              sfx="option"
+              onPress={onOpenFriends}
+              style={[styles.switchBar, { backgroundColor: palette.paper, borderColor: palette.soft }]}
+            >
+              <View style={[styles.switchBadge, { backgroundColor: 'rgba(47,107,255,0.12)' }]}>
+                <ReferIcon name="userPlus" color="#2F6BFF" size={16} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }}>
+                  Already know a player?
+                </Text>
+                <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5 }}>
+                  Search &amp; invite inside Friends
+                </Text>
+              </View>
+              <ReferIcon name="arrowRight" color={palette.mute} size={16} />
+            </Pressable>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -487,16 +531,22 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingBottom: 6,
   },
-  stepsBox: {
-    borderWidth: 1,
-    borderRadius: 18,
-    padding: 12,
-    gap: 8,
-  },
-  stepRow: {
+  stepsGrid: {
     flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 10,
+    gap: 6,
+  },
+  stepPill: {
+    flex: 1,
     alignItems: 'center',
-    gap: 10,
+    gap: 5,
+  },
+  stepPillText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    textAlign: 'center',
   },
   stepBadge: {
     width: 22,
@@ -509,11 +559,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 11.5,
     fontWeight: '900',
-  },
-  stepText: {
-    fontSize: 13,
-    fontWeight: '700',
-    flex: 1,
   },
   error: {
     fontSize: 12.5,
@@ -648,5 +693,22 @@ const styles = StyleSheet.create({
     borderRadius: 99,
     paddingHorizontal: 10,
     paddingVertical: 6,
+  },
+  switchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 2,
+  },
+  switchBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

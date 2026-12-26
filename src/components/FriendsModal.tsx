@@ -9,7 +9,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 
 import type { User } from '../auth/accounts';
 import {
@@ -54,6 +54,8 @@ type Props = {
     incomingCount: number;
     matchInvites: MatchInviteEntry[];
   }) => void;
+  /** Optional shortcut to jump straight to Refer & Earn. */
+  onOpenRefer?: () => void;
 };
 
 type TabKey = 'friends' | 'requests' | 'add';
@@ -72,7 +74,7 @@ function FriendsIcon({
   color,
   size = 16,
 }: {
-  name: 'refresh' | 'close' | 'users' | 'userPlus' | 'swords' | 'check' | 'search' | 'share' | 'trash';
+  name: 'refresh' | 'close' | 'users' | 'userPlus' | 'swords' | 'check' | 'search' | 'share' | 'trash' | 'gift' | 'arrowRight';
   color: string;
   size?: number;
 }) {
@@ -154,6 +156,24 @@ function FriendsIcon({
       </Svg>
     );
   }
+  if (name === 'gift') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Rect x="3" y="8" width="18" height="4" rx="1" />
+        <Path d="M5 12h14v7a2 2 0 01-2 2H7a2 2 0 01-2-2v-7z" />
+        <Line x1="12" y1="8" x2="12" y2="21" />
+        <Path d="M12 8H9a2.5 2.5 0 110-5c2.2 0 3 5 3 5zm0 0h3a2.5 2.5 0 100-5c-2.2 0-3 5-3 5z" />
+      </Svg>
+    );
+  }
+  if (name === 'arrowRight') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Line x1="5" y1="12" x2="19" y2="12" />
+        <Path d="M13 6l6 6-6 6" />
+      </Svg>
+    );
+  }
   return (
     <Svg {...stroke} viewBox="0 0 24 24">
       <Path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13" />
@@ -171,6 +191,7 @@ export function FriendsModal({
   onChallengeFriend,
   onAcceptMatchInvite,
   onSummaryChange,
+  onOpenRefer,
 }: Props) {
   const { width } = useWindowDimensions();
   const wide = width >= 640;
@@ -764,9 +785,9 @@ export function FriendsModal({
                     accessibilityRole="button"
                     disabled={searching}
                     onPress={() => void executeSearch(query, true)}
-                    style={[styles.searchBtn, { backgroundColor: palette.ink }]}
+                    style={[styles.searchBtn, { backgroundColor: '#2F6BFF' }]}
                   >
-                    <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 13 }}>
+                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
                       {searching ? '…' : 'Find'}
                     </Text>
                   </Pressable>
@@ -857,6 +878,28 @@ export function FriendsModal({
               </View>
             ) : null}
           </ScrollView>
+          {onOpenRefer ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Switch to Refer and Earn"
+              sfx="option"
+              onPress={onOpenRefer}
+              style={[styles.switchBar, { backgroundColor: palette.paper, borderColor: palette.soft }]}
+            >
+              <View style={[styles.switchBadge, { backgroundColor: 'rgba(255,90,60,0.12)' }]}>
+                <FriendsIcon name="gift" color={palette.acc} size={16} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }}>
+                  Refer &amp; Earn +100 coins
+                </Text>
+                <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5 }}>
+                  Share your code — both get rewarded
+                </Text>
+              </View>
+              <FriendsIcon name="arrowRight" color={palette.mute} size={16} />
+            </Pressable>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -1087,5 +1130,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     marginTop: 4,
+  },
+  switchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 2,
+  },
+  switchBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
