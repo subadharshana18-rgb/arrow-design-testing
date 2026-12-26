@@ -2338,6 +2338,9 @@ function Settings({
   const router = useRouter();
   const { user, signOut, rename, deleteAccount } = useSession();
   const [deleteAsk, setDeleteAsk] = useState(false);
+  const [deleteStep, setDeleteStep] = useState<1 | 2>(1);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [showMoreAccount, setShowMoreAccount] = useState(false);
@@ -2364,12 +2367,31 @@ function Settings({
     { key: 'rem', label: 'Reminder', subtitle: 'Daily streak nudge', tint: '#D97706', bg: 'rgba(245,158,11,0.15)' },
   ];
 
-  function runDelete() {
+  const deleteReasons = [
+    'Taking a break',
+    'Too hard or confusing',
+    'Starting fresh',
+    'Privacy or other',
+  ] as const;
+  const deleteTypedOk = deleteConfirmText.trim().toUpperCase() === 'DELETE';
+
+  function closeDeleteModal() {
     if (deleting) return;
+    setDeleteAsk(false);
+    setDeleteStep(1);
+    setDeleteReason('');
+    setDeleteConfirmText('');
+  }
+
+  function runDelete() {
+    if (deleting || !deleteTypedOk) return;
     setDeleting(true);
     void deleteAccount().then((error) => {
       setDeleting(false);
       setDeleteAsk(false);
+      setDeleteStep(1);
+      setDeleteReason('');
+      setDeleteConfirmText('');
       if (error) onToast('Could not delete this account');
     });
   }
@@ -2402,21 +2424,124 @@ function Settings({
   }
 
   const deletePrompt = (
-    <Modal visible={deleteAsk} transparent animationType="fade" onRequestClose={() => { if (!deleting) setDeleteAsk(false); }}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.48)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
-        <View style={[styles.leaveCard, { backgroundColor: palette.card }]}>
-          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 19, textAlign: 'center' }}>
-            Delete account?
-          </Text>
-          <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 14, textAlign: 'center', lineHeight: 20 }}>
-            This permanently removes your account and saved progress from this device.
-          </Text>
-          <Pressable accessibilityRole="button" disabled={deleting} sfx="click" onPress={runDelete} style={[styles.cta, { backgroundColor: colors.red }]}>
-            <Text style={[styles.ctaText, { color: colors.accentInk, fontSize: 16 }]}>{deleting ? 'Deleting…' : 'Delete account'}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={deleting} sfx="option" onPress={() => setDeleteAsk(false)} style={[styles.cta, { backgroundColor: palette.soft }]}>
-            <Text style={[styles.ctaText, { color: palette.ink, fontSize: 16 }]}>Cancel</Text>
-          </Pressable>
+    <Modal visible={deleteAsk} transparent animationType="fade" onRequestClose={closeDeleteModal}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.52)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+        <View style={[styles.leaveCard, { backgroundColor: palette.card, gap: 12, maxWidth: 400, width: '100%' }]}>
+          {deleteStep === 1 ? (
+            <>
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 19, textAlign: 'center' }}>
+                Before you go…
+              </Text>
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 13.5, textAlign: 'center', lineHeight: 19 }}>
+                Why do you want to delete your account? Your level, coins, streak, and friends will be removed.
+              </Text>
+              <View style={{ gap: 8 }}>
+                {deleteReasons.map((reason) => {
+                  const picked = deleteReason === reason;
+                  return (
+                    <Pressable
+                      key={reason}
+                      accessibilityRole="button"
+                      sfx="option"
+                      onPress={() => setDeleteReason(reason)}
+                      style={{
+                        borderRadius: 14,
+                        borderWidth: picked ? 2 : 1,
+                        borderColor: picked ? palette.acc : palette.soft,
+                        backgroundColor: picked ? 'rgba(255,90,60,0.1)' : palette.paper,
+                        paddingVertical: 11,
+                        paddingHorizontal: 14,
+                      }}
+                    >
+                      <Text style={{ color: palette.ink, fontWeight: picked ? '800' : '600', fontSize: 13.5, textAlign: 'center' }}>
+                        {reason}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Pressable accessibilityRole="button" disabled={deleting} sfx="option" onPress={closeDeleteModal} style={[styles.cta, { backgroundColor: palette.ink }]}>
+                <Text style={[styles.ctaText, { color: palette.paper, fontSize: 15.5 }]}>Keep my account</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={!deleteReason}
+                sfx="option"
+                hitSlop={8}
+                onPress={() => setDeleteStep(2)}
+                style={{ alignSelf: 'center', opacity: deleteReason ? 1 : 0.4, paddingVertical: 4 }}
+              >
+                <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 12.5, textDecorationLine: 'underline' }}>
+                  Continue to delete
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 19, textAlign: 'center' }}>
+                Confirm delete
+              </Text>
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 13.5, textAlign: 'center', lineHeight: 19 }}>
+                This cannot be undone. Type <Text style={{ color: palette.ink, fontWeight: '900' }}>DELETE</Text> below to confirm.
+              </Text>
+              <TextInput
+                value={deleteConfirmText}
+                onChangeText={setDeleteConfirmText}
+                accessibilityLabel="Type DELETE to confirm"
+                placeholder="Type DELETE"
+                placeholderTextColor={palette.mute}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={10}
+                style={[
+                  styles.nameInput,
+                  {
+                    color: palette.ink,
+                    backgroundColor: palette.paper,
+                    borderColor: deleteTypedOk ? colors.red : palette.soft,
+                    textAlign: 'center',
+                    letterSpacing: 1.5,
+                  },
+                ]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={deleting}
+                sfx="option"
+                onPress={closeDeleteModal}
+                style={[styles.cta, { backgroundColor: palette.ink }]}
+              >
+                <Text style={[styles.ctaText, { color: palette.paper, fontSize: 15.5 }]}>Keep my account</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={deleting || !deleteTypedOk}
+                sfx="click"
+                onPress={runDelete}
+                style={[
+                  styles.cta,
+                  {
+                    backgroundColor: colors.red,
+                    opacity: deleting || !deleteTypedOk ? 0.35 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.ctaText, { color: colors.accentInk, fontSize: 15.5 }]}>
+                  {deleting ? 'Deleting…' : 'Delete permanently'}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={deleting}
+                sfx="option"
+                hitSlop={6}
+                onPress={() => setDeleteStep(1)}
+                style={{ alignSelf: 'center', paddingVertical: 2 }}
+              >
+                <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 12 }}>← Back</Text>
+              </Pressable>
+            </>
+          )}
         </View>
       </View>
     </Modal>
