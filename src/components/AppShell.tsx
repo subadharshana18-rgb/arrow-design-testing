@@ -2352,14 +2352,16 @@ function Settings({
     key: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides';
     label: string;
     subtitle: string;
+    tint: string;
+    bg: string;
   }[] = [
-    { key: 'snd', label: 'Sound', subtitle: 'Effects & UI clicks' },
-    { key: 'hap', label: 'Haptics', subtitle: 'Touch vibration feedback' },
+    { key: 'snd', label: 'Sound', subtitle: 'Effects & UI clicks', tint: '#EA580C', bg: 'rgba(234,88,12,0.13)' },
+    { key: 'hap', label: 'Haptics', subtitle: 'Touch vibration feedback', tint: '#7C3AED', bg: 'rgba(124,58,237,0.13)' },
     ...(activeWorldTheme
-      ? [{ key: 'worldTheme' as const, label: activeWorldTheme.label, subtitle: 'World stage colors & decor' }]
+      ? [{ key: 'worldTheme' as const, label: activeWorldTheme.label, subtitle: 'World stage colors & decor', tint: '#059669', bg: 'rgba(16,185,129,0.14)' }]
       : []),
-    { key: 'pathGuides', label: 'Path grid lines', subtitle: 'Show arrow exit lanes' },
-    { key: 'rem', label: 'Reminder', subtitle: 'Daily streak nudge' },
+    { key: 'pathGuides', label: 'Path grid lines', subtitle: 'Show arrow exit lanes', tint: '#2563EB', bg: 'rgba(37,99,235,0.13)' },
+    { key: 'rem', label: 'Reminder', subtitle: 'Daily streak nudge', tint: '#D97706', bg: 'rgba(245,158,11,0.15)' },
   ];
 
   function runDelete() {
@@ -2430,13 +2432,18 @@ function Settings({
     borderWidth: 1,
     borderRadius: 22,
     padding: wide ? 20 : 16,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   } as const;
 
   const sectionLabel = {
-    color: palette.mute,
+    color: palette.acc,
     fontWeight: '800' as const,
-    fontSize: 11.5,
-    letterSpacing: 1.1,
+    fontSize: 11,
+    letterSpacing: 1.2,
     textTransform: 'uppercase' as const,
   };
 
@@ -2482,15 +2489,26 @@ function Settings({
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <View
             style={{
-              width: 48,
-              height: 48,
-              borderRadius: 24,
-              backgroundColor: palette.ink,
+              width: 52,
+              height: 52,
+              borderRadius: 26,
+              backgroundColor: 'rgba(255,90,60,0.14)',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Text style={{ color: palette.paper, fontSize: 20, fontWeight: '900' }}>{initial}</Text>
+            <View
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                backgroundColor: palette.acc,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: '#fff', fontSize: 19, fontWeight: '900' }}>{initial}</Text>
+            </View>
           </View>
           <View style={{ flex: 1, gap: 3 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -2499,13 +2517,13 @@ function Settings({
               </Text>
               <View
                 style={{
-                  backgroundColor: palette.soft,
+                  backgroundColor: 'rgba(245,158,11,0.16)',
                   borderRadius: 99,
-                  paddingHorizontal: 8,
+                  paddingHorizontal: 9,
                   paddingVertical: 2,
                 }}
               >
-                <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 11 }}>
+                <Text style={{ color: '#B45309', fontWeight: '800', fontSize: 11 }}>
                   Lv {progress.lv}
                 </Text>
               </View>
@@ -2544,10 +2562,10 @@ function Settings({
               paddingHorizontal: 14,
               paddingVertical: 8,
               borderRadius: 99,
-              backgroundColor: palette.soft,
+              backgroundColor: 'rgba(47,107,255,0.12)',
             }}
           >
-            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }}>Edit</Text>
+            <Text style={{ color: '#2F6BFF', fontWeight: '800', fontSize: 13 }}>Edit</Text>
           </Pressable>
         </View>
       )}
@@ -2629,16 +2647,16 @@ function Settings({
           >
             <View
               style={{
-                width: 36,
-                height: 36,
-                borderRadius: 11,
-                backgroundColor: palette.soft,
-                opacity: active ? 1 : 0.52,
+                width: 38,
+                height: 38,
+                borderRadius: 12,
+                backgroundColor: active ? row.bg : palette.soft,
+                opacity: active ? 1 : 0.65,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <SettingsIcon name={row.key} color={active ? palette.ink : palette.mute} />
+              <SettingsIcon name={row.key} color={active ? row.tint : palette.mute} />
             </View>
             <View style={{ flex: 1, gap: 1 }}>
               <Text style={{ color: palette.ink, fontWeight: '700', fontSize: 15 }}>{row.label}</Text>
@@ -2646,9 +2664,9 @@ function Settings({
             </View>
             <Toggle
               on={active}
-              ink={palette.ink}
+              ink={row.tint}
               soft={palette.soft}
-              paper={palette.paper}
+              paper="#FFFFFF"
               onPress={() => {
                 patchProgress({ [row.key]: !active });
                 if (row.key === 'rem' && !active) onToast('Daily reminder enabled');
@@ -2668,14 +2686,14 @@ function Settings({
         style={{
           minHeight: 46,
           borderRadius: 15,
-          backgroundColor: 'transparent',
-          borderWidth: 1.5,
-          borderColor: palette.soft,
+          backgroundColor: 'rgba(239,68,68,0.08)',
+          borderWidth: 1,
+          borderColor: 'rgba(239,68,68,0.22)',
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 15 }}>Sign out</Text>
+        <Text style={{ color: '#DC2626', fontWeight: '800', fontSize: 15 }}>Sign out</Text>
       </Pressable>
       {freePlay ? (
         <Pressable
@@ -2854,10 +2872,10 @@ function HolidayThemePicker({
   selected: HolidayTheme;
   palette: (typeof PALETTE)['paper'];
 }) {
-  const options: { value: HolidayTheme; label: string }[] = [
-    { value: 'off', label: 'Off' },
-    { value: 'christmas', label: 'Christmas' },
-    { value: 'newYear', label: 'New Year' },
+  const options: { value: HolidayTheme; label: string; activeBg: string; activeFg: string }[] = [
+    { value: 'off', label: 'Off', activeBg: palette.ink, activeFg: palette.paper },
+    { value: 'christmas', label: 'Christmas', activeBg: '#059669', activeFg: '#FFFFFF' },
+    { value: 'newYear', label: 'New Year', activeBg: '#7C3AED', activeFg: '#FFFFFF' },
   ];
 
   return (
@@ -2887,11 +2905,11 @@ function HolidayThemePicker({
               alignItems: 'center',
               justifyContent: 'center',
               gap: 6,
-              backgroundColor: active ? palette.ink : 'transparent',
+              backgroundColor: active ? option.activeBg : 'transparent',
             }}
           >
-            <SettingsIcon name={option.value} color={active ? palette.paper : palette.ink} />
-            <Text style={{ color: active ? palette.paper : palette.ink, fontWeight: '800', fontSize: 12.5 }}>
+            <SettingsIcon name={option.value} color={active ? option.activeFg : palette.ink} />
+            <Text style={{ color: active ? option.activeFg : palette.ink, fontWeight: '800', fontSize: 12.5 }}>
               {option.label}
             </Text>
           </Pressable>
