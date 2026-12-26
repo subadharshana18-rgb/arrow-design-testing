@@ -2337,10 +2337,10 @@ function Settings({
 }) {
   const router = useRouter();
   const { user, signOut, rename, deleteAccount } = useSession();
-  const onboarding = useOnboarding();
   const [deleteAsk, setDeleteAsk] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [showMoreAccount, setShowMoreAccount] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const shown = user ? user.nameChange || user.name : '';
@@ -2463,27 +2463,51 @@ function Settings({
             style={[styles.nameInput, { color: palette.ink, backgroundColor: palette.paper, borderColor: palette.soft }]}
           />
           <View style={styles.editRow}>
-            <Pressable accessibilityRole="button" disabled={saving} onPress={() => setEditing(false)} style={[styles.editBtn, { flex: 1, backgroundColor: palette.soft }]}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={saving}
+              onPress={() => {
+                setEditing(false);
+                setShowMoreAccount(false);
+              }}
+              style={[styles.editBtn, { flex: 1, backgroundColor: palette.soft }]}
+            >
               <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 14 }}>Cancel</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={saving} onPress={submitRename} style={[styles.editBtn, { flex: 1, backgroundColor: palette.ink }]}>
               <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 14 }}>{saving ? 'Saving…' : 'Save'}</Text>
             </Pressable>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            sfx="option"
-            hitSlop={8}
-            onPress={() => {
-              setEditing(false);
-              setDeleteAsk(true);
-            }}
-            style={{ alignSelf: 'center', marginTop: 4 }}
-          >
-            <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12, textDecorationLine: 'underline' }}>
-              Delete account
-            </Text>
-          </Pressable>
+          {showMoreAccount ? (
+            <Pressable
+              accessibilityRole="button"
+              sfx="option"
+              hitSlop={8}
+              onPress={() => {
+                setEditing(false);
+                setShowMoreAccount(false);
+                setDeleteAsk(true);
+              }}
+              style={{ alignSelf: 'center', marginTop: 4 }}
+            >
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12, textDecorationLine: 'underline' }}>
+                Delete account
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="More account options"
+              sfx="option"
+              hitSlop={8}
+              onPress={() => setShowMoreAccount(true)}
+              style={{ alignSelf: 'center', marginTop: 4, opacity: 0.65 }}
+            >
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5 }}>
+                More options
+              </Text>
+            </Pressable>
+          )}
         </View>
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
@@ -2556,6 +2580,7 @@ function Settings({
             sfx="option"
             onPress={() => {
               setDraft(shown);
+              setShowMoreAccount(false);
               setEditing(true);
             }}
             style={{
