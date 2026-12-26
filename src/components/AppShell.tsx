@@ -184,7 +184,7 @@ export function AppShell() {
 function AppShellInner() {
   const progress = useProgress();
   const onboarding = useOnboarding();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const wide = width >= 768;
   const spacious = width >= 600 && width < 768;
   const palette = useMemo(
@@ -680,10 +680,12 @@ function AppShellInner() {
       </View>
     ) : null;
 
+  const showTutorialBarOnTop = height < 520 || Platform.OS !== 'web';
   const onboardingBarNode = (
     <OnboardingBar
       currentScreen={screen}
       isDailyGame={daily}
+      placement={showTutorialBarOnTop ? 'top' : 'bottom'}
       onFinishHome={() => {
         onboarding.finishTutorial();
         setScreen('home');
@@ -692,7 +694,12 @@ function AppShellInner() {
       }}
       onStartPlaying={() => {
         onboarding.finishTutorial();
-        play(Math.min(progress.lv, SOLO_LEVEL_COUNT), false);
+        const currentLv = readProgress().lv;
+        if (currentLv < 2) {
+          patchProgress({ lv: 2 });
+        }
+        const target = Math.max(2, Math.min(currentLv, SOLO_LEVEL_COUNT));
+        play(target, false);
       }}
     />
   );
@@ -906,7 +913,7 @@ function AppShellInner() {
       user?.guest && !user.nameChange ? `Guest ${user.id}` : user ? user.nameChange || user.name : 'Player';
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: canvas }} edges={['top', 'bottom']}>
-      {onboardingBarNode}
+      {showTutorialBarOnTop ? onboardingBarNode : null}
       <View style={[desk.page, { backgroundColor: canvas }]}>
         <View style={[desk.side, { backgroundColor: palette.paper, borderRightColor: palette.soft }]}>
           <View style={{ gap: 22 }}>
@@ -1049,6 +1056,7 @@ function AppShellInner() {
           />
         </View>
       </View>
+      {showTutorialBarOnTop ? null : onboardingBarNode}
       {onboardingPointersNode}
       </SafeAreaView>
     );
@@ -1056,7 +1064,7 @@ function AppShellInner() {
 
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: palette.paper }]} edges={['top', 'bottom']}>
-      {onboardingBarNode}
+      {showTutorialBarOnTop ? onboardingBarNode : null}
       <View style={[styles.device, { width: shellWidth, backgroundColor: palette.paper, borderRadius: wide ? 28 : 0 }]}>
         <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>
           {stage}
@@ -1204,6 +1212,7 @@ function AppShellInner() {
           }}
         />
       </View>
+      {showTutorialBarOnTop ? null : onboardingBarNode}
       {onboardingPointersNode}
     </SafeAreaView>
   );

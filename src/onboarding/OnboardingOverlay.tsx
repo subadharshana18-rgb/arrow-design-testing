@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -25,6 +25,7 @@ const SPOTLIGHT_PAD = 5;
 type Props = {
   currentScreen: string;
   isDailyGame: boolean;
+  placement?: 'top' | 'bottom';
   onFinishHome: () => void;
   onStartPlaying: () => void;
 };
@@ -214,7 +215,7 @@ function captionFor(
   if (isInsideSettings) return '4/5 Settings · viewing options, next up Multiplayer…';
   if (step === 5 && !isInsideMultiplayer) return '5/5 Multiplayer · tap Multiplayer';
   if (isInsideMultiplayer) return '5/5 Multiplayer · Add Friend is in Two player…';
-  if (step === 6) return 'All done! Ready to play';
+  if (step === 6) return 'All done! Opening Level 2…';
   return fallbackTitle;
 }
 
@@ -225,6 +226,7 @@ function captionFor(
 export function OnboardingBar({
   currentScreen,
   isDailyGame,
+  placement = 'top',
   onFinishHome,
   onStartPlaying,
 }: Props) {
@@ -239,9 +241,14 @@ export function OnboardingBar({
     skipTutorial,
   } = useOnboarding();
   const [autoProgress] = useState(() => new Animated.Value(0));
+  const onStartPlayingRef = useRef(onStartPlaying);
+  useEffect(() => {
+    onStartPlayingRef.current = onStartPlaying;
+  }, [onStartPlaying]);
 
   const isNarrow = width < 640;
   const isShort = height < 520;
+  const isBottom = placement === 'bottom';
   const isInsideSettings = step === 4 && currentScreen === 'settings';
   const isInsideMultiplayer = step === 5 && currentScreen === 'multiplayer';
   const hasSpotlight = activeSpotlightFor(step, currentScreen) !== null;
@@ -252,7 +259,9 @@ export function OnboardingBar({
         ? 2200
         : isInsideSettings || isInsideMultiplayer
           ? 4000
-          : 0
+          : step === 6
+            ? 1800
+            : 0
       : 0;
 
   useEffect(() => {
@@ -266,7 +275,11 @@ export function OnboardingBar({
     });
     anim.start();
     const timer = setTimeout(() => {
-      nextStep();
+      if (step === 6) {
+        onStartPlayingRef.current();
+      } else {
+        nextStep();
+      }
     }, autoAdvanceMs);
     return () => {
       anim.stop();
@@ -371,7 +384,8 @@ export function OnboardingBar({
 
   if (isNarrow) {
     return (
-      <View style={styles.barRoot}>
+      <View style={[styles.barRoot, isBottom ? styles.barRootBottom : styles.barRootTop]}>
+        {isBottom ? progressLine : null}
         <View style={[styles.barStacked, isShort && styles.barShort]}>
           <Text numberOfLines={1} style={[styles.captionText, isShort && styles.captionTextShort]}>
             {step === 0 ? '👋 ' : ''}
@@ -379,13 +393,14 @@ export function OnboardingBar({
           </Text>
           {controls}
         </View>
-        {progressLine}
+        {isBottom ? null : progressLine}
       </View>
     );
   }
 
   return (
-    <View style={styles.barRoot}>
+    <View style={[styles.barRoot, isBottom ? styles.barRootBottom : styles.barRootTop]}>
+      {isBottom ? progressLine : null}
       <View style={[styles.barInline, isShort && styles.barShort]}>
         <Text numberOfLines={1} style={[styles.captionText, styles.captionInline, isShort && styles.captionTextShort]}>
           {step === 0 ? '👋 ' : ''}
@@ -393,7 +408,7 @@ export function OnboardingBar({
         </Text>
         {controls}
       </View>
-      {progressLine}
+      {isBottom ? null : progressLine}
     </View>
   );
 }
@@ -495,10 +510,16 @@ const styles = StyleSheet.create({
     width: '100%',
     flexShrink: 0,
     backgroundColor: '#111827',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.12)',
     zIndex: 120,
     elevation: 120,
+  },
+  barRootTop: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.12)',
+  },
+  barRootBottom: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.12)',
   },
   barInline: {
     flexDirection: 'row',
