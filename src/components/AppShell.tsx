@@ -78,7 +78,7 @@ import { DailyClaimFlow } from './DailyClaimFlow';
 import { DailyBlitz } from './DailyBlitz';
 import { FriendsModal } from './FriendsModal';
 import { ReferModal } from './ReferModal';
-import { qualifyReferralOnServer } from '../net/social';
+import { inviteFriendToMatch, qualifyReferralOnServer, type FriendEntry } from '../net/social';
 import { SeasonalEffects } from './SeasonalEffects';
 import { GameChromeIntro, GameStageIntro, useStageAutoZoom, useStageIntroArrows } from './GameStageIntro';
 import { SfxPressable as Pressable } from './SfxPressable';
@@ -188,6 +188,12 @@ export function AppShell() {
   const [hubLeaveAsk, setHubLeaveAsk] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [referOpen, setReferOpen] = useState(false);
+  const [incomingInvite, setIncomingInvite] = useState<{ code: string; from: string } | null>(null);
+  const [duelAutoAction, setDuelAutoAction] = useState<
+    | { type: 'create'; inviteFriendId: string; inviteFriendName: string; nonce: number }
+    | { type: 'join'; code: string; nonce: number }
+    | null
+  >(null);
 
   function queueStreakThenWin(clear: GameClearResult) {
     if (user?.id) void qualifyReferralOnServer(user.id);
@@ -231,9 +237,82 @@ export function AppShell() {
   }, [user?.guest]);
   useEffect(() => {
     if (!invite) return;
-    showToast(`${invite.from} invited you. Code ${invite.code}`);
+    setIncomingInvite(invite);
+    playSfx('popup');
     clearInvite();
   }, [invite, clearInvite]);
+
+  function handleChallengeFriend(friend: FriendEntry) {
+    if (!canAffordMatch(coinBalance())) {
+      showToast(`You need ${MATCH_ENTRY_COINS} coins to play online.`);
+      return;
+    }
+    setFriendsOpen(false);
+    setPrev(screen === 'duel' ? prev : screen);
+    setDuelAutoAction({
+      type: 'create',
+      inviteFriendId: friend.id,
+      inviteFriendName: friend.name,
+      nonce: Date.now(),
+    });
+    setScreen('duel');
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
+  function acceptIncomingInvite() {
+    if (!incomingInvite) return;
+    if (!canAffordMatch(coinBalance())) {
+      showToast(`You need ${MATCH_ENTRY_COINS} coins to play online.`);
+      return;
+    }
+    const targetCode = incomingInvite.code.toUpperCase();
+    setIncomingInvite(null);
+    setPrev(screen === 'duel' ? prev : screen);
+    setDuelAutoAction({ type: 'join', code: targetCode, nonce: Date.now() });
+    setScreen('duel');
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
+  const incomingInviteModal = (
+    <Modal
+      visible={incomingInvite != null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setIncomingInvite(null)}
+    >
+      <View style={[styles.veil, styles.veilCenter]}>
+        <View style={[styles.leaveCard, { backgroundColor: palette.card }]}>
+          <Text style={{ fontSize: 38, textAlign: 'center' }}>⚔️</Text>
+          <Text style={{ color: palette.ink, fontWeight: '900', fontSize: 22, textAlign: 'center' }}>
+            Match Invite
+          </Text>
+          <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 15, textAlign: 'center' }}>
+            {incomingInvite?.from} invited you to play!
+          </Text>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13, textAlign: 'center' }}>
+            Room {incomingInvite?.code} · {MATCH_ENTRY_COINS} coins entry
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={acceptIncomingInvite}
+            style={[styles.cta, { backgroundColor: '#10B981' }]}
+          >
+            <Text style={[styles.ctaText, { color: '#fff' }]}>Accept &amp; Play</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            sfx="option"
+            onPress={() => setIncomingInvite(null)}
+            style={[styles.cta, { backgroundColor: palette.soft }]}
+          >
+            <Text style={[styles.ctaText, { color: palette.ink }]}>Decline</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
   const slide = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
   const screenTransitionRef = useRef(false);
@@ -554,7 +633,14 @@ export function AppShell() {
           </Pressable>
         </View>
       ) : null}
-      {screen === 'duel' ? <Duel palette={palette} onBack={() => go(prev, -1)} /> : null}
+      {screen === 'duel' ? (
+        <Duel
+          palette={palette}
+          autoAction={duelAutoAction}
+          onAutoActionHandled={() => setDuelAutoAction(null)}
+          onBack={() => go(prev, -1)}
+        />
+      ) : null}
       {screen === 'race' ? <SpeedRace palette={palette} onBack={() => go(prev, -1)} /> : null}
     </>
   );
@@ -687,7 +773,9 @@ export function AppShell() {
             palette={palette}
             onClose={() => setFriendsOpen(false)}
             onToast={showToast}
+            onChallengeFriend={handleChallengeFriend}
           />
+          {incomingInviteModal}
           <ReferModal
             visible={referOpen}
             userId={user?.id}
@@ -810,7 +898,9 @@ export function AppShell() {
           palette={palette}
           onClose={() => setFriendsOpen(false)}
           onToast={showToast}
+          onChallengeFriend={handleChallengeFriend}
         />
+        {incomingInviteModal}
         <ReferModal
           visible={referOpen}
           userId={user?.id}
@@ -2288,7 +2378,22 @@ function roomHasBot(room: NetRoom | null | undefined) {
   return Boolean(room?.players.some((player) => player.bot));
 }
 
-function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack: () => void }) {
+type DuelAutoAction =
+  | { type: 'create'; inviteFriendId: string; inviteFriendName: string; nonce: number }
+  | { type: 'join'; code: string; nonce: number }
+  | null;
+
+function Duel({
+  palette,
+  autoAction,
+  onAutoActionHandled,
+  onBack,
+}: {
+  palette: (typeof PALETTE)['paper'];
+  autoAction?: DuelAutoAction;
+  onAutoActionHandled?: () => void;
+  onBack: () => void;
+}) {
   const router = useRouter();
   const { width: duelWidth } = useWindowDimensions();
   const progress = useProgress();
@@ -2296,6 +2401,8 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const playerName = user?.name || 'Player';
   const socketRef = useRef<Socket | null>(null);
   const localMatchRef = useRef(false);
+  const pendingFriendInviteRef = useRef<{ id: string; name: string } | null>(null);
+  const lastAutoNonceRef = useRef<number>(0);
   const botMissedTurnRef = useRef<string | null>(null);
   const searchingRef = useRef(false);
   const searchAttemptRef = useRef(0);
@@ -2715,6 +2822,57 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       coins: coinBalance(),
     });
   }
+
+  useEffect(() => {
+    if (!autoAction || lastAutoNonceRef.current === autoAction.nonce) return;
+    lastAutoNonceRef.current = autoAction.nonce;
+    const timer = setTimeout(() => {
+      if (autoAction.type === 'create') {
+        pendingFriendInviteRef.current = {
+          id: autoAction.inviteFriendId,
+          name: autoAction.inviteFriendName,
+        };
+        setLobby('code');
+        setNote(`Creating room for ${autoAction.inviteFriendName}…`);
+        requestRoomCodeEvent('create', {
+          name: playerName,
+          emoji: '🚀',
+          mode: 'duel',
+          moveSeconds: 0,
+          coins: coinBalance(),
+        });
+      } else {
+        const cleanCode = autoAction.code.trim().toUpperCase();
+        setCode(cleanCode);
+        setLobby('code');
+        setNote(`Joining room ${cleanCode}…`);
+        requestRoomCodeEvent('join', {
+          code: cleanCode,
+          name: playerName,
+          emoji: '🐯',
+          coins: coinBalance(),
+        });
+      }
+      onAutoActionHandled?.();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [autoAction, onAutoActionHandled, playerName]);
+
+  useEffect(() => {
+    if (!room || room.started || !room.code || !user?.id) return;
+    const pending = pendingFriendInviteRef.current;
+    if (!pending) return;
+    pendingFriendInviteRef.current = null;
+    void inviteFriendToMatch(user.id, pending.id, room.code).then((res) => {
+      if (res.error) {
+        setNote(`Room ${room.code} ready — share this code with ${pending.name}`);
+      } else if (res.data?.delivered) {
+        setNote(`Invite sent to ${pending.name} · waiting to join…`);
+      } else {
+        setNote(`${pending.name} is offline — share code ${room.code}`);
+      }
+    });
+  }, [room, user?.id]);
 
   function joinRoom() {
     const next = code.trim().toUpperCase();

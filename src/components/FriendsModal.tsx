@@ -42,11 +42,21 @@ type Props = {
   palette: Palette;
   onClose: () => void;
   onToast: (message: string) => void;
+  /** Optional handler to create a real multiplayer room and invite this friend directly. */
+  onChallengeFriend?: (friend: FriendEntry) => void;
 };
 
 type TabKey = 'friends' | 'requests' | 'add';
 
-export function FriendsModal({ visible, userId, user, palette, onClose, onToast }: Props) {
+export function FriendsModal({
+  visible,
+  userId,
+  user,
+  palette,
+  onClose,
+  onToast,
+  onChallengeFriend,
+}: Props) {
   const { width } = useWindowDimensions();
   const wide = width >= 640;
   const [tab, setTab] = useState<TabKey>('friends');
@@ -139,6 +149,10 @@ export function FriendsModal({ visible, userId, user, palette, onClose, onToast 
   }
 
   async function handleChallenge(friend: FriendEntry) {
+    if (onChallengeFriend) {
+      onChallengeFriend(friend);
+      return;
+    }
     if (!userId) return;
     setBusyId(friend.id);
     const response = await inviteFriendToMatch(userId, friend.id);
