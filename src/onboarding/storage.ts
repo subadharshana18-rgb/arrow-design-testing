@@ -69,12 +69,7 @@ export function isStepActionCompleted(
     case 4:
       return completion.enteredSettings;
     case 5:
-      return (
-        completion.enteredMultiplayer &&
-        completion.exploredMultiplayerTopics.includes('find') &&
-        completion.exploredMultiplayerTopics.includes('invite') &&
-        completion.exploredMultiplayerTopics.includes('join')
-      );
+      return completion.enteredMultiplayer;
     case 6:
       return true;
   }

@@ -129,19 +129,11 @@ async function main() {
     isStepActionCompleted(4, { ...EMPTY_COMPLETION_STATE, enteredSettings: true }),
     true,
   );
+  assert.equal(isStepActionCompleted(5, EMPTY_COMPLETION_STATE), false);
   assert.equal(
     isStepActionCompleted(5, {
       ...EMPTY_COMPLETION_STATE,
       enteredMultiplayer: true,
-      exploredMultiplayerTopics: ['find', 'invite'],
-    }),
-    false,
-  );
-  assert.equal(
-    isStepActionCompleted(5, {
-      ...EMPTY_COMPLETION_STATE,
-      enteredMultiplayer: true,
-      exploredMultiplayerTopics: ['find', 'invite', 'join'],
     }),
     true,
   );

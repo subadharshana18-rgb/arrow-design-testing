@@ -40,7 +40,9 @@ function first(db, sql, params = []) {
 function displayName(row) {
   if (!row) return 'Player';
   if (row.name_change) return String(row.name_change);
-  if (Number(row.is_guest) === 1 && row.id) return `Guest ${row.id}`;
+  if (row.id && (Number(row.is_guest) === 1 || (!row.name && String(row.id).startsWith('G-')))) {
+    return `Guest ${row.id}`;
+  }
   return String(row.name || 'Player');
 }
 
@@ -263,7 +265,7 @@ function getReferralSummary(db, userId, publicOrigin) {
             r.reward_coins, r.created_at, r.qualified_at, r.rewarded_at,
             u.name, u.name_change, u.is_guest
        FROM referrals r
-       JOIN users u ON u.id = r.referee_id
+       LEFT JOIN users u ON u.id = r.referee_id
       WHERE r.referrer_id = ?
       ORDER BY r.id DESC`,
     [userId],
@@ -292,7 +294,7 @@ function getReferralSummary(db, userId, publicOrigin) {
             r.created_at, r.qualified_at,
             u.name, u.name_change, u.is_guest
        FROM referrals r
-       JOIN users u ON u.id = r.referrer_id
+       LEFT JOIN users u ON u.id = r.referrer_id
       WHERE r.referee_id = ?`,
     [userId],
   );

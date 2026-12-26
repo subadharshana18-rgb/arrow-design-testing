@@ -26,7 +26,7 @@ import {
   type DailyBlitzGrade,
   type DailyBlitzThemeId,
 } from '../game/dailyBlitz';
-import { makeDailyBlitzLevel } from '../game/generate';
+import { makeDailyBlitzLevel, makeLevel } from '../game/generate';
 import { freeArrows, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { playSfx, startDreamAmbient, stopDreamAmbient } from '../audio/sfx';
@@ -376,6 +376,8 @@ type Props = {
   previewThemeId?: DailyBlitzThemeId;
   /** Safe sandboxed mode used during onboarding: no timer, heart loss, or reward writes. */
   tutorialMode?: boolean;
+  /** Controls whether the animated tapping hand shows on the preview board. */
+  showTutorialHand?: boolean;
   /** Fired when the player interacts with a real arrow during tutorialMode. */
   onTutorialInteract?: () => void;
   /** Fired when the player clears the entire preview board during tutorialMode. */
@@ -461,6 +463,7 @@ export function DailyBlitz({
   onContinue,
   previewThemeId,
   tutorialMode = false,
+  showTutorialHand = true,
   onTutorialInteract,
   onTutorialBoardClear,
 }: Props) {
@@ -480,8 +483,11 @@ export function DailyBlitz({
   const isKnotTheme = activeTheme.id === 'knot-lock';
 
   const levels = useMemo(
-    () => Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => makeDailyBlitzLevel(date, index)),
-    [date],
+    () =>
+      tutorialMode
+        ? [makeLevel(1)]
+        : Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => makeDailyBlitzLevel(date, index)),
+    [date, tutorialMode],
   );
   const [runKey, setRunKey] = useState(0);
   const [boardIndex, setBoardIndex] = useState(0);
@@ -569,9 +575,10 @@ export function DailyBlitz({
       height,
       isLastBoard,
     );
-    targetsRef.current = initialTargets;
-    setTargets(initialTargets);
-  }, [boardBox.x, boardBox.y, boardIndex, boardH, boardW, height, isLastBoard, runKey, stageH, stageW, width]);
+    const nextTargets = tutorialMode ? initialTargets.slice(0, 5) : initialTargets;
+    targetsRef.current = nextTargets;
+    setTargets(nextTargets);
+  }, [boardBox.x, boardBox.y, boardIndex, boardH, boardW, height, isLastBoard, runKey, stageH, stageW, tutorialMode, width]);
 
   useEffect(() => {
     activeRef.current = true;
@@ -683,8 +690,8 @@ export function DailyBlitz({
     releaseStrikeCountRef.current += 1;
     const isFinale = boardDone && isLastBoard;
 
-    // Skip beam/burst/strike SFX on arrows 1–4; strike on every 5th released arrow.
-    if (releaseStrikeCountRef.current % STRIKE_EVERY_N_ARROWS !== 0) {
+    // Skip beam/burst/strike SFX on arrows 1–4; strike on every 5th released arrow (always strike in tutorialMode).
+    if (!tutorialMode && releaseStrikeCountRef.current % STRIKE_EVERY_N_ARROWS !== 0) {
       if (isFinale) {
         if (activeTheme.playStrike) {
           void activeTheme.playStrike(true);
@@ -1116,55 +1123,65 @@ export function DailyBlitz({
             {tutorialMode ? activeTheme.label : 'Daily Blitz'}
           </Text>
           <Text style={[styles.subtitle, { color: '#FFD166' }]}>
-            {tutorialMode ? 'Interactive theme preview · no progress saved' : `Clear ${DAILY_BLITZ_BOARD_COUNT} arrow boards`}
+            {tutorialMode ? 'Follow the tapping hand to try this theme' : `Clear ${DAILY_BLITZ_BOARD_COUNT} arrow boards`}
           </Text>
         </View>
-        <View style={styles.noHints}>
-          <Text style={styles.noHintsText}>NO HINTS</Text>
-        </View>
+        {tutorialMode ? (
+          <View style={styles.noHints}>
+            <Text style={styles.noHintsText}>PREVIEW</Text>
+          </View>
+        ) : (
+          <View style={styles.noHints}>
+            <Text style={styles.noHintsText}>NO HINTS</Text>
+          </View>
+        )}
       </View>
 
-      <View style={styles.progressRow}>
-        <Text style={[styles.boardLabel, { color: '#FFD166' }]}>
-          BOARD {String(boardIndex + 1).padStart(2, '0')} / {DAILY_BLITZ_BOARD_COUNT}
-        </Text>
-        <Text style={[styles.timer, { color: '#FFFDF5' }]}>{formatTime(time)}</Text>
-      </View>
-      <View style={styles.progressTrack}>
-        {Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => (
-          <View
-            key={index}
-            style={[
-              styles.progressSegment,
-              {
-                backgroundColor:
-                  index < boardIndex
-                    ? '#FFD166'
-                    : index === boardIndex
-                      ? 'rgba(255, 209, 102, 0.55)'
-                      : 'rgba(255, 255, 255, 0.16)',
-              },
-            ]}
-          />
-        ))}
-      </View>
+      {tutorialMode ? null : (
+        <>
+          <View style={styles.progressRow}>
+            <Text style={[styles.boardLabel, { color: '#FFD166' }]}>
+              BOARD {String(boardIndex + 1).padStart(2, '0')} / {DAILY_BLITZ_BOARD_COUNT}
+            </Text>
+            <Text style={[styles.timer, { color: '#FFFDF5' }]}>{formatTime(time)}</Text>
+          </View>
+          <View style={styles.progressTrack}>
+            {Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => (
+              <View
+                key={index}
+                style={[
+                  styles.progressSegment,
+                  {
+                    backgroundColor:
+                      index < boardIndex
+                        ? '#FFD166'
+                        : index === boardIndex
+                          ? 'rgba(255, 209, 102, 0.55)'
+                          : 'rgba(255, 255, 255, 0.16)',
+                  },
+                ]}
+              />
+            ))}
+          </View>
 
-      <View style={styles.statsRow}>
-        <HeartMeter
-          hearts={hearts}
-          maxHearts={STARTING_HEARTS}
-          impact={heartImpact}
-          filledColor="#FF4D6D"
-          emptyColor="rgba(255,255,255,0.28)"
-          size={22}
-        />
-        <View style={[styles.penaltyPill, { backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' }]}>
-          <Text style={{ color: '#FFFDF5', fontWeight: '800' }}>+{penalties * 3}s penalty</Text>
-        </View>
-        <Text style={[styles.arrowCount, { color: '#FFD166' }]}>
-          {arrows.length} left · {runTotalArrows} total
-        </Text>
-      </View>
+          <View style={styles.statsRow}>
+            <HeartMeter
+              hearts={hearts}
+              maxHearts={STARTING_HEARTS}
+              impact={heartImpact}
+              filledColor="#FF4D6D"
+              emptyColor="rgba(255,255,255,0.28)"
+              size={22}
+            />
+            <View style={[styles.penaltyPill, { backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' }]}>
+              <Text style={{ color: '#FFFDF5', fontWeight: '800' }}>+{penalties * 3}s penalty</Text>
+            </View>
+            <Text style={[styles.arrowCount, { color: '#FFD166' }]}>
+              {arrows.length} left · {runTotalArrows} total
+            </Text>
+          </View>
+        </>
+      )}
 
       <ActiveTargets targets={targets} />
       <ActiveBeams beams={beams} onBeamDone={handleBeamDone} />
@@ -1219,7 +1236,7 @@ export function DailyBlitz({
                 offsetY={0}
               />
             )}
-            {tutorialGuideHead ? (
+            {showTutorialHand && tutorialGuideHead ? (
               <TutorialTapFinger
                 x={tutorialGuideHead.c * cellSize}
                 y={tutorialGuideHead.r * cellSize}

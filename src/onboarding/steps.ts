@@ -58,8 +58,8 @@ export const ONBOARDING_STEPS: readonly OnboardingStepMeta[] = [
     shortLabel: 'Multiplayer',
     title: 'Multiplayer',
     description:
-      'Tap Multiplayer to see 1v1 and Two player modes. We never create matches, send invites, or spend coins automatically.',
-    actionHint: 'Open Multiplayer and tap Find, Invite, and Join.',
+      'Tap Multiplayer to see 1v1, Two player, and Add Friends live. We never create matches, send invites, or spend coins automatically.',
+    actionHint: 'Open Multiplayer to see Add Friends live.',
   },
   {
     index: 6,
