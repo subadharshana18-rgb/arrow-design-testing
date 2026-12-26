@@ -51,6 +51,15 @@ async function main() {
   });
   assert.equal(getFriendsPayload(db, 'G-AAAA22').friends.length, 0);
 
+  // 2b. Match invites show up inside Requests payload (using existing invites table).
+  db.run(
+    "INSERT INTO invites (to_user_id, from_name, code, delivered) VALUES ('G-AAAA22', 'Carol_Play', 'AB2K', 0)",
+  );
+  const withInvite = getFriendsPayload(db, 'G-AAAA22');
+  assert.equal(withInvite.matchInvites.length, 1);
+  assert.equal(withInvite.matchInvites[0].fromName, 'Carol_Play');
+  assert.equal(withInvite.matchInvites[0].code, 'AB2K');
+
   // 3. Referral code uniqueness & validation.
   const carolCode = ensureReferralCode(db, 'u-carol');
   assert.match(carolCode, /^DD-[A-Z0-9]{6}$/);

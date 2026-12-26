@@ -260,19 +260,24 @@ export function AppShell() {
     fade.setValue(1);
   }
 
-  function acceptIncomingInvite() {
-    if (!incomingInvite) return;
+  function joinInviteRoom(code: string) {
     if (!canAffordMatch(coinBalance())) {
       showToast(`You need ${MATCH_ENTRY_COINS} coins to play online.`);
       return;
     }
-    const targetCode = incomingInvite.code.toUpperCase();
+    const targetCode = code.trim().toUpperCase();
     setIncomingInvite(null);
+    setFriendsOpen(false);
     setPrev(screen === 'duel' ? prev : screen);
     setDuelAutoAction({ type: 'join', code: targetCode, nonce: Date.now() });
     setScreen('duel');
     slide.setValue(0);
     fade.setValue(1);
+  }
+
+  function acceptIncomingInvite() {
+    if (!incomingInvite) return;
+    joinInviteRoom(incomingInvite.code);
   }
 
   const incomingInviteModal = (
@@ -774,6 +779,7 @@ export function AppShell() {
             onClose={() => setFriendsOpen(false)}
             onToast={showToast}
             onChallengeFriend={handleChallengeFriend}
+            onAcceptMatchInvite={(inv) => joinInviteRoom(inv.code)}
           />
           {incomingInviteModal}
           <ReferModal
@@ -899,6 +905,7 @@ export function AppShell() {
           onClose={() => setFriendsOpen(false)}
           onToast={showToast}
           onChallengeFriend={handleChallengeFriend}
+          onAcceptMatchInvite={(inv) => joinInviteRoom(inv.code)}
         />
         {incomingInviteModal}
         <ReferModal

@@ -92,6 +92,26 @@ function upsertAcceptedFriendship(db, a, b) {
   }
 }
 
+function getPendingMatchInvites(db, userId) {
+  if (!userId) return [];
+  const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  const list = rows(
+    db,
+    `SELECT id, from_name, code, created_at
+       FROM invites
+      WHERE to_user_id = ? AND created_at >= ?
+      ORDER BY id DESC
+      LIMIT 10`,
+    [userId, cutoff],
+  );
+  return list.map((row) => ({
+    id: Number(row.id),
+    fromName: String(row.from_name || 'Friend'),
+    code: String(row.code || '').toUpperCase(),
+    createdAt: String(row.created_at || ''),
+  }));
+}
+
 function getFriendsPayload(db, userId, onlineUserIds = new Set()) {
   const list = rows(
     db,
@@ -126,7 +146,7 @@ function getFriendsPayload(db, userId, onlineUserIds = new Set()) {
     else incoming.push(entry);
   }
 
-  return { friends, incoming, outgoing };
+  return { friends, incoming, outgoing, matchInvites: getPendingMatchInvites(db, userId) };
 }
 
 function searchUsers(db, userId, query, onlineUserIds = new Set()) {
@@ -459,6 +479,20 @@ function registerSocial(app, { getDb, save, io, live, getPublicOrigin }) {
     res.json(result);
   });
 
+  app.delete('/api/friends/invites/:inviteId', (req, res) => {
+    const db = requireDb(res);
+    if (!db) return;
+    const userId = String(req.query.userId || '').trim();
+    const inviteId = Number(req.params.inviteId);
+    if (!userId || !Number.isInteger(inviteId)) {
+      res.status(400).json({ error: 'invalid' });
+      return;
+    }
+    db.run('DELETE FROM invites WHERE id = ? AND to_user_id = ?', [inviteId, userId]);
+    save();
+    res.json({ ok: true });
+  });
+
   app.delete('/api/friends/:friendId', (req, res) => {
     const db = requireDb(res);
     if (!db) return;
@@ -571,6 +605,7 @@ module.exports = {
   REFERRAL_REWARD_COINS,
   normalizeReferralCode,
   ensureReferralCode,
+  getPendingMatchInvites,
   getFriendsPayload,
   searchUsers,
   sendFriendRequest,

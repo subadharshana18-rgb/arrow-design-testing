@@ -13,6 +13,7 @@ import {
 
 import type { User } from '../auth/accounts';
 import {
+  dismissMatchInvite,
   fetchFriends,
   ensureUserSyncedOnServer,
   inviteFriendToMatch,
@@ -22,6 +23,7 @@ import {
   socialErrorMessage,
   type FriendEntry,
   type FriendSearchResult,
+  type MatchInviteEntry,
 } from '../net/social';
 import { shareRoomInvite } from '../net/roomInvite';
 import { SfxPressable as Pressable } from './SfxPressable';
@@ -44,6 +46,8 @@ type Props = {
   onToast: (message: string) => void;
   /** Optional handler to create a real multiplayer room and invite this friend directly. */
   onChallengeFriend?: (friend: FriendEntry) => void;
+  /** Optional handler to accept a pending match invite from Requests. */
+  onAcceptMatchInvite?: (invite: MatchInviteEntry) => void;
 };
 
 type TabKey = 'friends' | 'requests' | 'add';
@@ -56,6 +60,7 @@ export function FriendsModal({
   onClose,
   onToast,
   onChallengeFriend,
+  onAcceptMatchInvite,
 }: Props) {
   const { width } = useWindowDimensions();
   const wide = width >= 640;
@@ -65,6 +70,7 @@ export function FriendsModal({
   const [friends, setFriends] = useState<FriendEntry[]>([]);
   const [incoming, setIncoming] = useState<FriendEntry[]>([]);
   const [outgoing, setOutgoing] = useState<FriendEntry[]>([]);
+  const [matchInvites, setMatchInvites] = useState<MatchInviteEntry[]>([]);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<FriendSearchResult[]>([]);
@@ -84,6 +90,7 @@ export function FriendsModal({
     setFriends(response.data.friends);
     setIncoming(response.data.incoming);
     setOutgoing(response.data.outgoing);
+    setMatchInvites(response.data.matchInvites ?? []);
   }, [user, userId]);
 
   useEffect(() => {
@@ -169,7 +176,19 @@ export function FriendsModal({
     void shareRoomInvite(response.data.code).catch(() => undefined);
   }
 
-  const requestCount = incoming.length;
+  async function handleAcceptInvite(invite: MatchInviteEntry) {
+    if (userId) void dismissMatchInvite(userId, invite.id);
+    setMatchInvites((prev) => prev.filter((item) => item.id !== invite.id));
+    onAcceptMatchInvite?.(invite);
+  }
+
+  async function handleDismissInvite(invite: MatchInviteEntry) {
+    if (!userId) return;
+    setMatchInvites((prev) => prev.filter((item) => item.id !== invite.id));
+    await dismissMatchInvite(userId, invite.id);
+  }
+
+  const requestCount = incoming.length + matchInvites.length;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -302,7 +321,43 @@ export function FriendsModal({
 
             {tab === 'requests' ? (
               <View style={{ gap: 10 }}>
-                <Text style={[styles.section, { color: palette.mute }]}>Incoming</Text>
+                {matchInvites.length > 0 ? (
+                  <>
+                    <Text style={[styles.section, { color: palette.acc }]}>Match Invites</Text>
+                    {matchInvites.map((inv) => (
+                      <View
+                        key={`inv-${inv.id}`}
+                        style={[styles.row, { backgroundColor: palette.paper, borderColor: palette.acc }]}
+                      >
+                        <Text style={{ fontSize: 18 }}>⚔️</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.rowName, { color: palette.ink }]} numberOfLines={1}>
+                            {inv.fromName}
+                          </Text>
+                          <Text style={[styles.rowMeta, { color: palette.mute }]}>
+                            Room {inv.code} · Match invite
+                          </Text>
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => void handleAcceptInvite(inv)}
+                          style={[styles.actionBtn, { backgroundColor: '#10B981' }]}
+                        >
+                          <Text style={styles.actionText}>Join</Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Dismiss invite"
+                          onPress={() => void handleDismissInvite(inv)}
+                          style={[styles.iconBtn, { backgroundColor: palette.soft }]}
+                        >
+                          <Text style={{ color: palette.ink, fontWeight: '800' }}>✕</Text>
+                        </Pressable>
+                      </View>
+                    ))}
+                  </>
+                ) : null}
+                <Text style={[styles.section, { color: palette.mute, marginTop: matchInvites.length > 0 ? 6 : 0 }]}>Incoming</Text>
                 {incoming.length === 0 ? (
                   <Text style={[styles.rowMeta, { color: palette.mute }]}>No incoming requests.</Text>
                 ) : (

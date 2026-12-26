@@ -42,10 +42,18 @@ export type FriendSearchResult = {
   relation: 'none' | 'outgoing' | 'incoming' | 'accepted';
 };
 
+export type MatchInviteEntry = {
+  id: number;
+  fromName: string;
+  code: string;
+  createdAt: string;
+};
+
 export type FriendsPayload = {
   friends: FriendEntry[];
   incoming: FriendEntry[];
   outgoing: FriendEntry[];
+  matchInvites?: MatchInviteEntry[];
 };
 
 export type ReferralInvitedItem = {
@@ -142,6 +150,21 @@ export async function respondFriend(
       body: JSON.stringify({ userId, otherUserId, action }),
     });
     return await readJson<{ ok: boolean; status: string }>(response);
+  } catch {
+    return { error: 'offline' };
+  }
+}
+
+export async function dismissMatchInvite(
+  userId: string,
+  inviteId: number,
+): Promise<{ data?: { ok: boolean }; error?: string }> {
+  try {
+    const response = await fetch(
+      `${apiBase()}/api/friends/invites/${encodeURIComponent(String(inviteId))}?userId=${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    );
+    return await readJson<{ ok: boolean }>(response);
   } catch {
     return { error: 'offline' };
   }
