@@ -150,7 +150,7 @@ function getFriendsPayload(db, userId, onlineUserIds = new Set()) {
 }
 
 function searchUsers(db, userId, query, onlineUserIds = new Set()) {
-  const needle = String(query || '').trim().toLowerCase();
+  const needle = String(query || '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (needle.length < 2) return [];
   const pattern = `%${needle}%`;
   const found = rows(
@@ -158,10 +158,15 @@ function searchUsers(db, userId, query, onlineUserIds = new Set()) {
     `SELECT id, name, name_change, is_guest FROM users
       WHERE id <> ?
         AND is_blocked = 0
-        AND (lower(name) LIKE ? OR lower(COALESCE(name_change, '')) LIKE ? OR lower(id) LIKE ?)
+        AND (
+          lower(name) LIKE ?
+          OR lower(COALESCE(name_change, '')) LIKE ?
+          OR lower(id) LIKE ?
+          OR lower(name || ' ' || id) LIKE ?
+        )
       ORDER BY is_guest ASC, name ASC
       LIMIT 20`,
-    [userId, pattern, pattern, pattern],
+    [userId, pattern, pattern, pattern, pattern],
   );
   const relations = rows(
     db,

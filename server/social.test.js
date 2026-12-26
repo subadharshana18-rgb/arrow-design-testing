@@ -32,6 +32,11 @@ async function main() {
   assert.equal(search[0].online, true);
   assert.equal(search[0].relation, 'none');
 
+  // Guest label format ("Guest G-BBBB33") must also match.
+  const guestLabelSearch = searchUsers(db, 'G-AAAA22', 'Guest G-BBBB33');
+  assert.equal(guestLabelSearch.length, 1);
+  assert.equal(guestLabelSearch[0].id, 'G-BBBB33');
+
   // 2. Friend request lifecycle: send -> incoming/outgoing -> accept -> remove.
   assert.equal(sendFriendRequest(db, 'G-AAAA22', 'G-AAAA22').error, 'self');
   assert.deepEqual(sendFriendRequest(db, 'G-AAAA22', 'u-carol'), { ok: true, relation: 'outgoing' });
