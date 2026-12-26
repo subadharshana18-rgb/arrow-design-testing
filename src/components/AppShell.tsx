@@ -1821,10 +1821,10 @@ function Home({
   const done = progress.daily === todayKey();
   const friendStatusText =
     pendingSocialCount > 0
-      ? `${pendingSocialCount} new`
+      ? `${pendingSocialCount} new request${pendingSocialCount === 1 ? '' : 's'}`
       : onlineFriendCount > 0
-        ? `${onlineFriendCount} online`
-        : 'Find & duel';
+        ? `${onlineFriendCount} online now`
+        : 'Play together';
 
   const topSocialStrip = (
     <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -1842,19 +1842,24 @@ function Home({
           backgroundColor: palette.card,
           borderWidth: pendingSocialCount > 0 ? 1.5 : 1,
           borderColor: pendingSocialCount > 0 ? '#EF4444' : palette.soft,
-          borderRadius: 18,
-          paddingHorizontal: 12,
+          borderRadius: 20,
+          paddingHorizontal: 11,
           paddingVertical: 10,
+          shadowColor: '#000',
+          shadowOpacity: 0.06,
+          shadowRadius: 8,
+          shadowOffset: { width: 0, height: 2 },
+          elevation: 2,
         }}
       >
-        <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-          <SocialIcon name="userPlus" color="#2F6BFF" size={17} />
+        <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+          <SocialIcon name="userPlus" color="#2F6BFF" size={20} />
           {pendingSocialCount > 0 ? (
-            <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: palette.card }}>
               <Text style={{ color: '#fff', fontSize: 9.5, fontWeight: '900' }}>{pendingSocialCount > 9 ? '9+' : pendingSocialCount}</Text>
             </View>
           ) : onlineFriendCount > 0 ? (
-            <View style={{ position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 2, borderColor: palette.card }} />
+            <View style={{ position: 'absolute', right: -1, bottom: -1, width: 11, height: 11, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 2, borderColor: palette.card }} />
           ) : null}
         </View>
         <View style={{ flex: 1, gap: 1 }}>
@@ -1863,7 +1868,6 @@ function Home({
             {friendStatusText}
           </Text>
         </View>
-        <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 14 }}>→</Text>
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -1877,19 +1881,23 @@ function Home({
           alignItems: 'center',
           gap: 10,
           backgroundColor: palette.acc,
-          borderRadius: 18,
-          paddingHorizontal: 12,
+          borderRadius: 20,
+          paddingHorizontal: 11,
           paddingVertical: 10,
+          shadowColor: palette.acc,
+          shadowOpacity: 0.28,
+          shadowRadius: 10,
+          shadowOffset: { width: 0, height: 3 },
+          elevation: 3,
         }}
       >
-        <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}>
-          <SocialIcon name="gift" color="#fff" size={17} />
+        <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' }}>
+          <SocialIcon name="gift" color="#FFF7ED" size={20} />
         </View>
         <View style={{ flex: 1, gap: 1 }}>
           <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13.5 }} numberOfLines={1}>Refer &amp; Earn</Text>
-          <Text style={{ color: 'rgba(255,255,255,0.88)', fontWeight: '700', fontSize: 11 }} numberOfLines={1}>+100 coins</Text>
+          <Text style={{ color: '#FEF08A', fontWeight: '800', fontSize: 11 }} numberOfLines={1}>Get 100 coins</Text>
         </View>
-        <Text style={{ color: 'rgba(255,255,255,0.85)', fontWeight: '800', fontSize: 14 }}>→</Text>
       </Pressable>
     </View>
   );
@@ -1906,7 +1914,7 @@ function Home({
         <View style={[desk.hero, { backgroundColor: palette.ink }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14 }}>
             <ArrowMark size={80} color={palette.paper} accent={palette.acc} />
-            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Add Friend"
@@ -1915,34 +1923,46 @@ function Home({
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 7,
+                  gap: 9,
                   backgroundColor: palette.card,
-                  borderWidth: pendingSocialCount > 0 ? 1.5 : 0,
-                  borderColor: pendingSocialCount > 0 ? '#EF4444' : 'transparent',
-                  borderRadius: 99,
-                  paddingLeft: 10,
+                  borderWidth: pendingSocialCount > 0 ? 1.5 : 1,
+                  borderColor: pendingSocialCount > 0 ? '#EF4444' : 'rgba(47,107,255,0.2)',
+                  borderRadius: 18,
+                  paddingLeft: 9,
                   paddingRight: 14,
                   paddingVertical: 8,
+                  shadowColor: '#000',
+                  shadowOpacity: 0.12,
+                  shadowRadius: 10,
+                  shadowOffset: { width: 0, height: 3 },
+                  elevation: 3,
                 }}
               >
-                <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-                  <SocialIcon name="userPlus" color="#2F6BFF" size={14.5} />
+                <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                  <SocialIcon name="userPlus" color="#2F6BFF" size={18} />
                   {pendingSocialCount > 0 ? (
-                    <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 15, height: 15, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center' }}>
+                    <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: palette.card }}>
                       <Text style={{ color: '#fff', fontSize: 9, fontWeight: '900' }}>{pendingSocialCount > 9 ? '9+' : pendingSocialCount}</Text>
                     </View>
                   ) : onlineFriendCount > 0 ? (
-                    <View style={{ position: 'absolute', right: -1, bottom: -1, width: 9, height: 9, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 1.5, borderColor: palette.card }} />
+                    <View style={{ position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 2, borderColor: palette.card }} />
                   ) : null}
                 </View>
-                <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
-                  Add Friend
-                </Text>
-                {onlineFriendCount > 0 && pendingSocialCount === 0 ? (
-                  <Text style={{ color: '#059669', fontWeight: '800', fontSize: 11.5 }}>
-                    {onlineFriendCount}
+                <View style={{ gap: 1 }}>
+                  <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
+                    Add Friend
                   </Text>
-                ) : null}
+                  <Text
+                    style={{
+                      color: pendingSocialCount > 0 ? '#EF4444' : onlineFriendCount > 0 ? '#059669' : palette.mute,
+                      fontWeight: '700',
+                      fontSize: 10.5,
+                    }}
+                    numberOfLines={1}
+                  >
+                    {friendStatusText}
+                  </Text>
+                </View>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -1952,20 +1972,30 @@ function Home({
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 7,
+                  gap: 9,
                   backgroundColor: palette.acc,
-                  borderRadius: 99,
-                  paddingLeft: 10,
+                  borderRadius: 18,
+                  paddingLeft: 9,
                   paddingRight: 14,
                   paddingVertical: 8,
+                  shadowColor: palette.acc,
+                  shadowOpacity: 0.35,
+                  shadowRadius: 12,
+                  shadowOffset: { width: 0, height: 4 },
+                  elevation: 4,
                 }}
               >
-                <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' }}>
-                  <SocialIcon name="gift" color="#fff" size={14.5} />
+                <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' }}>
+                  <SocialIcon name="gift" color="#FFF7ED" size={18} />
                 </View>
-                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
-                  Refer +100
-                </Text>
+                <View style={{ gap: 1 }}>
+                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
+                    Refer &amp; Earn
+                  </Text>
+                  <Text style={{ color: '#FEF08A', fontWeight: '800', fontSize: 10.5 }} numberOfLines={1}>
+                    Get 100 coins
+                  </Text>
+                </View>
               </Pressable>
             </View>
           </View>
