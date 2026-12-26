@@ -204,11 +204,11 @@ function captionFor(
   if (isInsideRegularGame) return '1/5 Regular · follow the hand to clear Level 1';
   if (step === 2)
     return canGoNext
-      ? '2/5 Stranger Things · next step…'
+      ? '2/5 Stranger Things · clear the board to continue'
       : '2/5 Stranger Things · tap the glowing arrow';
   if (step === 3)
     return canGoNext
-      ? '3/5 Festival · next step…'
+      ? '3/5 Festival · clear the board to continue'
       : '3/5 Festival · tap the glowing arrow';
   if (step === 4 && !isInsideSettings) return '4/5 Settings · tap the Settings tab';
   if (isInsideSettings) return '4/5 Settings · viewing options, next up Multiplayer…';
@@ -250,11 +250,9 @@ export function OnboardingBar({
     active && !hasSpotlight
       ? step === 0
         ? 2200
-        : (step === 2 || step === 3) && canGoNext
-          ? 1800
-          : isInsideSettings || isInsideMultiplayer
-            ? 4000
-            : 0
+        : isInsideSettings || isInsideMultiplayer
+          ? 4000
+          : 0
       : 0;
 
   useEffect(() => {
@@ -284,19 +282,21 @@ export function OnboardingBar({
   const controls = (
     <View style={[styles.controlsRow, isShort && styles.controlsRowShort]}>
       <View style={styles.dotsWrap}>
-        {ONBOARDING_STEPS.map((entry) => (
-          <View
-            key={entry.index}
-            style={[
-              styles.dot,
-              entry.index < step
-                ? styles.dotDone
-                : entry.index === step
-                  ? styles.dotCurrent
-                  : styles.dotPending,
-            ]}
-          />
-        ))}
+        {isShort
+          ? null
+          : ONBOARDING_STEPS.map((entry) => (
+              <View
+                key={entry.index}
+                style={[
+                  styles.dot,
+                  entry.index < step
+                    ? styles.dotDone
+                    : entry.index === step
+                      ? styles.dotCurrent
+                      : styles.dotPending,
+                ]}
+              />
+            ))}
         <Text style={[styles.stepNum, isShort && styles.pillTextShort]}>
           {step + 1}/{ONBOARDING_STEP_COUNT}
         </Text>
@@ -537,6 +537,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexWrap: 'wrap',
+    flexShrink: 0,
     gap: 6,
   },
   controlsRowShort: {
@@ -573,6 +574,7 @@ const styles = StyleSheet.create({
   navBtns: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 5,
   },
   nextHintWrap: {
