@@ -208,7 +208,13 @@ export default function WatchScreen() {
   return (
     <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
       <View style={styles.column}>
-        <TopBar title="Watch match" onBack={() => router.back()} />
+        <TopBar
+          title="Watch match"
+          onBack={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/');
+          }}
+        />
         {invalidCode ? <Text style={styles.error}>This watch link is not valid.</Text> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {notice ? <Text style={styles.notice}>{notice}</Text> : null}

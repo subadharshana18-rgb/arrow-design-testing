@@ -53,7 +53,15 @@ export function LegalDocument({ title, sections }: { title: string; sections: Le
   return (
     <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.column}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/');
+          }}
+          style={styles.back}
+        >
           <Text style={styles.backText}>Back</Text>
         </Pressable>
         <Text accessibilityRole="header" style={styles.title}>

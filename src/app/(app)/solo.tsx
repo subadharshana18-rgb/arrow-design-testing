@@ -19,7 +19,13 @@ export default function SoloScreen() {
   return (
     <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.column}>
-        <TopBar title={`Level ${levelNumber}`} onBack={() => router.back()} />
+        <TopBar
+          title={`Level ${levelNumber}`}
+          onBack={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/');
+          }}
+        />
         <Text style={styles.kicker}>Practice</Text>
         <PuzzlePlay level={level} allowHint allowUndo accent={colors.accent} onWin={() => setClearedLevel(levelNumber)} />
         {cleared ? <Text style={styles.cleared}>Level clear.</Text> : null}

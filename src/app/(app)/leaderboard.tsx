@@ -77,7 +77,13 @@ export default function LeaderboardScreen() {
   return (
     <SafeAreaView style={styles.page}>
       <View style={styles.column}>
-        <TopBar title="Leaderboard" onBack={() => router.back()} />
+        <TopBar
+          title="Leaderboard"
+          onBack={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/');
+          }}
+        />
         <ScrollView
           contentContainerStyle={styles.content}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />}
