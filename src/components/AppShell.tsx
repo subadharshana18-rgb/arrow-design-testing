@@ -1835,6 +1835,7 @@ function Home({
         onPress={onFriends}
         style={{
           flex: 1,
+          minWidth: 0,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 10,
@@ -1842,8 +1843,8 @@ function Home({
           borderWidth: pendingSocialCount > 0 ? 1.5 : 1,
           borderColor: pendingSocialCount > 0 ? '#EF4444' : palette.soft,
           borderRadius: 18,
-          paddingHorizontal: 13,
-          paddingVertical: 11,
+          paddingHorizontal: 12,
+          paddingVertical: 10,
         }}
       >
         <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
@@ -1871,13 +1872,14 @@ function Home({
         onPress={onRefer}
         style={{
           flex: 1,
+          minWidth: 0,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 10,
           backgroundColor: palette.acc,
           borderRadius: 18,
-          paddingHorizontal: 13,
-          paddingVertical: 11,
+          paddingHorizontal: 12,
+          paddingVertical: 10,
         }}
       >
         <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}>
@@ -1900,67 +1902,128 @@ function Home({
           ? `${['Hi', 'Hello', 'Welcome back'][new Date().getDate() % 3]} ${user.nameChange || user.name}!`
           : 'Dual Dart: Multiplayer Arrow';
     return (
-      <View style={{ flex: 1, padding: 28, gap: 16 }}>
-        {topSocialStrip}
-        <View style={[desk.home, { padding: 0 }]}>
-          <View style={[desk.hero, { backgroundColor: palette.ink }]}>
-            <ArrowMark size={84} color={palette.paper} accent={palette.acc} />
-            <View style={{ gap: 8 }}>
-              <Text style={{ color: palette.paper, opacity: 0.7, fontWeight: '700', fontSize: 16 }}>{hello}</Text>
-              <Text style={[desk.heroLevel, { color: palette.paper }]}>Level {progress.lv}</Text>
-              <Text style={[desk.heroBody, { color: palette.paper }]}>
-                Open a path, then tap the arrow. Clear the board to move on.
-              </Text>
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              <TutorialTarget id="home-play">
-                <Pressable accessibilityRole="button" onPress={onPlay} style={[desk.play, { backgroundColor: '#2F6BFF' }]}>
-                  <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? 'Play again' : `Play level ${Math.min(progress.lv, SOLO_LEVEL_COUNT)}`}</Text>
-                </Pressable>
-              </TutorialTarget>
-              <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" onPress={() => router.push('/leaderboard')} style={[desk.play, { backgroundColor: palette.card }]}>
-                <Text style={[styles.ctaText, { color: palette.ink }]}>🏆 Leaderboard</Text>
-              </Pressable>
-            </View>
-          </View>
-          <View style={desk.homeGrid}>
-            <Pressable accessibilityRole="button" onPress={onGift} style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={{ color: palette.mute, fontWeight: '800' }}>Streak</Text>
-              <Text style={[desk.statNum, { color: palette.ink }]}>{progress.streak}</Text>
-              <Text style={{ color: palette.mute, fontWeight: '700' }}>Daily claim</Text>
-            </Pressable>
-            <View style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={{ color: palette.mute, fontWeight: '800' }}>Coins</Text>
-              <Text style={[desk.statNum, { color: palette.ink }]}>{progress.coins}</Text>
-              <Text style={{ color: palette.mute, fontWeight: '700' }}>Spend them in the shop</Text>
-            </View>
-            <View style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={{ color: palette.mute, fontWeight: '800' }}>Hints</Text>
-              <Text style={[desk.statNum, { color: palette.ink }]}>{progress.hints}</Text>
-              <Text style={{ color: palette.mute, fontWeight: '700' }}>Marks a free arrow</Text>
-            </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Daily" onPress={onDaily} style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={{ color: palette.mute, fontWeight: '800' }}>Daily puzzle</Text>
-              <Text style={[desk.statNum, { color: palette.ink }]}>{done ? 'Done' : 'Open'}</Text>
-              <Text style={{ color: palette.mute, fontWeight: '700' }}>{done ? 'Come back tomorrow' : 'One board for today'}</Text>
-            </Pressable>
-            <TutorialTarget id="multiplayer-button">
+      <View style={desk.home}>
+        <View style={[desk.hero, { backgroundColor: palette.ink }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14 }}>
+            <ArrowMark size={80} color={palette.paper} accent={palette.acc} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Multiplayer"
-                onPress={onRace}
-                style={[desk.wideCard, { backgroundColor: palette.acc, borderColor: palette.soft }]}
+                accessibilityLabel="Add Friend"
+                sfx="option"
+                onPress={onFriends}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 7,
+                  backgroundColor: palette.card,
+                  borderWidth: pendingSocialCount > 0 ? 1.5 : 0,
+                  borderColor: pendingSocialCount > 0 ? '#EF4444' : 'transparent',
+                  borderRadius: 99,
+                  paddingLeft: 10,
+                  paddingRight: 14,
+                  paddingVertical: 8,
+                }}
               >
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
-                  <Text style={{ color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>
-                    {onlineFriendCount > 0 ? `${onlineFriendCount} friend${onlineFriendCount === 1 ? '' : 's'} online · 1v1 or Duel` : '1v1 or Two player'}
-                  </Text>
+                <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                  <SocialIcon name="userPlus" color="#2F6BFF" size={14.5} />
+                  {pendingSocialCount > 0 ? (
+                    <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 15, height: 15, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center' }}>
+                      <Text style={{ color: '#fff', fontSize: 9, fontWeight: '900' }}>{pendingSocialCount > 9 ? '9+' : pendingSocialCount}</Text>
+                    </View>
+                  ) : onlineFriendCount > 0 ? (
+                    <View style={{ position: 'absolute', right: -1, bottom: -1, width: 9, height: 9, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 1.5, borderColor: palette.card }} />
+                  ) : null}
                 </View>
-                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
+                <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
+                  Add Friend
+                </Text>
+                {onlineFriendCount > 0 && pendingSocialCount === 0 ? (
+                  <Text style={{ color: '#059669', fontWeight: '800', fontSize: 11.5 }}>
+                    {onlineFriendCount}
+                  </Text>
+                ) : null}
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Refer and Earn"
+                sfx="option"
+                onPress={onRefer}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 7,
+                  backgroundColor: palette.acc,
+                  borderRadius: 99,
+                  paddingLeft: 10,
+                  paddingRight: 14,
+                  paddingVertical: 8,
+                }}
+              >
+                <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' }}>
+                  <SocialIcon name="gift" color="#fff" size={14.5} />
+                </View>
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
+                  Refer +100
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+          <View style={{ gap: 8 }}>
+            <Text style={{ color: palette.paper, opacity: 0.7, fontWeight: '700', fontSize: 16 }}>{hello}</Text>
+            <Text style={[desk.heroLevel, { color: palette.paper }]}>Level {progress.lv}</Text>
+            <Text style={[desk.heroBody, { color: palette.paper }]}>
+              Open a path, then tap the arrow. Clear the board to move on.
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            <TutorialTarget id="home-play">
+              <Pressable accessibilityRole="button" onPress={onPlay} style={[desk.play, { backgroundColor: '#2F6BFF' }]}>
+                <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? 'Play again' : `Play level ${Math.min(progress.lv, SOLO_LEVEL_COUNT)}`}</Text>
               </Pressable>
             </TutorialTarget>
+            <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" onPress={() => router.push('/leaderboard')} style={[desk.play, { backgroundColor: palette.card }]}>
+              <Text style={[styles.ctaText, { color: palette.ink }]}>🏆 Leaderboard</Text>
+            </Pressable>
           </View>
+        </View>
+        <View style={desk.homeGrid}>
+          <Pressable accessibilityRole="button" onPress={onGift} style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+            <Text style={{ color: palette.mute, fontWeight: '800' }}>Streak</Text>
+            <Text style={[desk.statNum, { color: palette.ink }]}>{progress.streak}</Text>
+            <Text style={{ color: palette.mute, fontWeight: '700' }}>Daily claim</Text>
+          </Pressable>
+          <View style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+            <Text style={{ color: palette.mute, fontWeight: '800' }}>Coins</Text>
+            <Text style={[desk.statNum, { color: palette.ink }]}>{progress.coins}</Text>
+            <Text style={{ color: palette.mute, fontWeight: '700' }}>Spend them in the shop</Text>
+          </View>
+          <View style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+            <Text style={{ color: palette.mute, fontWeight: '800' }}>Hints</Text>
+            <Text style={[desk.statNum, { color: palette.ink }]}>{progress.hints}</Text>
+            <Text style={{ color: palette.mute, fontWeight: '700' }}>Marks a free arrow</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Daily" onPress={onDaily} style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+            <Text style={{ color: palette.mute, fontWeight: '800' }}>Daily puzzle</Text>
+            <Text style={[desk.statNum, { color: palette.ink }]}>{done ? 'Done' : 'Open'}</Text>
+            <Text style={{ color: palette.mute, fontWeight: '700' }}>{done ? 'Come back tomorrow' : 'One board for today'}</Text>
+          </Pressable>
+          <TutorialTarget id="multiplayer-button">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Multiplayer"
+              onPress={onRace}
+              style={[desk.wideCard, { backgroundColor: palette.acc, borderColor: palette.soft }]}
+            >
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
+                <Text style={{ color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>
+                  {onlineFriendCount > 0 ? `${onlineFriendCount} friend${onlineFriendCount === 1 ? '' : 's'} online · 1v1 or Duel` : '1v1 or Two player'}
+                </Text>
+              </View>
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
+            </Pressable>
+          </TutorialTarget>
         </View>
       </View>
     );
