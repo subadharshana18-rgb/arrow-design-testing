@@ -376,6 +376,8 @@ type Props = {
   previewThemeId?: DailyBlitzThemeId;
   /** Safe sandboxed mode used during onboarding: no timer, heart loss, or reward writes. */
   tutorialMode?: boolean;
+  /** Controls whether the animated tapping hand shows on the preview board. */
+  showTutorialHand?: boolean;
   /** Fired when the player interacts with a real arrow during tutorialMode. */
   onTutorialInteract?: () => void;
   /** Fired when the player clears the entire preview board during tutorialMode. */
@@ -461,6 +463,7 @@ export function DailyBlitz({
   onContinue,
   previewThemeId,
   tutorialMode = false,
+  showTutorialHand = true,
   onTutorialInteract,
   onTutorialBoardClear,
 }: Props) {
@@ -1233,7 +1236,7 @@ export function DailyBlitz({
                 offsetY={0}
               />
             )}
-            {tutorialGuideHead ? (
+            {showTutorialHand && tutorialGuideHead ? (
               <TutorialTapFinger
                 x={tutorialGuideHead.c * cellSize}
                 y={tutorialGuideHead.r * cellSize}

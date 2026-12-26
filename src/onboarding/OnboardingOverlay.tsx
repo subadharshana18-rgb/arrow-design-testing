@@ -293,18 +293,19 @@ export function OnboardingOverlay({
       ? '3/5 Festival — keep tapping or tap Next'
       : '3/5 Festival · follow the tapping hand';
   else if (step === 4 && !isInsideSettings) captionText = '4/5 Settings · tap the glowing Settings tab';
-  else if (isInsideSettings) captionText = '4/5 Settings · explore options — tap Next for Multiplayer';
+  else if (isInsideSettings) captionText = '4/5 Settings · view your themes & options — tap Next for Multiplayer';
   else if (step === 5 && !isInsideMultiplayer) captionText = '5/5 Multiplayer · tap the glowing Multiplayer button';
   else if (isInsideMultiplayer) {
-    captionText = '5/5 Multiplayer · Add Friends to invite & duel live — tap Next';
-  } else if (step === 6) captionText = 'All done! Tap Finish Tutorial or Start Playing';
+    captionText = '5/5 Multiplayer · tap Add to invite friends, or tap Next';
+  } else if (step === 6) captionText = 'All done! Tap Start Playing or Finish Tutorial';
 
+  // Strictly ONE hand on screen at a time: only show the Next hand when no spotlight hand is showing.
   const showNextArrow =
-    step === 0 ||
-    step === 6 ||
-    isInsideSettings ||
-    isInsideMultiplayer ||
-    ((step === 2 || step === 3) && canGoNext);
+    !spotlightRect &&
+    (step === 0 ||
+      step === 6 ||
+      isInsideSettings ||
+      ((step === 2 || step === 3) && canGoNext));
 
   const captionTop =
     spotlightRect && spotlightRect.y < height * 0.35
@@ -333,22 +334,6 @@ export function OnboardingOverlay({
         </View>
       ) : null}
 
-      {/* Floating hand & arrow guiding user to real Settings options */}
-      {isInsideSettings ? (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.boardHandWrap,
-            {
-              left: isDesktop ? width * 0.55 : width - 92,
-              top: height * 0.34,
-            },
-          ]}
-        >
-          <AnimatedHandPointer direction="left" large />
-        </View>
-      ) : null}
-
       {/* Single floating caption pill (no heavy enclosing box) */}
       <View
         pointerEvents="none"
@@ -370,13 +355,6 @@ export function OnboardingOverlay({
         pointerEvents="box-none"
         style={[styles.bottomDock, { bottom: bottomOffset, paddingHorizontal: isCompact ? 10 : 20 }]}
       >
-        {/* Guided arrow pointing down at Next / Finish / Start Playing */}
-        {showNextArrow ? (
-          <View pointerEvents="none" style={[styles.dockArrow, styles.nextArrowOffset]}>
-            <AnimatedHandPointer direction="down" />
-          </View>
-        ) : null}
-
         {/* Slim step navigation pill */}
         <View style={styles.controlBar}>
           <Pressable
@@ -423,9 +401,16 @@ export function OnboardingOverlay({
               <Pressable accessibilityRole="button" onPress={onFinishHome} style={styles.prevPill}>
                 <Text style={styles.prevText}>Finish Tutorial</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={onStartPlaying} style={styles.nextPill}>
-                <Text style={styles.nextText}>Start Playing</Text>
-              </Pressable>
+              <View style={styles.anchoredBtnWrap}>
+                {showNextArrow ? (
+                  <View pointerEvents="none" style={styles.anchoredHand}>
+                    <AnimatedHandPointer direction="down" />
+                  </View>
+                ) : null}
+                <Pressable accessibilityRole="button" onPress={onStartPlaying} style={styles.nextPill}>
+                  <Text style={styles.nextText}>Start Playing</Text>
+                </Pressable>
+              </View>
             </View>
           ) : (
             <View style={styles.navBtns}>
@@ -439,16 +424,23 @@ export function OnboardingOverlay({
               >
                 <Text style={styles.prevText}>←</Text>
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Next"
-                accessibilityState={{ disabled: !canGoNext }}
-                disabled={!canGoNext}
-                onPress={nextStep}
-                style={[styles.nextPill, !canGoNext && styles.disabled]}
-              >
-                <Text style={styles.nextText}>Next →</Text>
-              </Pressable>
+              <View style={styles.anchoredBtnWrap}>
+                {showNextArrow ? (
+                  <View pointerEvents="none" style={styles.anchoredHand}>
+                    <AnimatedHandPointer direction="down" />
+                  </View>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Next"
+                  accessibilityState={{ disabled: !canGoNext }}
+                  disabled={!canGoNext}
+                  onPress={nextStep}
+                  style={[styles.nextPill, !canGoNext && styles.disabled]}
+                >
+                  <Text style={styles.nextText}>Next →</Text>
+                </Pressable>
+              </View>
             </View>
           )}
         </View>
@@ -532,6 +524,19 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     textAlign: 'center',
     flexShrink: 1,
+  },
+  anchoredBtnWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  anchoredHand: {
+    position: 'absolute',
+    bottom: '100%',
+    marginBottom: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 120,
   },
   bottomDock: {
     position: 'absolute',

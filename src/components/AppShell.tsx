@@ -621,6 +621,7 @@ function AppShellInner() {
     ? onboarding.step === 2
       ? {
           themeId: TUTORIAL_THEME_1.id, // Stranger Things
+          showHand: !onboarding.completion.strangerInteracted,
           onInteract: onboarding.markStrangerInteracted,
           onBoardClear: () => {
             onboarding.markStrangerInteracted();
@@ -630,6 +631,7 @@ function AppShellInner() {
       : onboarding.step === 3
         ? {
             themeId: TUTORIAL_THEME_2.id, // Festival
+            showHand: !onboarding.completion.festivalInteracted,
             onInteract: onboarding.markFestivalInteracted,
             onBoardClear: () => {
               onboarding.markFestivalInteracted();
@@ -693,6 +695,7 @@ function AppShellInner() {
       wide={width >= 1080}
       previewThemeId={onboardingThemePreview.themeId}
       tutorialMode
+      showTutorialHand={onboardingThemePreview.showHand}
       onTutorialInteract={onboardingThemePreview.onInteract}
       onTutorialBoardClear={onboardingThemePreview.onBoardClear}
       onBack={onboarding.prevStep}
