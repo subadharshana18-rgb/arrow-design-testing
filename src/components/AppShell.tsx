@@ -964,24 +964,26 @@ function AppShellInner() {
                       : 'Add friends to see them live & invite instantly'}
                 </Text>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Add Friend"
-                sfx="option"
-                onPress={() => setFriendsOpen(true)}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 5,
-                  backgroundColor: '#2F6BFF',
-                  borderRadius: 99,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                }}
-              >
-                <SocialIcon name="userPlus" color="#fff" size={14} />
-                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12.5 }}>Add</Text>
-              </Pressable>
+              <TutorialTarget id="multiplayer-add-friend">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Add Friend"
+                  sfx="option"
+                  onPress={() => setFriendsOpen(true)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    backgroundColor: '#2F6BFF',
+                    borderRadius: 99,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                  }}
+                >
+                  <SocialIcon name="userPlus" color="#fff" size={14} />
+                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12.5 }}>Add</Text>
+                </Pressable>
+              </TutorialTarget>
             </View>
 
             {liveMatchInvites.map((inv) => (

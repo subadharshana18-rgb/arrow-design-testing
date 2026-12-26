@@ -17,6 +17,7 @@ export type OnboardingTargetId =
   | 'daily-tab'
   | 'settings-tab'
   | 'multiplayer-button'
+  | 'multiplayer-add-friend'
   | 'settings-panel';
 
 export type MultiplayerTopic = 'find' | 'invite' | 'join';

@@ -12,7 +12,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { SfxPressable as Pressable } from '../components/SfxPressable';
 import { useOnboarding } from './context';
-import { MULTIPLAYER_TOPICS, ONBOARDING_STEPS } from './steps';
+import { ONBOARDING_STEPS } from './steps';
 import {
   ONBOARDING_STEP_COUNT,
   type OnboardingRect,
@@ -203,10 +203,8 @@ export function OnboardingOverlay({
     active,
     step,
     canGoNext,
-    activeMultiplayerTopic,
     targetRects,
     measureAllTargets,
-    selectMultiplayerTopic,
     nextStep,
     prevStep,
     exitAndPause,
@@ -236,6 +234,7 @@ export function OnboardingOverlay({
   if (step === 1 && currentScreen === 'home') activeTargetId = 'home-play';
   else if (step === 4 && currentScreen !== 'settings') activeTargetId = 'settings-tab';
   else if (step === 5 && currentScreen === 'home') activeTargetId = 'multiplayer-button';
+  else if (step === 5 && currentScreen === 'multiplayer') activeTargetId = 'multiplayer-add-friend';
 
   const spotlightRect = activeTargetId ? targetRects[activeTargetId] ?? null : null;
   const isThemeStage = step === 2 || step === 3;
@@ -246,9 +245,11 @@ export function OnboardingOverlay({
   const pointerDirection: 'up' | 'down' | 'left' | 'right' = spotlightRect
     ? isDesktop && activeTargetId === 'settings-tab'
       ? 'left'
-      : spotlightRect.y > height * 0.55
-        ? 'down'
-        : 'up'
+      : activeTargetId === 'multiplayer-add-friend'
+        ? 'right'
+        : spotlightRect.y > height * 0.55
+          ? 'down'
+          : 'up'
     : 'up';
 
   // Position animated hand pointer right beside the spotlighted real button.
@@ -258,6 +259,11 @@ export function OnboardingOverlay({
       pointerStyle = {
         left: spotlightRect.x + spotlightRect.width + 12,
         top: spotlightRect.y + spotlightRect.height / 2 - 28,
+      };
+    } else if (activeTargetId === 'multiplayer-add-friend') {
+      pointerStyle = {
+        left: Math.max(8, spotlightRect.x - 62),
+        top: Math.max(8, spotlightRect.y + spotlightRect.height / 2 - 24),
       };
     } else if (spotlightRect.y > height * 0.55) {
       pointerStyle = {
@@ -290,19 +296,15 @@ export function OnboardingOverlay({
   else if (isInsideSettings) captionText = '4/5 Settings · explore options — tap Next for Multiplayer';
   else if (step === 5 && !isInsideMultiplayer) captionText = '5/5 Multiplayer · tap the glowing Multiplayer button';
   else if (isInsideMultiplayer) {
-    const selectedTopic = MULTIPLAYER_TOPICS.find((t) => t.id === activeMultiplayerTopic);
-    captionText = selectedTopic
-      ? selectedTopic.summary
-      : '5/5 Multiplayer · tap Find, Invite, and Join below';
+    captionText = '5/5 Multiplayer · Add Friends to invite & duel live — tap Next';
   } else if (step === 6) captionText = 'All done! Tap Finish Tutorial or Start Playing';
 
   const showNextArrow =
-    (step === 0 ||
-      step === 6 ||
-      isInsideSettings ||
-      ((step === 2 || step === 3 || isInsideMultiplayer) && canGoNext)) &&
-    !spotlightRect;
-  const showPillsArrow = isInsideMultiplayer && !canGoNext;
+    step === 0 ||
+    step === 6 ||
+    isInsideSettings ||
+    isInsideMultiplayer ||
+    ((step === 2 || step === 3) && canGoNext);
 
   const captionTop =
     spotlightRect && spotlightRect.y < height * 0.35
@@ -368,27 +370,6 @@ export function OnboardingOverlay({
         pointerEvents="box-none"
         style={[styles.bottomDock, { bottom: bottomOffset, paddingHorizontal: isCompact ? 10 : 20 }]}
       >
-        {/* Guided arrow pointing at Find / Invite / Join pills */}
-        {showPillsArrow ? (
-          <View pointerEvents="none" style={styles.dockArrow}>
-            <AnimatedHandPointer direction="down" />
-          </View>
-        ) : null}
-
-        {/* Stage 5: slim inline pills for Find / Invite / Join */}
-        {isInsideMultiplayer ? (
-          <View style={styles.inlineChipRow}>
-            {MULTIPLAYER_TOPICS.map((topic) => (
-              <MultiplayerTopicPill
-                key={topic.id}
-                id={topic.id}
-                label={topic.label}
-                onPress={() => selectMultiplayerTopic(topic.id)}
-              />
-            ))}
-          </View>
-        ) : null}
-
         {/* Guided arrow pointing down at Next / Finish / Start Playing */}
         {showNextArrow ? (
           <View pointerEvents="none" style={[styles.dockArrow, styles.nextArrowOffset]}>
@@ -473,38 +454,6 @@ export function OnboardingOverlay({
         </View>
       </View>
     </View>
-  );
-}
-
-function MultiplayerTopicPill({
-  id,
-  label,
-  onPress,
-}: {
-  id: 'find' | 'invite' | 'join';
-  label: string;
-  onPress: () => void;
-}) {
-  const { activeMultiplayerTopic, completion } = useOnboarding();
-  const isActive = activeMultiplayerTopic === id;
-  const isRead = completion.exploredMultiplayerTopics.includes(id);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Learn how to ${label.toLowerCase()} players`}
-      sfx="option"
-      onPress={onPress}
-      style={[
-        styles.mpPill,
-        isActive && styles.mpPillActive,
-        isRead && !isActive && styles.mpPillRead,
-      ]}
-    >
-      <Text style={[styles.mpPillText, isActive && { color: '#0F172A' }]}>
-        {isRead ? '✓ ' : ''}
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 

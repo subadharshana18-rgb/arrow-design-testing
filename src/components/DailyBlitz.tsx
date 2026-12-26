@@ -26,7 +26,7 @@ import {
   type DailyBlitzGrade,
   type DailyBlitzThemeId,
 } from '../game/dailyBlitz';
-import { makeDailyBlitzLevel } from '../game/generate';
+import { makeDailyBlitzLevel, makeLevel } from '../game/generate';
 import { freeArrows, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
 import { playSfx, startDreamAmbient, stopDreamAmbient } from '../audio/sfx';
@@ -382,36 +382,6 @@ type Props = {
   onTutorialBoardClear?: () => void;
 };
 
-function makeTutorialThemeLevel(themeId: DailyBlitzThemeId): Level {
-  const isStranger = themeId === 'stranger-things';
-  return {
-    rows: 5,
-    cols: 5,
-    seed: isStranger ? 1 : 2,
-    arrows: [
-      isStranger
-        ? {
-            id: `tut-${themeId}-1`,
-            dir: 'right',
-            cells: [
-              { r: 2, c: 1 },
-              { r: 2, c: 2 },
-              { r: 2, c: 3 },
-            ],
-          }
-        : {
-            id: `tut-${themeId}-1`,
-            dir: 'up',
-            cells: [
-              { r: 3, c: 2 },
-              { r: 2, c: 2 },
-              { r: 1, c: 2 },
-            ],
-          },
-    ],
-  };
-}
-
 function formatTime(milliseconds: number) {
   const tenths = Math.floor(Math.max(0, milliseconds) / 100);
   const minutes = Math.floor(tenths / 600);
@@ -512,9 +482,9 @@ export function DailyBlitz({
   const levels = useMemo(
     () =>
       tutorialMode
-        ? [makeTutorialThemeLevel(activeTheme.id)]
+        ? [makeLevel(1)]
         : Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => makeDailyBlitzLevel(date, index)),
-    [activeTheme.id, date, tutorialMode],
+    [date, tutorialMode],
   );
   const [runKey, setRunKey] = useState(0);
   const [boardIndex, setBoardIndex] = useState(0);
@@ -602,7 +572,7 @@ export function DailyBlitz({
       height,
       isLastBoard,
     );
-    const nextTargets = tutorialMode ? initialTargets.slice(0, 1) : initialTargets;
+    const nextTargets = tutorialMode ? initialTargets.slice(0, 5) : initialTargets;
     targetsRef.current = nextTargets;
     setTargets(nextTargets);
   }, [boardBox.x, boardBox.y, boardIndex, boardH, boardW, height, isLastBoard, runKey, stageH, stageW, tutorialMode, width]);
@@ -1150,7 +1120,7 @@ export function DailyBlitz({
             {tutorialMode ? activeTheme.label : 'Daily Blitz'}
           </Text>
           <Text style={[styles.subtitle, { color: '#FFD166' }]}>
-            {tutorialMode ? 'Tap the arrow to try this theme' : `Clear ${DAILY_BLITZ_BOARD_COUNT} arrow boards`}
+            {tutorialMode ? 'Follow the tapping hand to try this theme' : `Clear ${DAILY_BLITZ_BOARD_COUNT} arrow boards`}
           </Text>
         </View>
         {tutorialMode ? (
