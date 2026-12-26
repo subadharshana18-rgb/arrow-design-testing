@@ -152,11 +152,8 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
     if (!userId) return;
     setLoading(true);
     setError('');
-    let response = await fetchReferralSummary(userId);
-    if (response.error === 'user_not_found' && user) {
-      await ensureUserSyncedOnServer(user);
-      response = await fetchReferralSummary(userId);
-    }
+    if (user) await ensureUserSyncedOnServer(user);
+    const response = await fetchReferralSummary(userId);
     setLoading(false);
     if (response.error || !response.data) {
       setError(socialErrorMessage(response.error));
@@ -234,6 +231,10 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
   }
 
   const reward = summary?.rewardCoins ?? 100;
+  const readyToClaimCoins = summary
+    ? summary.invited.filter((item) => item.canClaim).reduce((sum, item) => sum + item.rewardCoins, 0) +
+      (summary.incomingReferral?.canClaim ? summary.incomingReferral.rewardCoins : 0)
+    : 0;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -254,7 +255,7 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.eyebrow, { color: palette.acc }]}>INVITE FRIENDS</Text>
-              <Text style={[styles.title, { color: palette.ink }]}>Earn {reward} Free Coins</Text>
+              <Text style={[styles.title, { color: palette.ink }]}>Earn {reward} Coins Each</Text>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -271,8 +272,8 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
             <View style={[styles.stepsGrid, { backgroundColor: palette.paper, borderColor: palette.soft }]}>
               {[
                 { num: '1', label: 'Share code' },
-                { num: '2', label: 'Play 1 game' },
-                { num: '3', label: `Get +${reward}` },
+                { num: '2', label: 'Friend plays' },
+                { num: '3', label: `Both +${reward}` },
               ].map((step, idx) => (
                 <View key={step.num} style={styles.stepPill}>
                   <View style={[styles.stepBadge, { backgroundColor: idx === 2 ? '#10B981' : palette.acc }]}>
@@ -334,7 +335,9 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
                       <ReferIcon name="coin" color="#D97706" size={15} />
                     </View>
                     <Text style={[styles.statNum, { color: palette.ink }]}>{summary.stats.totalCoinsEarned}</Text>
-                    <Text style={[styles.statLabel, { color: palette.mute }]}>Coins Earned</Text>
+                    <Text style={[styles.statLabel, { color: readyToClaimCoins > 0 ? '#059669' : palette.mute }]}>
+                      {readyToClaimCoins > 0 ? `+${readyToClaimCoins} to claim` : 'Coins Earned'}
+                    </Text>
                   </View>
                 </View>
 
