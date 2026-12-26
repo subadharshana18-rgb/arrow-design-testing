@@ -406,15 +406,15 @@ export function FriendsModal({
           ]}
         >
           <View style={styles.header}>
-            <View style={[styles.headerBadge, { backgroundColor: palette.soft }]}>
-              <FriendsIcon name="users" color={palette.ink} size={20} />
+            <View style={[styles.headerBadge, { backgroundColor: 'rgba(47,107,255,0.13)' }]}>
+              <FriendsIcon name="users" color="#2F6BFF" size={21} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.title, { color: palette.ink }]}>Friends</Text>
               <Text style={[styles.subtitle, { color: palette.mute }]}>
                 {friends.length > 0
-                  ? `${onlineCount} online · ${friends.length} total`
-                  : 'Add players and invite them to a match'}
+                  ? `${onlineCount} online · ${friends.length} friend${friends.length === 1 ? '' : 's'}`
+                  : 'Play live duels with friends'}
               </Text>
             </View>
             <Pressable
@@ -492,12 +492,12 @@ export function FriendsModal({
                 <ActivityIndicator color={palette.ink} style={{ marginVertical: 24 }} />
               ) : sortedFriends.length === 0 ? (
                 <View style={styles.empty}>
-                  <View style={[styles.emptyCircle, { backgroundColor: palette.soft }]}>
-                    <FriendsIcon name="userPlus" color={palette.ink} size={26} />
+                  <View style={[styles.emptyCircle, { backgroundColor: 'rgba(47,107,255,0.12)' }]}>
+                    <FriendsIcon name="userPlus" color="#2F6BFF" size={28} />
                   </View>
-                  <Text style={[styles.emptyTitle, { color: palette.ink }]}>No friends yet</Text>
+                  <Text style={[styles.emptyTitle, { color: palette.ink }]}>Play better with friends</Text>
                   <Text style={[styles.emptyBody, { color: palette.mute }]}>
-                    Search by username or Guest ID to add friends and challenge them live.
+                    Search by name or Guest ID to add players and invite them to a live match.
                   </Text>
                   <Pressable
                     accessibilityRole="button"
@@ -506,7 +506,7 @@ export function FriendsModal({
                     style={[styles.emptyBtn, { backgroundColor: '#2F6BFF' }]}
                   >
                     <FriendsIcon name="search" color="#fff" size={14} />
-                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>Find friends</Text>
+                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>Search players</Text>
                   </Pressable>
                 </View>
               ) : (
@@ -742,6 +742,9 @@ export function FriendsModal({
 
             {tab === 'add' ? (
               <View style={{ gap: 10 }}>
+                <Text style={[styles.addHint, { color: palette.mute }]}>
+                  Type your friend’s name or Guest ID (like G-XXXXXX).
+                </Text>
                 <View style={styles.searchRow}>
                   <View
                     style={[
@@ -799,6 +802,15 @@ export function FriendsModal({
                   <Text style={[styles.rowMeta, { color: palette.mute, textAlign: 'center', marginVertical: 12 }]}>
                     No players matched “{query.trim()}”. Try their exact Guest ID.
                   </Text>
+                ) : !searching && query.trim().length < 2 ? (
+                  <View style={styles.searchIdle}>
+                    <View style={[styles.searchIdleCircle, { backgroundColor: 'rgba(47,107,255,0.1)' }]}>
+                      <FriendsIcon name="search" color="#2F6BFF" size={20} />
+                    </View>
+                    <Text style={[styles.rowMeta, { color: palette.mute, textAlign: 'center' }]}>
+                      Results appear automatically as you type
+                    </Text>
+                  </View>
                 ) : null}
 
                 {results.map((item) => {
@@ -884,20 +896,20 @@ export function FriendsModal({
               accessibilityLabel="Switch to Refer and Earn"
               sfx="option"
               onPress={onOpenRefer}
-              style={[styles.switchBar, { backgroundColor: palette.paper, borderColor: palette.soft }]}
+              style={[styles.switchBar, { backgroundColor: 'rgba(255,90,60,0.08)', borderColor: 'rgba(255,90,60,0.28)' }]}
             >
-              <View style={[styles.switchBadge, { backgroundColor: 'rgba(255,90,60,0.12)' }]}>
-                <FriendsIcon name="gift" color={palette.acc} size={16} />
+              <View style={[styles.switchBadge, { backgroundColor: palette.acc }]}>
+                <FriendsIcon name="gift" color="#fff" size={16} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }}>
-                  Refer &amp; Earn +100 coins
+                  Refer &amp; Earn 100 coins
                 </Text>
                 <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5 }}>
-                  Share your code — both get rewarded
+                  Invite a friend — both earn free coins
                 </Text>
               </View>
-              <FriendsIcon name="arrowRight" color={palette.mute} size={16} />
+              <FriendsIcon name="arrowRight" color={palette.acc} size={16} />
             </Pressable>
           ) : null}
         </View>
@@ -1127,9 +1139,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     borderRadius: 99,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    marginTop: 4,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    marginTop: 6,
+    shadowColor: '#2F6BFF',
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+  },
+  addHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    paddingHorizontal: 2,
+  },
+  searchIdle: {
+    alignItems: 'center',
+    paddingVertical: 20,
+    gap: 8,
+  },
+  searchIdleCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   switchBar: {
     flexDirection: 'row',

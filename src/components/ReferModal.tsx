@@ -146,6 +146,7 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
   const [codeInput, setCodeInput] = useState('');
   const [applying, setApplying] = useState(false);
   const [claimingId, setClaimingId] = useState<number | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const loadSummary = useCallback(async () => {
     if (!userId) return;
@@ -177,6 +178,8 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
       try {
         await navigator.clipboard.writeText(summary.code);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
         onToast(`Copied ${summary.code}`);
         return;
       } catch {
@@ -246,12 +249,12 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
           ]}
         >
           <View style={styles.header}>
-            <View style={[styles.headerBadge, { backgroundColor: palette.ink }]}>
-              <ReferIcon name="gift" color={palette.paper} size={20} />
+            <View style={[styles.headerBadge, { backgroundColor: palette.acc }]}>
+              <ReferIcon name="gift" color="#FFF7ED" size={21} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.eyebrow, { color: palette.acc }]}>INVITE &amp; EARN</Text>
-              <Text style={[styles.title, { color: palette.ink }]}>Refer Friends, Earn {reward}</Text>
+              <Text style={[styles.eyebrow, { color: palette.acc }]}>INVITE FRIENDS</Text>
+              <Text style={[styles.title, { color: palette.ink }]}>Earn {reward} Free Coins</Text>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -264,12 +267,12 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
           </View>
 
           <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-            {/* Compact GPay-style 3-step guide */}
+            {/* Connected 3-step visual flow */}
             <View style={[styles.stepsGrid, { backgroundColor: palette.paper, borderColor: palette.soft }]}>
               {[
                 { num: '1', label: 'Share code' },
                 { num: '2', label: 'Play 1 game' },
-                { num: '3', label: `+${reward} coins` },
+                { num: '3', label: `Get +${reward}` },
               ].map((step, idx) => (
                 <View key={step.num} style={styles.stepPill}>
                   <View style={[styles.stepBadge, { backgroundColor: idx === 2 ? '#10B981' : palette.acc }]}>
@@ -290,16 +293,21 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
               <>
                 {/* Your referral code card */}
                 <View style={[styles.codeCard, { backgroundColor: palette.ink }]}>
-                  <Text style={[styles.codeLabel, { color: palette.paper }]}>YOUR REFERRAL CODE</Text>
+                  <Text style={[styles.codeLabel, { color: palette.paper }]}>YOUR INVITE CODE</Text>
                   <Text style={[styles.codeValue, { color: palette.paper }]}>{summary.code}</Text>
                   <View style={styles.codeActions}>
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => void handleCopy()}
-                      style={[styles.codeBtn, { backgroundColor: 'rgba(255,255,255,0.16)' }]}
+                      style={[
+                        styles.codeBtn,
+                        { backgroundColor: copied ? '#10B981' : 'rgba(255,255,255,0.16)' },
+                      ]}
                     >
-                      <ReferIcon name="copy" color={palette.paper} size={14} />
-                      <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 13 }}>Copy code</Text>
+                      <ReferIcon name={copied ? 'check' : 'copy'} color={copied ? '#fff' : palette.paper} size={14} />
+                      <Text style={{ color: copied ? '#fff' : palette.paper, fontWeight: '800', fontSize: 13 }}>
+                        {copied ? 'Copied!' : 'Copy code'}
+                      </Text>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
@@ -307,22 +315,25 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
                       style={[styles.codeBtn, { backgroundColor: palette.acc }]}
                     >
                       <ReferIcon name="share" color="#fff" size={14} />
-                      <Text style={{ color: '#fff', fontWeight: '900', fontSize: 13 }}>Share invite</Text>
+                      <Text style={{ color: '#fff', fontWeight: '900', fontSize: 13 }}>Share</Text>
                     </Pressable>
                   </View>
                 </View>
 
-                {/* GPay-style rewards stats */}
+                {/* Rewards stats */}
                 <View style={styles.statsRow}>
                   <View style={[styles.statBox, { backgroundColor: palette.paper, borderColor: palette.soft }]}>
+                    <View style={[styles.statIconWrap, { backgroundColor: 'rgba(47,107,255,0.12)' }]}>
+                      <ReferIcon name="userPlus" color="#2F6BFF" size={15} />
+                    </View>
                     <Text style={[styles.statNum, { color: palette.ink }]}>{summary.stats.invitedCount}</Text>
                     <Text style={[styles.statLabel, { color: palette.mute }]}>Invited</Text>
                   </View>
                   <View style={[styles.statBox, { backgroundColor: palette.paper, borderColor: palette.soft }]}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                      <ReferIcon name="coin" color={palette.acc} size={18} />
-                      <Text style={[styles.statNum, { color: palette.ink }]}>{summary.stats.totalCoinsEarned}</Text>
+                    <View style={[styles.statIconWrap, { backgroundColor: 'rgba(245,158,11,0.15)' }]}>
+                      <ReferIcon name="coin" color="#D97706" size={15} />
                     </View>
+                    <Text style={[styles.statNum, { color: palette.ink }]}>{summary.stats.totalCoinsEarned}</Text>
                     <Text style={[styles.statLabel, { color: palette.mute }]}>Coins Earned</Text>
                   </View>
                 </View>
@@ -364,7 +375,7 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
                     ) : null}
                   </View>
                 ) : (
-                  <View style={{ gap: 6 }}>
+                  <View style={[styles.redeemBox, { backgroundColor: palette.paper, borderColor: palette.soft }]}>
                     <Text style={[styles.section, { color: palette.mute }]}>Have a friend’s code?</Text>
                     <View style={styles.applyRow}>
                       <TextInput
@@ -380,7 +391,7 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
                         maxLength={9}
                         style={[
                           styles.input,
-                          { color: palette.ink, backgroundColor: palette.paper, borderColor: palette.soft },
+                          { color: palette.ink, backgroundColor: palette.card, borderColor: palette.soft },
                         ]}
                       />
                       <Pressable
@@ -394,6 +405,9 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
                         </Text>
                       </Pressable>
                     </View>
+                    <Text style={{ color: palette.mute, fontSize: 11, fontWeight: '600' }}>
+                      Both earn +{reward} coins once you finish 1 game.
+                    </Text>
                   </View>
                 )}
 
@@ -457,20 +471,20 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
               accessibilityLabel="Switch to Add Friend"
               sfx="option"
               onPress={onOpenFriends}
-              style={[styles.switchBar, { backgroundColor: palette.paper, borderColor: palette.soft }]}
+              style={[styles.switchBar, { backgroundColor: 'rgba(47,107,255,0.08)', borderColor: 'rgba(47,107,255,0.24)' }]}
             >
-              <View style={[styles.switchBadge, { backgroundColor: 'rgba(47,107,255,0.12)' }]}>
-                <ReferIcon name="userPlus" color="#2F6BFF" size={16} />
+              <View style={[styles.switchBadge, { backgroundColor: '#2F6BFF' }]}>
+                <ReferIcon name="userPlus" color="#fff" size={16} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }}>
                   Already know a player?
                 </Text>
                 <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5 }}>
-                  Search &amp; invite inside Friends
+                  Find &amp; invite them inside Friends
                 </Text>
               </View>
-              <ReferIcon name="arrowRight" color={palette.mute} size={16} />
+              <ReferIcon name="arrowRight" color="#2F6BFF" size={16} />
             </Pressable>
           ) : null}
         </View>
@@ -607,7 +621,21 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 12,
     alignItems: 'center',
-    gap: 2,
+    gap: 3,
+  },
+  statIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 1,
+  },
+  redeemBox: {
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 12,
+    gap: 8,
   },
   statNum: {
     fontSize: 22,
