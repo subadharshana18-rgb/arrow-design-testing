@@ -203,7 +203,6 @@ export function OnboardingOverlay({
     active,
     step,
     canGoNext,
-    completion,
     targetRects,
     measureAllTargets,
     nextStep,
@@ -234,8 +233,6 @@ export function OnboardingOverlay({
   let activeTargetId: OnboardingTargetId | null = null;
   if (step === 1 && currentScreen === 'home') activeTargetId = 'home-play';
   else if (step === 4 && currentScreen !== 'settings') activeTargetId = 'settings-tab';
-  else if (step === 4 && currentScreen === 'settings' && !completion.settingsThemeViewed)
-    activeTargetId = 'settings-panel';
   else if (step === 5 && currentScreen === 'home') activeTargetId = 'multiplayer-button';
 
   const spotlightRect = activeTargetId ? targetRects[activeTargetId] ?? null : null;
@@ -289,9 +286,7 @@ export function OnboardingOverlay({
       : '3/5 Festival · follow the tapping hand';
   else if (step === 4 && !isInsideSettings) captionText = '4/5 Settings · tap the glowing Settings tab';
   else if (isInsideSettings)
-    captionText = completion.settingsThemeViewed
-      ? '4/5 Settings · great! tap Next for Multiplayer'
-      : '4/5 Settings · tap a Theme to preview';
+    captionText = '4/5 Settings · explore your options — tap Next for Multiplayer';
   else if (step === 5 && !isInsideMultiplayer) captionText = '5/5 Multiplayer · tap the glowing Multiplayer button';
   else if (isInsideMultiplayer) {
     captionText = '5/5 Multiplayer · Two player includes Add Friend — tap Next';
@@ -302,7 +297,7 @@ export function OnboardingOverlay({
     !spotlightRect &&
     (step === 0 ||
       step === 6 ||
-      (isInsideSettings && Boolean(completion.settingsThemeViewed)) ||
+      isInsideSettings ||
       isInsideMultiplayer ||
       ((step === 2 || step === 3) && canGoNext));
 
