@@ -234,9 +234,9 @@ export function OnboardingOverlay({
   let activeTargetId: OnboardingTargetId | null = null;
   if (step === 1 && currentScreen === 'home') activeTargetId = 'home-play';
   else if (step === 4 && currentScreen !== 'settings') activeTargetId = 'settings-tab';
+  else if (step === 4 && currentScreen === 'settings' && !completion.settingsThemeViewed)
+    activeTargetId = 'settings-panel';
   else if (step === 5 && currentScreen === 'home') activeTargetId = 'multiplayer-button';
-  else if (step === 5 && currentScreen === 'multiplayer' && !completion.multiplayerAddClicked)
-    activeTargetId = 'multiplayer-add-friend';
 
   const spotlightRect = activeTargetId ? targetRects[activeTargetId] ?? null : null;
   const isThemeStage = step === 2 || step === 3;
@@ -247,11 +247,9 @@ export function OnboardingOverlay({
   const pointerDirection: 'up' | 'down' | 'left' | 'right' = spotlightRect
     ? isDesktop && activeTargetId === 'settings-tab'
       ? 'left'
-      : activeTargetId === 'multiplayer-add-friend'
-        ? 'right'
-        : spotlightRect.y > height * 0.55
-          ? 'down'
-          : 'up'
+      : spotlightRect.y > height * 0.55
+        ? 'down'
+        : 'up'
     : 'up';
 
   // Position animated hand pointer right beside the spotlighted real button.
@@ -261,11 +259,6 @@ export function OnboardingOverlay({
       pointerStyle = {
         left: spotlightRect.x + spotlightRect.width + 12,
         top: spotlightRect.y + spotlightRect.height / 2 - 28,
-      };
-    } else if (activeTargetId === 'multiplayer-add-friend') {
-      pointerStyle = {
-        left: Math.max(8, spotlightRect.x - 62),
-        top: Math.max(8, spotlightRect.y + spotlightRect.height / 2 - 24),
       };
     } else if (spotlightRect.y > height * 0.55) {
       pointerStyle = {
@@ -295,12 +288,13 @@ export function OnboardingOverlay({
       ? '3/5 Festival — keep tapping or tap Next'
       : '3/5 Festival · follow the tapping hand';
   else if (step === 4 && !isInsideSettings) captionText = '4/5 Settings · tap the glowing Settings tab';
-  else if (isInsideSettings) captionText = '4/5 Settings · view your themes & options — tap Next for Multiplayer';
+  else if (isInsideSettings)
+    captionText = completion.settingsThemeViewed
+      ? '4/5 Settings · great! tap Next for Multiplayer'
+      : '4/5 Settings · tap a Theme to preview';
   else if (step === 5 && !isInsideMultiplayer) captionText = '5/5 Multiplayer · tap the glowing Multiplayer button';
   else if (isInsideMultiplayer) {
-    captionText = completion.multiplayerAddClicked
-      ? '5/5 Multiplayer · great! tap Next to finish'
-      : '5/5 Multiplayer · tap Add to invite friends';
+    captionText = '5/5 Multiplayer · Two player includes Add Friend — tap Next';
   } else if (step === 6) captionText = 'All done! Tap Start Playing or Finish Tutorial';
 
   // Strictly ONE hand on screen at a time: only show the Next hand when no spotlight hand is showing.
@@ -308,8 +302,8 @@ export function OnboardingOverlay({
     !spotlightRect &&
     (step === 0 ||
       step === 6 ||
-      isInsideSettings ||
-      (isInsideMultiplayer && Boolean(completion.multiplayerAddClicked)) ||
+      (isInsideSettings && Boolean(completion.settingsThemeViewed)) ||
+      isInsideMultiplayer ||
       ((step === 2 || step === 3) && canGoNext));
 
   const captionTop =

@@ -27,6 +27,7 @@ export type TutorialCompletionState = {
   strangerInteracted: boolean;
   festivalInteracted: boolean;
   enteredSettings: boolean;
+  settingsThemeViewed?: boolean;
   enteredMultiplayer: boolean;
   multiplayerAddClicked?: boolean;
   exploredMultiplayerTopics: MultiplayerTopic[];
@@ -44,6 +45,7 @@ export const EMPTY_COMPLETION_STATE: TutorialCompletionState = {
   strangerInteracted: false,
   festivalInteracted: false,
   enteredSettings: false,
+  settingsThemeViewed: false,
   enteredMultiplayer: false,
   multiplayerAddClicked: false,
   exploredMultiplayerTopics: [],

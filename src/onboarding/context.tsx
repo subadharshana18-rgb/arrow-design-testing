@@ -53,6 +53,7 @@ type OnboardingContextValue = {
   markStrangerInteracted: () => void;
   markFestivalInteracted: () => void;
   markSettingsEntered: () => void;
+  markSettingsThemeViewed: () => void;
   markMultiplayerEntered: () => void;
   markMultiplayerAddClicked: () => void;
   selectMultiplayerTopic: (topic: MultiplayerTopic) => void;
@@ -185,6 +186,10 @@ export function OnboardingProvider({
     setCompletion((prev) => (prev.enteredSettings ? prev : { ...prev, enteredSettings: true }));
   }, []);
 
+  const markSettingsThemeViewed = useCallback(() => {
+    setCompletion((prev) => (prev.settingsThemeViewed ? prev : { ...prev, settingsThemeViewed: true }));
+  }, []);
+
   const markMultiplayerEntered = useCallback(() => {
     setCompletion((prev) => (prev.enteredMultiplayer ? prev : { ...prev, enteredMultiplayer: true }));
   }, []);
@@ -262,6 +267,7 @@ export function OnboardingProvider({
       markStrangerInteracted,
       markFestivalInteracted,
       markSettingsEntered,
+      markSettingsThemeViewed,
       markMultiplayerEntered,
       markMultiplayerAddClicked,
       selectMultiplayerTopic,
@@ -287,6 +293,7 @@ export function OnboardingProvider({
       markMultiplayerEntered,
       markRegularGameEntered,
       markSettingsEntered,
+      markSettingsThemeViewed,
       markStrangerInteracted,
       measureAllTargets,
       measureTarget,

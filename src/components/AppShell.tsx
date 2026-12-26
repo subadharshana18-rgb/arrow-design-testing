@@ -79,7 +79,6 @@ import { DailyBlitz } from './DailyBlitz';
 import { FriendsModal } from './FriendsModal';
 import { ReferModal } from './ReferModal';
 import {
-  dismissMatchInvite,
   ensureUserSyncedOnServer,
   fetchFriends,
   inviteFriendToMatch,
@@ -268,7 +267,7 @@ function AppShellInner() {
   }, [invite, clearInvite]);
 
   useEffect(() => {
-    if (!user?.id || (screen !== 'home' && screen !== 'multiplayer')) return;
+    if (!user?.id || (screen !== 'home' && screen !== 'multiplayer' && screen !== 'duel')) return;
     let stop = false;
     let syncedOnce = false;
     const poll = async () => {
@@ -825,315 +824,34 @@ function AppShellInner() {
         />
       ) : null}
       {screen === 'multiplayer' ? (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.pad, { gap: 12, paddingBottom: 32 }]}>
-          <View style={[styles.bar, { marginBottom: 4 }]}>
+        <View style={[styles.pad, { flex: 1, justifyContent: 'flex-start' }]}>
+          <View style={styles.bar}>
             <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => go(prev, -1)} style={[styles.chip, { backgroundColor: palette.soft }]}>
               <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
             </Pressable>
             <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22, flex: 1, textAlign: 'center' }}>Multiplayer</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Add Friend"
-              sfx="option"
-              onPress={() => setFriendsOpen(true)}
-              style={{
-                minWidth: 44,
-                height: 40,
-                borderRadius: 99,
-                paddingHorizontal: 10,
-                backgroundColor: palette.card,
-                borderWidth: 1,
-                borderColor: palette.soft,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 5,
-                position: 'relative',
-              }}
-            >
-              <SocialIcon name="userPlus" color={palette.ink} size={17} />
-              {liveOnlineFriends.length > 0 ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                  <View style={{ width: 7, height: 7, borderRadius: 99, backgroundColor: '#10B981' }} />
-                  <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 12 }}>{liveOnlineFriends.length}</Text>
-                </View>
-              ) : null}
-              {liveRequestBadge > 0 ? (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: -4,
-                    right: -4,
-                    minWidth: 18,
-                    height: 18,
-                    borderRadius: 99,
-                    backgroundColor: '#EF4444',
-                    paddingHorizontal: 4,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text style={{ color: '#fff', fontSize: 10, fontWeight: '900' }}>
-                    {liveRequestBadge > 9 ? '9+' : liveRequestBadge}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
+            <View style={{ width: 44 }} />
           </View>
-          <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center', marginBottom: 4 }}>
+          <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center', marginBottom: 18 }}>
             Choose how you want to compete
           </Text>
           <Pressable
             accessibilityRole="button"
             onPress={() => go('race', 1)}
-            style={[styles.cta, { backgroundColor: palette.acc }]}
+            style={[styles.cta, { backgroundColor: palette.acc, marginBottom: 12 }]}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <SocialIcon name="zap" color="#fff" size={19} />
-              <Text style={[styles.ctaText, { color: '#fff' }]}>1v1</Text>
-            </View>
-            <Text style={{ color: 'rgba(255,255,255,0.9)', fontWeight: '600', marginTop: 4 }}>Clear your own board as fast as you can</Text>
+            <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ 1v1</Text>
+            <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Clear your own board as fast as you can</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={() => go('duel', 1)}
             style={[styles.cta, { backgroundColor: palette.ink }]}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <SocialIcon name="swords" color={palette.paper} size={19} />
-              <Text style={[styles.ctaText, { color: palette.paper }]}>Two player</Text>
-            </View>
-            <Text style={{ color: palette.paper, opacity: 0.86, fontWeight: '600', marginTop: 4 }}>Take turns on one shared board</Text>
+            <Text style={[styles.ctaText, { color: palette.paper }]}>⚔️ Two player</Text>
+            <Text style={{ color: palette.paper, fontWeight: '600', marginTop: 4 }}>Take turns on one shared board</Text>
           </Pressable>
-
-          {/* Live Friends strip right inside Multiplayer */}
-          <View
-            style={{
-              backgroundColor: palette.card,
-              borderColor: palette.soft,
-              borderWidth: 1,
-              borderRadius: 22,
-              padding: 14,
-              gap: 10,
-              marginTop: 4,
-            }}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 11,
-                  backgroundColor: palette.soft,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <SocialIcon name="users" color={palette.ink} size={18} />
-              </View>
-              <View style={{ flex: 1, gap: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <View
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: 99,
-                      backgroundColor: liveOnlineFriends.length > 0 ? '#10B981' : palette.mute,
-                    }}
-                  />
-                  <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 15 }}>
-                    Friends Live
-                  </Text>
-                  {liveRequestBadge > 0 ? (
-                    <View
-                      style={{
-                        backgroundColor: '#EF4444',
-                        borderRadius: 99,
-                        paddingHorizontal: 6,
-                        paddingVertical: 1,
-                      }}
-                    >
-                      <Text style={{ color: '#fff', fontSize: 10, fontWeight: '900' }}>
-                        {liveRequestBadge} new
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12 }}>
-                  {liveOnlineFriends.length > 0
-                    ? `${liveOnlineFriends.length} online right now — tap Invite to duel`
-                    : liveFriends.length > 0
-                      ? `${liveFriends.length} friends saved · none online yet`
-                      : 'Add friends to see them live & invite instantly'}
-                </Text>
-              </View>
-              <TutorialTarget id="multiplayer-add-friend">
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Add Friend"
-                  sfx="option"
-                  onPress={() => {
-                    if (onboarding.active && onboarding.step === 5) {
-                      onboarding.markMultiplayerAddClicked();
-                    }
-                    setFriendsOpen(true);
-                  }}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                    backgroundColor: '#2F6BFF',
-                    borderRadius: 99,
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                  }}
-                >
-                  <SocialIcon name="userPlus" color="#fff" size={14} />
-                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12.5 }}>Add</Text>
-                </Pressable>
-              </TutorialTarget>
-            </View>
-
-            {liveMatchInvites.map((inv) => (
-              <View
-                key={`mp-inv-${inv.id}`}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  backgroundColor: palette.paper,
-                  borderColor: palette.acc,
-                  borderWidth: 1,
-                  borderRadius: 14,
-                  paddingHorizontal: 12,
-                  paddingVertical: 9,
-                }}
-              >
-                <View
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 15,
-                    backgroundColor: palette.acc,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <SocialIcon name="swords" color="#fff" size={14} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13.5 }} numberOfLines={1}>
-                    {inv.fromName}
-                  </Text>
-                  <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5 }}>
-                    Room {inv.code} · Match invite
-                  </Text>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    if (user?.id) void dismissMatchInvite(user.id, inv.id);
-                    setLiveMatchInvites((prevList) => prevList.filter((item) => item.id !== inv.id));
-                    joinInviteRoom(inv.code);
-                  }}
-                  style={{
-                    backgroundColor: '#10B981',
-                    borderRadius: 99,
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
-                  }}
-                >
-                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Join</Text>
-                </Pressable>
-              </View>
-            ))}
-
-            {liveOnlineFriends.slice(0, 4).map((friend) => (
-              <View
-                key={`mp-f-${friend.id}`}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  backgroundColor: palette.paper,
-                  borderColor: palette.soft,
-                  borderWidth: 1,
-                  borderRadius: 14,
-                  paddingHorizontal: 12,
-                  paddingVertical: 9,
-                }}
-              >
-                <View
-                  style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 16,
-                    backgroundColor: palette.ink,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    position: 'relative',
-                  }}
-                >
-                  <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 13 }}>
-                    {(friend.name.trim().charAt(0) || 'P').toUpperCase()}
-                  </Text>
-                  <View
-                    style={{
-                      position: 'absolute',
-                      right: -1,
-                      bottom: -1,
-                      width: 10,
-                      height: 10,
-                      borderRadius: 99,
-                      backgroundColor: '#10B981',
-                      borderWidth: 2,
-                      borderColor: palette.paper,
-                    }}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13.5 }} numberOfLines={1}>
-                    {friend.name}
-                  </Text>
-                  <Text style={{ color: '#059669', fontWeight: '700', fontSize: 11.5 }}>
-                    Online now
-                  </Text>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => handleChallengeFriend(friend)}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    backgroundColor: palette.acc,
-                    borderRadius: 99,
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
-                  }}
-                >
-                  <SocialIcon name="swords" color="#fff" size={12.5} />
-                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Invite</Text>
-                </Pressable>
-              </View>
-            ))}
-
-            {liveFriends.length > 0 || liveIncomingCount > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                sfx="option"
-                onPress={() => setFriendsOpen(true)}
-                style={{ alignSelf: 'center', paddingVertical: 2 }}
-              >
-                <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 12 }}>
-                  {liveIncomingCount > 0
-                    ? `View all friends & ${liveIncomingCount} request${liveIncomingCount === 1 ? '' : 's'} →`
-                    : `View all friends (${liveFriends.length}) →`}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </ScrollView>
+        </View>
       ) : null}
       {screen === 'duel' ? (
         <Duel
@@ -1141,6 +859,9 @@ function AppShellInner() {
           autoAction={duelAutoAction}
           onAutoActionHandled={() => setDuelAutoAction(null)}
           onBack={() => go(prev, -1)}
+          onOpenFriends={() => setFriendsOpen(true)}
+          onlineFriendCount={liveOnlineFriends.length}
+          pendingSocialCount={liveRequestBadge}
         />
       ) : null}
       {screen === 'race' ? <SpeedRace palette={palette} onBack={() => go(prev, -1)} /> : null}
@@ -2608,6 +2329,7 @@ function Settings({
 }) {
   const router = useRouter();
   const { user, signOut, rename, deleteAccount } = useSession();
+  const onboarding = useOnboarding();
   const [deleteAsk, setDeleteAsk] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -2726,33 +2448,38 @@ function Settings({
                 )}
               </View>
             ) : null}
-            <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 12 }}>Theme</Text>
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                {THEMES.map((theme) => {
-                  const locked = !freePlay && progress.lv < theme.unlock;
-                  const equipped = progress.theme === theme.name;
-                  return (
-                    <Pressable
-                      key={theme.name}
-                      accessibilityRole="button"
-                      accessibilityLabel={theme.name}
-                      sfx="option"
-                      onPress={() => {
-                        if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
-                        else patchProgress({ theme: theme.name });
-                      }}
-                      style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
-                    >
-                      <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', textTransform: 'capitalize' }}>{theme.name}</Text>
-                      <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
-                        {locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+            <TutorialTarget id="settings-panel">
+              <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+                <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 12 }}>Theme</Text>
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  {THEMES.map((theme) => {
+                    const locked = !freePlay && progress.lv < theme.unlock;
+                    const equipped = progress.theme === theme.name;
+                    return (
+                      <Pressable
+                        key={theme.name}
+                        accessibilityRole="button"
+                        accessibilityLabel={theme.name}
+                        sfx="option"
+                        onPress={() => {
+                          if (onboarding.active && onboarding.step === 4) {
+                            onboarding.markSettingsThemeViewed();
+                          }
+                          if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
+                          else patchProgress({ theme: theme.name });
+                        }}
+                        style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
+                      >
+                        <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', textTransform: 'capitalize' }}>{theme.name}</Text>
+                        <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
+                          {locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
-            </View>
+            </TutorialTarget>
             <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
               <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 4 }}>Seasonal theme</Text>
               <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 12 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>
@@ -2888,33 +2615,40 @@ function Settings({
           )}
         </View>
       ) : null}
-      <Text style={[styles.section, { color: palette.mute }]}>Theme</Text>
-      <View style={styles.tileRow}>
-        {THEMES.map((theme) => {
-          const locked = !freePlay && progress.lv < theme.unlock;
-          const equipped = progress.theme === theme.name;
-          return (
-            <Pressable
-              key={theme.name}
-              accessibilityRole="button"
-              accessibilityLabel={theme.name}
-              sfx="option"
-              onPress={() => {
-                if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
-                else patchProgress({ theme: theme.name });
-              }}
-              style={[styles.tile, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.45 : 1 }]}
-            >
-              <Text style={{ fontSize: 16, color: theme.name === 'ink' ? '#F1EFE8' : '#16161A' }}>
-                {locked ? '🔒' : equipped ? '✓' : ''}
-              </Text>
-              <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
-                {theme.name}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <TutorialTarget id="settings-panel">
+        <View>
+          <Text style={[styles.section, { color: palette.mute }]}>Theme</Text>
+          <View style={styles.tileRow}>
+            {THEMES.map((theme) => {
+              const locked = !freePlay && progress.lv < theme.unlock;
+              const equipped = progress.theme === theme.name;
+              return (
+                <Pressable
+                  key={theme.name}
+                  accessibilityRole="button"
+                  accessibilityLabel={theme.name}
+                  sfx="option"
+                  onPress={() => {
+                    if (onboarding.active && onboarding.step === 4) {
+                      onboarding.markSettingsThemeViewed();
+                    }
+                    if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
+                    else patchProgress({ theme: theme.name });
+                  }}
+                  style={[styles.tile, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.45 : 1 }]}
+                >
+                  <Text style={{ fontSize: 16, color: theme.name === 'ink' ? '#F1EFE8' : '#16161A' }}>
+                    {locked ? '🔒' : equipped ? '✓' : ''}
+                  </Text>
+                  <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
+                    {theme.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </TutorialTarget>
       <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Seasonal theme</Text>
       <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>
       <HolidayThemePicker selected={progress.holidayTheme} palette={palette} />
@@ -3092,11 +2826,17 @@ function Duel({
   autoAction,
   onAutoActionHandled,
   onBack,
+  onOpenFriends,
+  onlineFriendCount = 0,
+  pendingSocialCount = 0,
 }: {
   palette: (typeof PALETTE)['paper'];
   autoAction?: DuelAutoAction;
   onAutoActionHandled?: () => void;
   onBack: () => void;
+  onOpenFriends?: () => void;
+  onlineFriendCount?: number;
+  pendingSocialCount?: number;
 }) {
   const router = useRouter();
   const { width: duelWidth } = useWindowDimensions();
@@ -4005,6 +3745,47 @@ function Duel({
             <Text style={[styles.ctaText, { color: '#fff' }]}>Stream</Text>
             <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Watch with a room code or link</Text>
           </Pressable>
+          {onOpenFriends ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add Friend"
+              sfx="option"
+              onPress={onOpenFriends}
+              style={[
+                styles.cta,
+                {
+                  backgroundColor: palette.card,
+                  borderWidth: pendingSocialCount > 0 ? 1.5 : 1,
+                  borderColor: pendingSocialCount > 0 ? '#EF4444' : palette.soft,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                },
+              ]}
+            >
+              <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                <SocialIcon name="userPlus" color="#2F6BFF" size={18} />
+                {pendingSocialCount > 0 ? (
+                  <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: palette.card }}>
+                    <Text style={{ color: '#fff', fontSize: 9, fontWeight: '900' }}>{pendingSocialCount > 9 ? '9+' : pendingSocialCount}</Text>
+                  </View>
+                ) : onlineFriendCount > 0 ? (
+                  <View style={{ position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 2, borderColor: palette.card }} />
+                ) : null}
+              </View>
+              <View style={{ alignItems: 'flex-start' }}>
+                <Text style={[styles.ctaText, { color: palette.ink }]}>Add Friend</Text>
+                <Text style={{ color: pendingSocialCount > 0 ? '#EF4444' : onlineFriendCount > 0 ? '#059669' : palette.mute, fontWeight: '600', fontSize: 12.5 }}>
+                  {pendingSocialCount > 0
+                    ? `${pendingSocialCount} new request${pendingSocialCount === 1 ? '' : 's'}`
+                    : onlineFriendCount > 0
+                      ? `${onlineFriendCount} online · invite to play`
+                      : 'Find friends and invite them to play'}
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {!room && lobby === 'code' ? (
