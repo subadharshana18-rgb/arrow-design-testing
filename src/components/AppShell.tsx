@@ -1988,25 +1988,54 @@ function Home({
           </View>
         </View>
         <View style={desk.homeGrid}>
-          <Pressable accessibilityRole="button" onPress={onGift} style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-            <Text style={{ color: palette.mute, fontWeight: '800' }}>Streak</Text>
-            <Text style={[desk.statNum, { color: palette.ink }]}>{progress.streak}</Text>
-            <Text style={{ color: palette.mute, fontWeight: '700' }}>Daily claim</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onGift}
+            style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft, flexDirection: 'row', alignItems: 'center', gap: 14 }]}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ color: palette.mute, fontWeight: '800' }}>Streak</Text>
+              <Text style={[desk.statNum, { color: palette.ink }]}>{progress.streak}</Text>
+              <Text style={{ color: palette.mute, fontWeight: '700' }}>Daily claim</Text>
+            </View>
+            <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: 'rgba(255,90,60,0.13)', alignItems: 'center', justifyContent: 'center' }}>
+              <HomeStatIcon name="flame" size={28} />
+            </View>
           </Pressable>
-          <View style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-            <Text style={{ color: palette.mute, fontWeight: '800' }}>Coins</Text>
-            <Text style={[desk.statNum, { color: palette.ink }]}>{progress.coins}</Text>
-            <Text style={{ color: palette.mute, fontWeight: '700' }}>Spend them in the shop</Text>
+          <View style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft, flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ color: palette.mute, fontWeight: '800' }}>Coins</Text>
+              <Text style={[desk.statNum, { color: palette.ink }]}>{progress.coins}</Text>
+              <Text style={{ color: palette.mute, fontWeight: '700' }}>Spend them in the shop</Text>
+            </View>
+            <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: 'rgba(245,158,11,0.14)', alignItems: 'center', justifyContent: 'center' }}>
+              <HomeStatIcon name="coin" size={28} />
+            </View>
           </View>
-          <View style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-            <Text style={{ color: palette.mute, fontWeight: '800' }}>Hints</Text>
-            <Text style={[desk.statNum, { color: palette.ink }]}>{progress.hints}</Text>
-            <Text style={{ color: palette.mute, fontWeight: '700' }}>Marks a free arrow</Text>
+          <View style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft, flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ color: palette.mute, fontWeight: '800' }}>Hints</Text>
+              <Text style={[desk.statNum, { color: palette.ink }]}>{progress.hints}</Text>
+              <Text style={{ color: palette.mute, fontWeight: '700' }}>Marks a free arrow</Text>
+            </View>
+            <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: 'rgba(59,130,246,0.13)', alignItems: 'center', justifyContent: 'center' }}>
+              <HomeStatIcon name="hint" size={28} />
+            </View>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Daily" onPress={onDaily} style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-            <Text style={{ color: palette.mute, fontWeight: '800' }}>Daily puzzle</Text>
-            <Text style={[desk.statNum, { color: palette.ink }]}>{done ? 'Done' : 'Open'}</Text>
-            <Text style={{ color: palette.mute, fontWeight: '700' }}>{done ? 'Come back tomorrow' : 'One board for today'}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Daily"
+            onPress={onDaily}
+            style={[desk.stat, { backgroundColor: palette.card, borderColor: palette.soft, flexDirection: 'row', alignItems: 'center', gap: 14 }]}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ color: palette.mute, fontWeight: '800' }}>Daily puzzle</Text>
+              <Text style={[desk.statNum, { color: palette.ink }]}>{done ? 'Done' : 'Open'}</Text>
+              <Text style={{ color: palette.mute, fontWeight: '700' }}>{done ? 'Come back tomorrow' : 'One board for today'}</Text>
+            </View>
+            <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: done ? 'rgba(16,185,129,0.14)' : 'rgba(139,92,246,0.13)', alignItems: 'center', justifyContent: 'center' }}>
+              <HomeStatIcon name={done ? 'dailyDone' : 'daily'} size={28} />
+            </View>
           </Pressable>
           <TutorialTarget id="multiplayer-button">
             <Pressable
@@ -2015,13 +2044,18 @@ function Home({
               onPress={onRace}
               style={[desk.wideCard, { backgroundColor: palette.acc, borderColor: palette.soft }]}
             >
-              <View style={{ flex: 1, gap: 4 }}>
+              <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}>
+                <SocialIcon name="swords" color="#fff" size={22} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
-                <Text style={{ color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>
+                <Text style={{ color: 'rgba(255,255,255,0.88)', fontWeight: '700' }}>
                   {onlineFriendCount > 0 ? `${onlineFriendCount} friend${onlineFriendCount === 1 ? '' : 's'} online · 1v1 or Duel` : '1v1 or Two player'}
                 </Text>
               </View>
-              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
+              <View style={{ backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 99, paddingHorizontal: 14, paddingVertical: 8 }}>
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Play →</Text>
+              </View>
             </Pressable>
           </TutorialTarget>
         </View>
@@ -4750,6 +4784,87 @@ function Rise({ index, children }: { index: number; children: ReactNode }) {
     ]).start();
   }, [index, opacity, y]);
   return <Animated.View style={{ opacity, transform: [{ translateY: y }] }}>{children}</Animated.View>;
+}
+
+function HomeStatIcon({
+  name,
+  size = 26,
+}: {
+  name: 'flame' | 'coin' | 'hint' | 'daily' | 'dailyDone';
+  size?: number;
+}) {
+  if (name === 'flame') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path
+          d="M12.5 2.5c.8 3.2 3.8 4.9 4.8 8.3A5.8 5.8 0 0112 18.8a5.8 5.8 0 01-5.8-5.9c0-2.6 1.5-4.7 3-6.1-.1 1.6.5 2.9 1.6 3.5-.3-2.9.6-5.7 1.7-7.8z"
+          fill="#FF5A3C"
+        />
+        <Path
+          d="M12 12.2c1.2 1.2 2.2 2.2 2.2 3.7a2.4 2.4 0 01-4.8 0c0-1.1.7-2 1.4-2.8.3.6.7 1 1.2 1.1-.1-.7 0-1.4 0-2z"
+          fill="#FBBF24"
+        />
+        <Path
+          d="M7 20.5h10"
+          stroke="#FF5A3C"
+          strokeWidth={2}
+          strokeLinecap="round"
+          opacity={0.35}
+        />
+      </Svg>
+    );
+  }
+  if (name === 'coin') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Circle cx="12" cy="12" r="9" fill="#F59E0B" />
+        <Circle cx="12" cy="12" r="6.6" fill="#FBBF24" />
+        <Path
+          d="M12 7.6v8.8M10 10.1c0-.9.9-1.5 2-1.5s2 .6 2 1.5-.9 1.4-2 1.6-2 .7-2 1.7.9 1.5 2 1.5 2-.6 2-1.5"
+          stroke="#92400E"
+          strokeWidth={1.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </Svg>
+    );
+  }
+  if (name === 'hint') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path
+          d="M12 3.5a6.5 6.5 0 00-4.1 11.5c.8.7 1.3 1.6 1.5 2.6h5.2c.2-1 .7-1.9 1.5-2.6A6.5 6.5 0 0012 3.5z"
+          fill="#3B82F6"
+        />
+        <Path
+          d="M10.2 10.2l1.8-2.6 1.8 2.6-1.8 3.1-1.8-3.1z"
+          fill="#FDE047"
+        />
+        <Rect x="9.3" y="18.2" width="5.4" height="2" rx="1" fill="#1D4ED8" />
+        <Line x1="10.4" y1="21.4" x2="13.6" y2="21.4" stroke="#1D4ED8" strokeWidth={1.8} strokeLinecap="round" />
+      </Svg>
+    );
+  }
+  if (name === 'dailyDone') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Rect x="3.5" y="5" width="17" height="15.5" rx="3.5" fill="#10B981" />
+        <Path d="M3.5 9.5h17" stroke="rgba(255,255,255,0.45)" strokeWidth={1.6} />
+        <Line x1="8" y1="3.5" x2="8" y2="6.5" stroke="#059669" strokeWidth={2.2} strokeLinecap="round" />
+        <Line x1="16" y1="3.5" x2="16" y2="6.5" stroke="#059669" strokeWidth={2.2} strokeLinecap="round" />
+        <Path d="M8.5 14.5l2.3 2.3 4.8-4.8" stroke="#fff" strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" />
+      </Svg>
+    );
+  }
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x="3.5" y="5" width="17" height="15.5" rx="3.5" fill="#8B5CF6" />
+      <Path d="M3.5 9.5h17" stroke="rgba(255,255,255,0.4)" strokeWidth={1.6} />
+      <Line x1="8" y1="3.5" x2="8" y2="6.5" stroke="#6D28D9" strokeWidth={2.2} strokeLinecap="round" />
+      <Line x1="16" y1="3.5" x2="16" y2="6.5" stroke="#6D28D9" strokeWidth={2.2} strokeLinecap="round" />
+      <Circle cx="12" cy="14.7" r="2.2" fill="#FDE047" />
+    </Svg>
+  );
 }
 
 function SocialIcon({
