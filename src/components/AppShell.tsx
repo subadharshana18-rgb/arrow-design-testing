@@ -618,6 +618,16 @@ function AppShellInner() {
     go('multiplayer', 1);
   }
 
+  useEffect(() => {
+    if (!onboarding.active || onboarding.step !== 5 || screen !== 'settings') return;
+    const timer = setTimeout(() => {
+      setScreen('home');
+      slide.setValue(0);
+      fade.setValue(1);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fade, onboarding.active, onboarding.step, screen, slide]);
+
   const onboardingThemePreview = onboarding.active
     ? onboarding.step === 2
       ? {

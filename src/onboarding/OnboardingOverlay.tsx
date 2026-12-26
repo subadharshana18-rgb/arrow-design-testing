@@ -199,21 +199,21 @@ function captionFor(
   const isInsideRegularGame = step === 1 && currentScreen === 'game' && !isDailyGame;
   const isInsideSettings = step === 4 && currentScreen === 'settings';
   const isInsideMultiplayer = step === 5 && currentScreen === 'multiplayer';
-  if (step === 0) return 'Welcome! Tap Next to start';
+  if (step === 0) return 'Welcome! Starting tour…';
   if (step === 1 && !isInsideRegularGame) return '1/5 Regular · tap Play';
   if (isInsideRegularGame) return '1/5 Regular · follow the hand to clear Level 1';
   if (step === 2)
     return canGoNext
-      ? '2/5 Stranger Things · tap Next when ready'
+      ? '2/5 Stranger Things · next step…'
       : '2/5 Stranger Things · tap the glowing arrow';
   if (step === 3)
     return canGoNext
-      ? '3/5 Festival · tap Next when ready'
+      ? '3/5 Festival · next step…'
       : '3/5 Festival · tap the glowing arrow';
   if (step === 4 && !isInsideSettings) return '4/5 Settings · tap the Settings tab';
-  if (isInsideSettings) return '4/5 Settings · explore options, then tap Next';
+  if (isInsideSettings) return '4/5 Settings · viewing options, next up Multiplayer…';
   if (step === 5 && !isInsideMultiplayer) return '5/5 Multiplayer · tap Multiplayer';
-  if (isInsideMultiplayer) return '5/5 Multiplayer · Add Friend is in Two player';
+  if (isInsideMultiplayer) return '5/5 Multiplayer · Add Friend is in Two player…';
   if (step === 6) return 'All done! Ready to play';
   return fallbackTitle;
 }
@@ -238,47 +238,51 @@ export function OnboardingBar({
     exitAndPause,
     skipTutorial,
   } = useOnboarding();
+  const [autoProgress] = useState(() => new Animated.Value(0));
 
-  if (!active) return null;
-
-  const meta = ONBOARDING_STEPS[step];
   const isNarrow = width < 640;
   const isShort = height < 520;
   const isInsideSettings = step === 4 && currentScreen === 'settings';
   const isInsideMultiplayer = step === 5 && currentScreen === 'multiplayer';
   const hasSpotlight = activeSpotlightFor(step, currentScreen) !== null;
 
-  const captionText = captionFor(step, canGoNext, currentScreen, isDailyGame, meta.title);
+  const autoAdvanceMs =
+    active && !hasSpotlight
+      ? step === 0
+        ? 2200
+        : (step === 2 || step === 3) && canGoNext
+          ? 1800
+          : isInsideSettings || isInsideMultiplayer
+            ? 4000
+            : 0
+      : 0;
 
-  // Strictly ONE hand at a time: only point at Next when no real button on screen is spotlighted.
-  const showNextHint =
-    !hasSpotlight &&
-    (step === 0 ||
-      step === 6 ||
-      isInsideSettings ||
-      isInsideMultiplayer ||
-      ((step === 2 || step === 3) && canGoNext));
+  useEffect(() => {
+    autoProgress.setValue(0);
+    if (!autoAdvanceMs) return undefined;
+    const anim = Animated.timing(autoProgress, {
+      toValue: 1,
+      duration: autoAdvanceMs,
+      easing: Easing.linear,
+      useNativeDriver: false,
+    });
+    anim.start();
+    const timer = setTimeout(() => {
+      nextStep();
+    }, autoAdvanceMs);
+    return () => {
+      anim.stop();
+      clearTimeout(timer);
+    };
+  }, [autoAdvanceMs, autoProgress, nextStep, step, currentScreen]);
+
+  if (!active) return null;
+
+  const meta = ONBOARDING_STEPS[step];
+  const captionText = captionFor(step, canGoNext, currentScreen, isDailyGame, meta.title);
 
   const controls = (
     <View style={[styles.controlsRow, isShort && styles.controlsRowShort]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Skip Tutorial"
-        onPress={skipTutorial}
-        hitSlop={6}
-        style={[styles.ghostPill, isShort && styles.pillShort]}
-      >
-        <Text style={[styles.ghostText, isShort && styles.pillTextShort]}>Skip</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Exit tutorial and pause"
-        onPress={exitAndPause}
-        hitSlop={6}
-        style={[styles.ghostPill, isShort && styles.pillShort]}
-      >
-        <Text style={[styles.ghostText, isShort && styles.pillTextShort]}>Exit</Text>
-      </Pressable>
       <View style={styles.dotsWrap}>
         {ONBOARDING_STEPS.map((entry) => (
           <View
@@ -293,7 +297,7 @@ export function OnboardingBar({
             ]}
           />
         ))}
-        <Text style={styles.stepNum}>
+        <Text style={[styles.stepNum, isShort && styles.pillTextShort]}>
           {step + 1}/{ONBOARDING_STEP_COUNT}
         </Text>
       </View>
@@ -306,66 +310,90 @@ export function OnboardingBar({
           >
             <Text style={[styles.prevText, isShort && styles.pillTextShort]}>Finish</Text>
           </Pressable>
-          <View style={styles.nextHintWrap}>
-            {showNextHint ? <AnimatedHandPointer direction="right" compact /> : null}
-            <Pressable
-              accessibilityRole="button"
-              onPress={onStartPlaying}
-              style={[styles.nextPill, isShort && styles.pillShort]}
-            >
-              <Text style={[styles.nextText, isShort && styles.pillTextShort]}>Start Playing</Text>
-            </Pressable>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onStartPlaying}
+            style={[styles.nextPill, isShort && styles.pillShort]}
+          >
+            <Text style={[styles.nextText, isShort && styles.pillTextShort]}>Start Playing</Text>
+          </Pressable>
         </View>
       ) : (
         <View style={styles.navBtns}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Previous"
-            accessibilityState={{ disabled: step === 0 }}
-            disabled={step === 0}
-            onPress={prevStep}
-            style={[styles.prevPill, isShort && styles.pillShort, step === 0 && styles.disabled]}
-          >
-            <Text style={[styles.prevText, isShort && styles.pillTextShort]}>←</Text>
-          </Pressable>
-          <View style={styles.nextHintWrap}>
-            {showNextHint ? <AnimatedHandPointer direction="right" compact /> : null}
+          {step > 0 && !isShort ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Next"
-              accessibilityState={{ disabled: !canGoNext }}
-              disabled={!canGoNext}
-              onPress={nextStep}
-              style={[styles.nextPill, isShort && styles.pillShort, !canGoNext && styles.disabled]}
+              accessibilityLabel="Previous"
+              onPress={prevStep}
+              style={styles.prevPill}
             >
-              <Text style={[styles.nextText, isShort && styles.pillTextShort]}>Next →</Text>
+              <Text style={styles.prevText}>←</Text>
             </Pressable>
-          </View>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Skip Tutorial"
+            onPress={skipTutorial}
+            hitSlop={6}
+            style={[styles.skipPill, isShort && styles.pillShort]}
+          >
+            <Text style={[styles.skipText, isShort && styles.pillTextShort]}>Skip</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Exit tutorial and pause"
+            onPress={exitAndPause}
+            hitSlop={6}
+            style={[styles.exitPill, isShort && styles.pillShort]}
+          >
+            <Text style={[styles.exitText, isShort && styles.pillTextShort]}>Exit</Text>
+          </Pressable>
         </View>
       )}
     </View>
   );
 
+  const progressLine = autoAdvanceMs > 0 ? (
+    <View style={styles.autoTrack}>
+      <Animated.View
+        style={[
+          styles.autoFill,
+          {
+            width: autoProgress.interpolate({
+              inputRange: [0, 1],
+              outputRange: ['0%', '100%'],
+            }),
+          },
+        ]}
+      />
+    </View>
+  ) : null;
+
   if (isNarrow) {
     return (
-      <View style={[styles.barRoot, styles.barStacked, isShort && styles.barShort]}>
-        <Text numberOfLines={1} style={[styles.captionText, isShort && styles.captionTextShort]}>
-          {step === 0 ? '👋 ' : ''}
-          {captionText}
-        </Text>
-        {controls}
+      <View style={styles.barRoot}>
+        <View style={[styles.barStacked, isShort && styles.barShort]}>
+          <Text numberOfLines={1} style={[styles.captionText, isShort && styles.captionTextShort]}>
+            {step === 0 ? '👋 ' : ''}
+            {captionText}
+          </Text>
+          {controls}
+        </View>
+        {progressLine}
       </View>
     );
   }
 
   return (
-    <View style={[styles.barRoot, styles.barInline, isShort && styles.barShort]}>
-      <Text numberOfLines={1} style={[styles.captionText, styles.captionInline, isShort && styles.captionTextShort]}>
-        {step === 0 ? '👋 ' : ''}
-        {captionText}
-      </Text>
-      {controls}
+    <View style={styles.barRoot}>
+      <View style={[styles.barInline, isShort && styles.barShort]}>
+        <Text numberOfLines={1} style={[styles.captionText, styles.captionInline, isShort && styles.captionTextShort]}>
+          {step === 0 ? '👋 ' : ''}
+          {captionText}
+        </Text>
+        {controls}
+      </View>
+      {progressLine}
     </View>
   );
 }
@@ -552,16 +580,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
   },
-  ghostPill: {
-    paddingHorizontal: 9,
+  skipPill: {
+    paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(251,191,36,0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(251,191,36,0.58)',
   },
-  ghostText: {
-    color: 'rgba(255,255,255,0.88)',
+  skipText: {
+    color: '#FDE68A',
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '800',
+  },
+  exitPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.42)',
+  },
+  exitText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  autoTrack: {
+    width: '100%',
+    height: 3,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  autoFill: {
+    height: 3,
+    backgroundColor: '#FBBF24',
   },
   prevPill: {
     paddingHorizontal: 10,
