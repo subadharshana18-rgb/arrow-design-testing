@@ -683,6 +683,7 @@ export function AppShell() {
           <FriendsModal
             visible={friendsOpen}
             userId={user?.id}
+            user={user}
             palette={palette}
             onClose={() => setFriendsOpen(false)}
             onToast={showToast}
@@ -690,6 +691,7 @@ export function AppShell() {
           <ReferModal
             visible={referOpen}
             userId={user?.id}
+            user={user}
             palette={palette}
             onClose={() => setReferOpen(false)}
             onToast={showToast}
@@ -804,6 +806,7 @@ export function AppShell() {
         <FriendsModal
           visible={friendsOpen}
           userId={user?.id}
+          user={user}
           palette={palette}
           onClose={() => setFriendsOpen(false)}
           onToast={showToast}
@@ -811,6 +814,7 @@ export function AppShell() {
         <ReferModal
           visible={referOpen}
           userId={user?.id}
+          user={user}
           palette={palette}
           onClose={() => setReferOpen(false)}
           onToast={showToast}

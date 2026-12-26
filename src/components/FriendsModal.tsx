@@ -11,8 +11,10 @@ import {
   View,
 } from 'react-native';
 
+import type { User } from '../auth/accounts';
 import {
   fetchFriends,
+  ensureUserSyncedOnServer,
   inviteFriendToMatch,
   requestFriend,
   respondFriend,
@@ -36,6 +38,7 @@ type Palette = {
 type Props = {
   visible: boolean;
   userId: string | null | undefined;
+  user?: User | null;
   palette: Palette;
   onClose: () => void;
   onToast: (message: string) => void;
@@ -43,7 +46,7 @@ type Props = {
 
 type TabKey = 'friends' | 'requests' | 'add';
 
-export function FriendsModal({ visible, userId, palette, onClose, onToast }: Props) {
+export function FriendsModal({ visible, userId, user, palette, onClose, onToast }: Props) {
   const { width } = useWindowDimensions();
   const wide = width >= 640;
   const [tab, setTab] = useState<TabKey>('friends');
@@ -61,6 +64,7 @@ export function FriendsModal({ visible, userId, palette, onClose, onToast }: Pro
     if (!userId) return;
     setLoading(true);
     setError('');
+    if (user) await ensureUserSyncedOnServer(user);
     const response = await fetchFriends(userId);
     setLoading(false);
     if (response.error || !response.data) {
@@ -70,7 +74,7 @@ export function FriendsModal({ visible, userId, palette, onClose, onToast }: Pro
     setFriends(response.data.friends);
     setIncoming(response.data.incoming);
     setOutgoing(response.data.outgoing);
-  }, [userId]);
+  }, [user, userId]);
 
   useEffect(() => {
     if (!visible) return;

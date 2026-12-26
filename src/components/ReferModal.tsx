@@ -11,9 +11,11 @@ import {
   View,
 } from 'react-native';
 
+import type { User } from '../auth/accounts';
 import {
   applyReferral,
   claimReferralOnServer,
+  ensureUserSyncedOnServer,
   fetchReferralSummary,
   socialErrorMessage,
   type ReferralSummary,
@@ -34,12 +36,13 @@ type Palette = {
 type Props = {
   visible: boolean;
   userId: string | null | undefined;
+  user?: User | null;
   palette: Palette;
   onClose: () => void;
   onToast: (message: string) => void;
 };
 
-export function ReferModal({ visible, userId, palette, onClose, onToast }: Props) {
+export function ReferModal({ visible, userId, user, palette, onClose, onToast }: Props) {
   const { width } = useWindowDimensions();
   const wide = width >= 640;
   const [loading, setLoading] = useState(false);
@@ -53,14 +56,18 @@ export function ReferModal({ visible, userId, palette, onClose, onToast }: Props
     if (!userId) return;
     setLoading(true);
     setError('');
-    const response = await fetchReferralSummary(userId);
+    let response = await fetchReferralSummary(userId);
+    if (response.error === 'user_not_found' && user) {
+      await ensureUserSyncedOnServer(user);
+      response = await fetchReferralSummary(userId);
+    }
     setLoading(false);
     if (response.error || !response.data) {
       setError(socialErrorMessage(response.error));
       return;
     }
     setSummary(response.data);
-  }, [userId]);
+  }, [user, userId]);
 
   useEffect(() => {
     if (!visible) return;

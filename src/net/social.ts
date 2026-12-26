@@ -1,4 +1,30 @@
+import { credentialRecord, type User } from '../auth/accounts';
+import { deviceStore } from '../auth/storage';
 import { apiBase } from './server';
+
+/** Ensures an existing local account/guest is registered in the server SQLite DB. */
+export async function ensureUserSyncedOnServer(user: User | null | undefined): Promise<void> {
+  if (!user?.id) return;
+  try {
+    const creds = user.guest ? null : await credentialRecord(deviceStore, user.id);
+    await fetch(`${apiBase()}/auth/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: user.id,
+        name: user.name,
+        nameChange: user.nameChange,
+        email: user.email || null,
+        guest: user.guest,
+        salt: creds?.salt ?? null,
+        hash: creds?.hash ?? null,
+        provider: user.guest ? 'guest' : 'password',
+      }),
+    });
+  } catch {
+    // Ignore when server is unreachable; the subsequent API call surfaces offline state cleanly.
+  }
+}
 
 export type FriendEntry = {
   id: string;
