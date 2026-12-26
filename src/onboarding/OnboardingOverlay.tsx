@@ -33,9 +33,11 @@ type Props = {
 function AnimatedHandPointer({
   direction,
   large = false,
+  compact = false,
 }: {
   direction: 'up' | 'down' | 'left' | 'right';
   large?: boolean;
+  compact?: boolean;
 }) {
   const [bob] = useState(() => new Animated.Value(0));
 
@@ -80,13 +82,15 @@ function AnimatedHandPointer({
     <Animated.View
       pointerEvents="none"
       style={{
+        flexDirection: direction === 'left' ? 'row' : direction === 'right' ? 'row-reverse' : 'column',
         alignItems: 'center',
         justifyContent: 'center',
+        gap: direction === 'left' || direction === 'right' ? 2 : 0,
         transform: [{ translateX }, { translateY }],
       }}
     >
-      <DirectionalArrowSvg direction={direction} large={large} />
-      <Text style={[styles.handGlyph, large && styles.handGlyphLarge]}>{glyph}</Text>
+      <DirectionalArrowSvg direction={direction} large={large && !compact} compact={compact} />
+      <Text style={[styles.handGlyph, large && !compact && styles.handGlyphLarge, compact && styles.handGlyphCompact]}>{glyph}</Text>
     </Animated.View>
   );
 }
@@ -94,15 +98,19 @@ function AnimatedHandPointer({
 function DirectionalArrowSvg({
   direction,
   large = false,
+  compact = false,
 }: {
   direction: 'up' | 'down' | 'left' | 'right';
   large?: boolean;
+  compact?: boolean;
 }) {
   const rotation =
     direction === 'up' ? '0deg' : direction === 'right' ? '90deg' : direction === 'down' ? '180deg' : '270deg';
+  const w = compact ? 18 : large ? 34 : 26;
+  const h = compact ? 15 : large ? 28 : 22;
   return (
     <View style={{ transform: [{ rotate: rotation }], marginBottom: -4 }}>
-      <Svg width={large ? 34 : 26} height={large ? 28 : 22} viewBox="0 0 28 24" fill="none">
+      <Svg width={w} height={h} viewBox="0 0 28 24" fill="none">
         <Path
           d="M14 2L24 14H17.5V22H10.5V14H4L14 2Z"
           fill="#FF5A3C"
@@ -228,6 +236,7 @@ export function OnboardingOverlay({
 
   const meta = ONBOARDING_STEPS[step];
   const isCompact = width < 520;
+  const isShort = height < 520;
   const isDesktop = width >= 768;
 
   let activeTargetId: OnboardingTargetId | null = null;
@@ -241,12 +250,21 @@ export function OnboardingOverlay({
   const isInsideSettings = step === 4 && currentScreen === 'settings';
   const isInsideMultiplayer = step === 5 && currentScreen === 'multiplayer';
 
+  const roomRight = spotlightRect ? width - (spotlightRect.x + spotlightRect.width) : 0;
+  const useSidePointer =
+    Boolean(spotlightRect) &&
+    ((isDesktop && activeTargetId === 'settings-tab') || isShort);
+
   const pointerDirection: 'up' | 'down' | 'left' | 'right' = spotlightRect
     ? isDesktop && activeTargetId === 'settings-tab'
       ? 'left'
-      : spotlightRect.y > height * 0.55
-        ? 'down'
-        : 'up'
+      : useSidePointer
+        ? roomRight >= 64
+          ? 'left'
+          : 'right'
+        : spotlightRect.y > height * 0.55
+          ? 'down'
+          : 'up'
     : 'up';
 
   // Position animated hand pointer right beside the spotlighted real button.
@@ -255,8 +273,19 @@ export function OnboardingOverlay({
     if (isDesktop && activeTargetId === 'settings-tab') {
       pointerStyle = {
         left: spotlightRect.x + spotlightRect.width + 12,
-        top: spotlightRect.y + spotlightRect.height / 2 - 28,
+        top: spotlightRect.y + spotlightRect.height / 2 - (isShort ? 20 : 28),
       };
+    } else if (useSidePointer) {
+      pointerStyle =
+        roomRight >= 64
+          ? {
+              left: Math.min(width - 48, spotlightRect.x + spotlightRect.width + 8),
+              top: Math.max(4, Math.min(height - 56, spotlightRect.y + spotlightRect.height / 2 - 20)),
+            }
+          : {
+              left: Math.max(4, spotlightRect.x - 48),
+              top: Math.max(4, Math.min(height - 56, spotlightRect.y + spotlightRect.height / 2 - 20)),
+            };
     } else if (spotlightRect.y > height * 0.55) {
       pointerStyle = {
         left: Math.max(10, Math.min(width - 60, spotlightRect.x + spotlightRect.width / 2 - 22)),
@@ -301,8 +330,9 @@ export function OnboardingOverlay({
       isInsideMultiplayer ||
       ((step === 2 || step === 3) && canGoNext));
 
-  const captionTop =
-    spotlightRect && spotlightRect.y < height * 0.35
+  const captionTop = isShort
+    ? 6
+    : spotlightRect && spotlightRect.y < height * 0.35
       ? Math.min(height - 160, spotlightRect.y + spotlightRect.height + 78)
       : isThemeStage || isInsideRegularGame
         ? isCompact
@@ -312,7 +342,13 @@ export function OnboardingOverlay({
           ? 22
           : 54;
 
-  const bottomOffset = isInsideSettings && !isDesktop ? 86 : isCompact ? 12 : 18;
+  const bottomOffset = isShort
+    ? 6
+    : isInsideSettings && !isDesktop
+      ? 86
+      : isCompact
+        ? 12
+        : 18;
 
   return (
     <View pointerEvents="box-none" style={styles.root}>
@@ -324,7 +360,7 @@ export function OnboardingOverlay({
       {/* Animated hand pointer & directional arrow on spotlighted buttons */}
       {pointerStyle ? (
         <View pointerEvents="none" style={[styles.pointerWrap, pointerStyle]}>
-          <AnimatedHandPointer direction={pointerDirection} large />
+          <AnimatedHandPointer direction={pointerDirection} large={!isShort} compact={isShort} />
         </View>
       ) : null}
 
@@ -333,12 +369,24 @@ export function OnboardingOverlay({
         pointerEvents="none"
         style={[
           styles.captionHost,
-          { top: captionTop, paddingHorizontal: isCompact ? 12 : 24 },
+          { top: captionTop, paddingHorizontal: isCompact || isShort ? 10 : 24 },
         ]}
       >
-        <View style={[styles.captionPill, step === 0 && styles.welcomePill]}>
-          {step === 0 ? <Text style={styles.welcomeWave}>👋</Text> : null}
-          <Text style={[styles.captionText, isCompact && { fontSize: 12.5 }]}>
+        <View
+          style={[
+            styles.captionPill,
+            step === 0 && !isShort && styles.welcomePill,
+            isShort && styles.captionPillShort,
+          ]}
+        >
+          {step === 0 && !isShort ? <Text style={styles.welcomeWave}>👋</Text> : null}
+          <Text
+            numberOfLines={isShort ? 1 : undefined}
+            style={[
+              styles.captionText,
+              (isCompact || isShort) && { fontSize: isShort ? 11.5 : 12.5 },
+            ]}
+          >
             {captionText}
           </Text>
         </View>
@@ -347,10 +395,10 @@ export function OnboardingOverlay({
       {/* Bottom floating controls — compact pill strip */}
       <View
         pointerEvents="box-none"
-        style={[styles.bottomDock, { bottom: bottomOffset, paddingHorizontal: isCompact ? 10 : 20 }]}
+        style={[styles.bottomDock, { bottom: bottomOffset, paddingHorizontal: isCompact || isShort ? 8 : 20 }]}
       >
         {/* Slim step navigation pill */}
-        <View style={styles.controlBar}>
+        <View style={[styles.controlBar, isShort && styles.controlBarShort]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Skip Tutorial"
@@ -397,12 +445,18 @@ export function OnboardingOverlay({
               </Pressable>
               <View style={styles.anchoredBtnWrap}>
                 {showNextArrow ? (
-                  <View pointerEvents="none" style={styles.anchoredHand}>
-                    <AnimatedHandPointer direction="down" />
+                  <View
+                    pointerEvents="none"
+                    style={isShort ? styles.anchoredHandSide : styles.anchoredHand}
+                  >
+                    <AnimatedHandPointer
+                      direction={isShort ? 'left' : 'down'}
+                      compact={isShort}
+                    />
                   </View>
                 ) : null}
-                <Pressable accessibilityRole="button" onPress={onStartPlaying} style={styles.nextPill}>
-                  <Text style={styles.nextText}>Start Playing</Text>
+                <Pressable accessibilityRole="button" onPress={onStartPlaying} style={[styles.nextPill, isShort && styles.pillShort]}>
+                  <Text style={[styles.nextText, isShort && styles.pillTextShort]}>Start Playing</Text>
                 </Pressable>
               </View>
             </View>
@@ -414,14 +468,20 @@ export function OnboardingOverlay({
                 accessibilityState={{ disabled: step === 0 }}
                 disabled={step === 0}
                 onPress={prevStep}
-                style={[styles.prevPill, step === 0 && styles.disabled]}
+                style={[styles.prevPill, isShort && styles.pillShort, step === 0 && styles.disabled]}
               >
-                <Text style={styles.prevText}>←</Text>
+                <Text style={[styles.prevText, isShort && styles.pillTextShort]}>←</Text>
               </Pressable>
               <View style={styles.anchoredBtnWrap}>
                 {showNextArrow ? (
-                  <View pointerEvents="none" style={styles.anchoredHand}>
-                    <AnimatedHandPointer direction="down" />
+                  <View
+                    pointerEvents="none"
+                    style={isShort ? styles.anchoredHandSide : styles.anchoredHand}
+                  >
+                    <AnimatedHandPointer
+                      direction={isShort ? 'left' : 'down'}
+                      compact={isShort}
+                    />
                   </View>
                 ) : null}
                 <Pressable
@@ -430,9 +490,9 @@ export function OnboardingOverlay({
                   accessibilityState={{ disabled: !canGoNext }}
                   disabled={!canGoNext}
                   onPress={nextStep}
-                  style={[styles.nextPill, !canGoNext && styles.disabled]}
+                  style={[styles.nextPill, isShort && styles.pillShort, !canGoNext && styles.disabled]}
                 >
-                  <Text style={styles.nextText}>Next →</Text>
+                  <Text style={[styles.nextText, isShort && styles.pillTextShort]}>Next →</Text>
                 </Pressable>
               </View>
             </View>
@@ -484,6 +544,9 @@ const styles = StyleSheet.create({
   handGlyphLarge: {
     fontSize: 38,
   },
+  handGlyphCompact: {
+    fontSize: 20,
+  },
   captionHost: {
     position: 'absolute',
     left: 0,
@@ -531,6 +594,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 120,
+  },
+  anchoredHandSide: {
+    position: 'absolute',
+    left: '100%',
+    marginLeft: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 120,
+  },
+  captionPillShort: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    maxWidth: '92%',
+  },
+  controlBarShort: {
+    flexWrap: 'nowrap',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    gap: 5,
+  },
+  pillShort: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  pillTextShort: {
+    fontSize: 11.5,
   },
   bottomDock: {
     position: 'absolute',
