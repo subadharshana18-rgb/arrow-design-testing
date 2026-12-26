@@ -203,6 +203,7 @@ export function OnboardingOverlay({
     active,
     step,
     canGoNext,
+    completion,
     targetRects,
     measureAllTargets,
     nextStep,
@@ -234,7 +235,8 @@ export function OnboardingOverlay({
   if (step === 1 && currentScreen === 'home') activeTargetId = 'home-play';
   else if (step === 4 && currentScreen !== 'settings') activeTargetId = 'settings-tab';
   else if (step === 5 && currentScreen === 'home') activeTargetId = 'multiplayer-button';
-  else if (step === 5 && currentScreen === 'multiplayer') activeTargetId = 'multiplayer-add-friend';
+  else if (step === 5 && currentScreen === 'multiplayer' && !completion.multiplayerAddClicked)
+    activeTargetId = 'multiplayer-add-friend';
 
   const spotlightRect = activeTargetId ? targetRects[activeTargetId] ?? null : null;
   const isThemeStage = step === 2 || step === 3;
@@ -296,7 +298,9 @@ export function OnboardingOverlay({
   else if (isInsideSettings) captionText = '4/5 Settings · view your themes & options — tap Next for Multiplayer';
   else if (step === 5 && !isInsideMultiplayer) captionText = '5/5 Multiplayer · tap the glowing Multiplayer button';
   else if (isInsideMultiplayer) {
-    captionText = '5/5 Multiplayer · tap Add to invite friends, or tap Next';
+    captionText = completion.multiplayerAddClicked
+      ? '5/5 Multiplayer · great! tap Next to finish'
+      : '5/5 Multiplayer · tap Add to invite friends';
   } else if (step === 6) captionText = 'All done! Tap Start Playing or Finish Tutorial';
 
   // Strictly ONE hand on screen at a time: only show the Next hand when no spotlight hand is showing.
@@ -305,6 +309,7 @@ export function OnboardingOverlay({
     (step === 0 ||
       step === 6 ||
       isInsideSettings ||
+      (isInsideMultiplayer && Boolean(completion.multiplayerAddClicked)) ||
       ((step === 2 || step === 3) && canGoNext));
 
   const captionTop =

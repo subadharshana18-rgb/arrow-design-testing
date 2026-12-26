@@ -972,7 +972,12 @@ function AppShellInner() {
                   accessibilityRole="button"
                   accessibilityLabel="Add Friend"
                   sfx="option"
-                  onPress={() => setFriendsOpen(true)}
+                  onPress={() => {
+                    if (onboarding.active && onboarding.step === 5) {
+                      onboarding.markMultiplayerAddClicked();
+                    }
+                    setFriendsOpen(true);
+                  }}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
