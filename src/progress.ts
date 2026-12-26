@@ -44,6 +44,8 @@ export type Progress = {
   multiplayerCompletedMatches: number;
   /** Completed-match count when the last multiplayer interstitial was attempted. */
   multiplayerInterstitialAt: number;
+  /** Referral reward claim keys already credited to this account's coin balance. */
+  referralClaims: string[];
 };
 
 const LEGACY_KEY = 'arrows_app';
@@ -77,6 +79,7 @@ const initial: Progress = {
   matchPayouts: [],
   multiplayerCompletedMatches: 0,
   multiplayerInterstitialAt: 0,
+  referralClaims: [],
 };
 
 function blank(): Progress {
@@ -87,6 +90,7 @@ function blank(): Progress {
     matchStakes: [],
     matchPayouts: [],
     dailyDone: [],
+    referralClaims: [],
   };
 }
 
@@ -115,6 +119,9 @@ function hydrate(saved: Partial<Progress> | null): Progress {
       ? Math.max(0, Math.min(saved.multiplayerInterstitialAt, next.multiplayerCompletedMatches))
       : initial.multiplayerInterstitialAt;
   next.dailyDone = Array.isArray(saved.dailyDone) ? saved.dailyDone.filter((day) => typeof day === 'string') : [];
+  next.referralClaims = Array.isArray(saved.referralClaims)
+    ? saved.referralClaims.filter((key) => typeof key === 'string' && key)
+    : [];
   if (typeof saved.daily === 'string' && saved.daily && !next.dailyDone.includes(saved.daily)) {
     next.dailyDone = [...next.dailyDone, saved.daily];
   }
@@ -399,6 +406,15 @@ export function coinBalance() {
 
 export function grantMatchAdCoins() {
   patchProgress({ coins: state.coins + MATCH_AD_REWARD_COINS });
+}
+
+export function creditReferralCoins(claimKey: string, amount: number): boolean {
+  if (!claimKey || amount <= 0 || state.referralClaims.includes(claimKey)) return false;
+  patchProgress({
+    coins: state.coins + Math.floor(amount),
+    referralClaims: [...state.referralClaims, claimKey].slice(-100),
+  });
+  return true;
 }
 
 export const ERASER_PRICE = 30;

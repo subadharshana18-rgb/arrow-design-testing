@@ -76,6 +76,9 @@ import { LeaveConfirm } from './LeaveConfirm';
 import { StreakEarnedModal, type StreakEarnedInfo } from './StreakEarnedModal';
 import { DailyClaimFlow } from './DailyClaimFlow';
 import { DailyBlitz } from './DailyBlitz';
+import { FriendsModal } from './FriendsModal';
+import { ReferModal } from './ReferModal';
+import { inviteFriendToMatch, qualifyReferralOnServer, type FriendEntry } from '../net/social';
 import { SeasonalEffects } from './SeasonalEffects';
 import { GameChromeIntro, GameStageIntro, useStageAutoZoom, useStageIntroArrows } from './GameStageIntro';
 import { SfxPressable as Pressable } from './SfxPressable';
@@ -197,8 +200,17 @@ function AppShellInner() {
   const [winRewardCoins, setWinRewardCoins] = useState(0);
   const [exitAsk, setExitAsk] = useState(false);
   const [hubLeaveAsk, setHubLeaveAsk] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [referOpen, setReferOpen] = useState(false);
+  const [incomingInvite, setIncomingInvite] = useState<{ code: string; from: string } | null>(null);
+  const [duelAutoAction, setDuelAutoAction] = useState<
+    | { type: 'create'; inviteFriendId: string; inviteFriendName: string; nonce: number }
+    | { type: 'join'; code: string; nonce: number }
+    | null
+  >(null);
 
   function queueStreakThenWin(clear: GameClearResult) {
+    if (user?.id) void qualifyReferralOnServer(user.id);
     if (clear.streakCredited) {
       setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
     }
@@ -239,9 +251,87 @@ function AppShellInner() {
   }, [user?.guest]);
   useEffect(() => {
     if (!invite) return;
-    showToast(`${invite.from} invited you. Code ${invite.code}`);
+    setIncomingInvite(invite);
+    playSfx('popup');
     clearInvite();
   }, [invite, clearInvite]);
+
+  function handleChallengeFriend(friend: FriendEntry) {
+    if (!canAffordMatch(coinBalance())) {
+      showToast(`You need ${MATCH_ENTRY_COINS} coins to play online.`);
+      return;
+    }
+    setFriendsOpen(false);
+    setPrev(screen === 'duel' ? prev : screen);
+    setDuelAutoAction({
+      type: 'create',
+      inviteFriendId: friend.id,
+      inviteFriendName: friend.name,
+      nonce: Date.now(),
+    });
+    setScreen('duel');
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
+  function joinInviteRoom(code: string) {
+    if (!canAffordMatch(coinBalance())) {
+      showToast(`You need ${MATCH_ENTRY_COINS} coins to play online.`);
+      return;
+    }
+    const targetCode = code.trim().toUpperCase();
+    setIncomingInvite(null);
+    setFriendsOpen(false);
+    setPrev(screen === 'duel' ? prev : screen);
+    setDuelAutoAction({ type: 'join', code: targetCode, nonce: Date.now() });
+    setScreen('duel');
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
+  function acceptIncomingInvite() {
+    if (!incomingInvite) return;
+    joinInviteRoom(incomingInvite.code);
+  }
+
+  const incomingInviteModal = (
+    <Modal
+      visible={incomingInvite != null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setIncomingInvite(null)}
+    >
+      <View style={[styles.veil, styles.veilCenter]}>
+        <View style={[styles.leaveCard, { backgroundColor: palette.card }]}>
+          <Text style={{ fontSize: 38, textAlign: 'center' }}>⚔️</Text>
+          <Text style={{ color: palette.ink, fontWeight: '900', fontSize: 22, textAlign: 'center' }}>
+            Match Invite
+          </Text>
+          <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 15, textAlign: 'center' }}>
+            {incomingInvite?.from} invited you to play!
+          </Text>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13, textAlign: 'center' }}>
+            Room {incomingInvite?.code} · {MATCH_ENTRY_COINS} coins entry
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={acceptIncomingInvite}
+            style={[styles.cta, { backgroundColor: '#10B981' }]}
+          >
+            <Text style={[styles.ctaText, { color: '#fff' }]}>Accept &amp; Play</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            sfx="option"
+            onPress={() => setIncomingInvite(null)}
+            style={[styles.cta, { backgroundColor: palette.soft }]}
+          >
+            <Text style={[styles.ctaText, { color: palette.ink }]}>Decline</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
   const slide = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
   const screenTransitionRef = useRef(false);
@@ -576,6 +666,8 @@ function AppShellInner() {
           onDaily={() => go('daily', 1)}
           onGift={() => setGiftOpen(true)}
           onRace={playDuel}
+          onFriends={() => setFriendsOpen(true)}
+          onRefer={() => setReferOpen(true)}
         />
       ) : null}
       {screen === 'levels' ? (
@@ -588,7 +680,7 @@ function AppShellInner() {
         />
       ) : null}
       {screen === 'daily' ? <Daily palette={palette} wide={wide} progress={progress} onPlay={() => play(9, true)} /> : null}
-      {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
+      {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} onRefer={() => setReferOpen(true)} /> : null}
       {screen === 'settings' ? <Settings palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
       {screen === 'game' && daily ? (
         <DailyBlitz
@@ -606,6 +698,7 @@ function AppShellInner() {
               hints: reward.hints,
             });
             const clear = recordGameClear();
+            if (user?.id) void qualifyReferralOnServer(user.id);
             if (clear.weekBonus > 0) showToast(`+${clear.weekBonus} coins`);
             if (clear.streakCredited) {
               setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
@@ -670,6 +763,7 @@ function AppShellInner() {
             }
             patchProgress(winPatch);
             const clear = recordGameClear();
+            if (user?.id) void qualifyReferralOnServer(user.id);
             if (clear.weekBonus > 0) showToast(`+${clear.weekBonus} coins`);
             queueStreakThenWin(clear);
           }}
@@ -707,9 +801,25 @@ function AppShellInner() {
             <Text style={[styles.ctaText, { color: palette.paper }]}>⚔️ Two player</Text>
             <Text style={{ color: palette.paper, fontWeight: '600', marginTop: 4 }}>Take turns on one shared board</Text>
           </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add Friend"
+            onPress={() => setFriendsOpen(true)}
+            style={[styles.cta, { backgroundColor: palette.card, borderWidth: 1, borderColor: palette.soft, marginTop: 12 }]}
+          >
+            <Text style={[styles.ctaText, { color: palette.ink }]}>➕ Add Friend</Text>
+            <Text style={{ color: palette.mute, fontWeight: '600', marginTop: 4 }}>Find friends and invite them to play</Text>
+          </Pressable>
         </View>
       ) : null}
-      {screen === 'duel' ? <Duel palette={palette} onBack={() => go(prev, -1)} /> : null}
+      {screen === 'duel' ? (
+        <Duel
+          palette={palette}
+          autoAction={duelAutoAction}
+          onAutoActionHandled={() => setDuelAutoAction(null)}
+          onBack={() => go(prev, -1)}
+        />
+      ) : null}
       {screen === 'race' ? <SpeedRace palette={palette} onBack={() => go(prev, -1)} /> : null}
     </>
   );
@@ -844,6 +954,25 @@ function AppShellInner() {
             }}
             onCancel={() => setHubLeaveAsk(false)}
           />
+          <FriendsModal
+            visible={friendsOpen}
+            userId={user?.id}
+            user={user}
+            palette={palette}
+            onClose={() => setFriendsOpen(false)}
+            onToast={showToast}
+            onChallengeFriend={handleChallengeFriend}
+            onAcceptMatchInvite={(inv) => joinInviteRoom(inv.code)}
+          />
+          {incomingInviteModal}
+          <ReferModal
+            visible={referOpen}
+            userId={user?.id}
+            user={user}
+            palette={palette}
+            onClose={() => setReferOpen(false)}
+            onToast={showToast}
+          />
         </View>
       </View>
       {onboardingOverlayNode}
@@ -966,6 +1095,25 @@ function AppShellInner() {
             go(prev, -1);
           }}
           onCancel={() => setHubLeaveAsk(false)}
+        />
+        <FriendsModal
+          visible={friendsOpen}
+          userId={user?.id}
+          user={user}
+          palette={palette}
+          onClose={() => setFriendsOpen(false)}
+          onToast={showToast}
+          onChallengeFriend={handleChallengeFriend}
+          onAcceptMatchInvite={(inv) => joinInviteRoom(inv.code)}
+        />
+        {incomingInviteModal}
+        <ReferModal
+          visible={referOpen}
+          userId={user?.id}
+          user={user}
+          palette={palette}
+          onClose={() => setReferOpen(false)}
+          onToast={showToast}
         />
       </View>
       {onboardingOverlayNode}
@@ -1310,6 +1458,8 @@ function Home({
   onDaily,
   onGift,
   onRace,
+  onFriends,
+  onRefer,
   spacious = false,
 }: {
   palette: (typeof PALETTE)['paper'];
@@ -1320,6 +1470,8 @@ function Home({
   onDaily: () => void;
   onGift: () => void;
   onRace: () => void;
+  onFriends: () => void;
+  onRefer: () => void;
 }) {
   const router = useRouter();
   const { user } = useSession();
@@ -1388,6 +1540,32 @@ function Home({
               <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
             </Pressable>
           </TutorialTarget>
+          <View style={{ flexDirection: 'row', gap: 12 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add Friend"
+              onPress={onFriends}
+              style={[desk.wideCard, { flex: 1, backgroundColor: palette.card, borderColor: palette.soft }]}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 16 }}>Add Friend</Text>
+                <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 12 }}>Search &amp; invite</Text>
+              </View>
+              <Text style={{ fontSize: 20 }}>➕</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Refer and Earn"
+              onPress={onRefer}
+              style={[desk.wideCard, { flex: 1, backgroundColor: palette.ink, borderColor: palette.ink }]}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 16 }}>Refer &amp; Earn</Text>
+                <Text style={{ color: palette.paper, opacity: 0.78, fontWeight: '700', fontSize: 12 }}>+100 coins each</Text>
+              </View>
+              <Text style={{ fontSize: 20 }}>🎁</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     );
@@ -1443,6 +1621,28 @@ function Home({
             <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" onPress={() => router.push('/leaderboard')} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
               <Text style={styles.tileMark}>🏆</Text>
               <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>Today</Text>
+            </Pressable>
+          </View>
+        </Rise>
+        <Rise index={4}>
+          <View style={styles.tileRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add Friend"
+              onPress={onFriends}
+              style={[styles.card, { flex: 1, marginBottom: 0, backgroundColor: palette.card, borderColor: palette.soft, justifyContent: 'center', gap: 8 }]}
+            >
+              <Text style={{ fontSize: 18 }}>➕</Text>
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }}>Add Friend</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Refer and Earn"
+              onPress={onRefer}
+              style={[styles.card, { flex: 1, marginBottom: 0, backgroundColor: palette.ink, borderColor: palette.ink, justifyContent: 'center', gap: 8 }]}
+            >
+              <Text style={{ fontSize: 18 }}>🎁</Text>
+              <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 13 }}>Refer +100</Text>
             </Pressable>
           </View>
         </Rise>
@@ -1743,11 +1943,13 @@ function Shop({
   palette,
   progress,
   onToast,
+  onRefer,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   progress: ReturnType<typeof useProgress>;
   onToast: (message: string) => void;
+  onRefer: () => void;
   wide?: boolean;
 }) {
   const { user: shopUser } = useSession();
@@ -1777,6 +1979,19 @@ function Shop({
             <Text style={[styles.chipText, { color: palette.ink }]}>{progress.coins} coins</Text>
           </View>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Refer and Earn"
+          onPress={onRefer}
+          style={[desk.wideCard, { backgroundColor: palette.ink, borderColor: palette.ink }]}
+        >
+          <Text style={{ fontSize: 28 }}>🎁</Text>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 18 }}>Invite &amp; Earn +100 Coins</Text>
+            <Text style={{ color: palette.paper, opacity: 0.78, fontWeight: '600' }}>Share your code — both earn coins after your friend’s first game.</Text>
+          </View>
+          <Text style={{ color: palette.acc, fontWeight: '900', fontSize: 15 }}>Refer →</Text>
+        </Pressable>
         <View style={desk.packRow}>
           {packs.map(([count, price]) => (
             <Pressable
@@ -1830,6 +2045,19 @@ function Shop({
           <Text style={[styles.chipText, { color: palette.ink }]}>🪙 {progress.coins}</Text>
         </View>
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Refer and Earn"
+        onPress={onRefer}
+        style={[styles.card, { backgroundColor: palette.ink, borderColor: palette.ink, marginTop: 4 }]}
+      >
+        <Text style={{ fontSize: 26 }}>🎁</Text>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 15 }}>Refer &amp; Earn +100 🪙</Text>
+          <Text style={{ color: palette.paper, opacity: 0.75, fontWeight: '600', fontSize: 12 }}>Both earn after friend’s 1st game</Text>
+        </View>
+        <Text style={{ color: palette.acc, fontWeight: '900', fontSize: 14 }}>→</Text>
+      </Pressable>
       <Text style={[styles.h, { color: palette.ink }]}>💡</Text>
       <View style={styles.grid3}>
         {packs.map(([count, price]) => (
@@ -2367,7 +2595,22 @@ function roomHasBot(room: NetRoom | null | undefined) {
   return Boolean(room?.players.some((player) => player.bot));
 }
 
-function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack: () => void }) {
+type DuelAutoAction =
+  | { type: 'create'; inviteFriendId: string; inviteFriendName: string; nonce: number }
+  | { type: 'join'; code: string; nonce: number }
+  | null;
+
+function Duel({
+  palette,
+  autoAction,
+  onAutoActionHandled,
+  onBack,
+}: {
+  palette: (typeof PALETTE)['paper'];
+  autoAction?: DuelAutoAction;
+  onAutoActionHandled?: () => void;
+  onBack: () => void;
+}) {
   const router = useRouter();
   const { width: duelWidth } = useWindowDimensions();
   const progress = useProgress();
@@ -2375,6 +2618,10 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const playerName = user?.name || 'Player';
   const socketRef = useRef<Socket | null>(null);
   const localMatchRef = useRef(false);
+  const pendingFriendInviteRef = useRef<{ id: string; name: string } | null>(null);
+  const lastAutoNonceRef = useRef<number>(0);
+  const onAutoActionHandledRef = useRef(onAutoActionHandled);
+  onAutoActionHandledRef.current = onAutoActionHandled;
   const botMissedTurnRef = useRef<string | null>(null);
   const searchingRef = useRef(false);
   const searchAttemptRef = useRef(0);
@@ -2794,6 +3041,59 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       coins: coinBalance(),
     });
   }
+
+  useEffect(() => {
+    if (!autoAction || lastAutoNonceRef.current === autoAction.nonce) return;
+    const currentAction = autoAction;
+    const timer = setTimeout(() => {
+      if (lastAutoNonceRef.current === currentAction.nonce) return;
+      lastAutoNonceRef.current = currentAction.nonce;
+      if (currentAction.type === 'create') {
+        pendingFriendInviteRef.current = {
+          id: currentAction.inviteFriendId,
+          name: currentAction.inviteFriendName,
+        };
+        setLobby('code');
+        setNote(`Creating room for ${currentAction.inviteFriendName}…`);
+        requestRoomCodeEvent('create', {
+          name: playerName,
+          emoji: '🚀',
+          mode: 'duel',
+          moveSeconds: 0,
+          coins: coinBalance(),
+        });
+      } else {
+        const cleanCode = currentAction.code.trim().toUpperCase();
+        setCode(cleanCode);
+        setLobby('code');
+        setNote(`Joining room ${cleanCode}…`);
+        requestRoomCodeEvent('join', {
+          code: cleanCode,
+          name: playerName,
+          emoji: '🐯',
+          coins: coinBalance(),
+        });
+      }
+      onAutoActionHandledRef.current?.();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [autoAction, playerName]);
+
+  useEffect(() => {
+    if (!room || room.started || !room.code || !user?.id) return;
+    const pending = pendingFriendInviteRef.current;
+    if (!pending) return;
+    pendingFriendInviteRef.current = null;
+    void inviteFriendToMatch(user.id, pending.id, room.code).then((res) => {
+      if (res.error) {
+        setNote(`Room ${room.code} ready — share this code with ${pending.name}`);
+      } else if (res.data?.delivered) {
+        setNote(`Invite sent to ${pending.name} · waiting to join…`);
+      } else {
+        setNote(`${pending.name} is offline — share code ${room.code}`);
+      }
+    });
+  }, [room, user?.id]);
 
   function joinRoom() {
     const next = code.trim().toUpperCase();

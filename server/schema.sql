@@ -161,3 +161,41 @@ CREATE INDEX IF NOT EXISTS login_events_user_id ON login_events (user_id, create
 CREATE INDEX IF NOT EXISTS matches_code ON matches (code);
 CREATE INDEX IF NOT EXISTS matches_created_at ON matches (created_at, status);
 CREATE INDEX IF NOT EXISTS match_players_user_id ON match_players (user_id);
+
+-- Player-to-player friendships (stored canonically with user_id < friend_id).
+CREATE TABLE IF NOT EXISTS friendships (
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  friend_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted')),
+  requested_by TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (user_id, friend_id),
+  CHECK (user_id <> friend_id)
+);
+
+-- Unique GPay-style referral code per user (e.g., DD-A7K2M9).
+CREATE TABLE IF NOT EXISTS referral_codes (
+  user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  code TEXT UNIQUE NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+-- One-time referral relationship (each referee can redeem at most one code).
+CREATE TABLE IF NOT EXISTS referrals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  referrer_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  referee_id TEXT UNIQUE NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'qualified', 'rewarded')),
+  referrer_rewarded INTEGER NOT NULL DEFAULT 0 CHECK (referrer_rewarded IN (0, 1)),
+  referee_rewarded INTEGER NOT NULL DEFAULT 0 CHECK (referee_rewarded IN (0, 1)),
+  reward_coins INTEGER NOT NULL DEFAULT 100 CHECK (reward_coins > 0),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  qualified_at TEXT,
+  rewarded_at TEXT,
+  CHECK (referrer_id <> referee_id)
+);
+
+CREATE INDEX IF NOT EXISTS friendships_friend_id ON friendships (friend_id, status);
+CREATE INDEX IF NOT EXISTS referrals_referrer_id ON referrals (referrer_id, status);
