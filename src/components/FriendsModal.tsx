@@ -149,8 +149,10 @@ export function FriendsModal({
       setError(socialErrorMessage(response.error));
       return;
     }
-    if (action === 'accept') onToast('Friend added!');
-    else if (action === 'remove') onToast('Friend removed');
+    if (action === 'accept') {
+      onToast('Friend added!');
+      setTab('friends');
+    } else if (action === 'remove') onToast('Friend removed');
     else onToast('Request updated');
     void loadFriends();
   }
