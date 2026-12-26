@@ -95,7 +95,7 @@ import { SharedDuel } from './SharedDuel';
 import { SpeedRace } from './SpeedRace';
 import { io, type Socket } from 'socket.io-client';
 import { OnboardingProvider, TutorialTarget, useOnboarding } from '../onboarding/context';
-import { OnboardingBar, OnboardingGridRowBar, OnboardingPointers } from '../onboarding/OnboardingOverlay';
+import { OnboardingBar, OnboardingGridRowBar, OnboardingPointers, OnboardingWelcomeBanner } from '../onboarding/OnboardingOverlay';
 import { TUTORIAL_THEME_1, TUTORIAL_THEME_2 } from '../onboarding/steps';
 import { ONBOARDING_STEP_COUNT } from '../onboarding/types';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
@@ -925,7 +925,7 @@ function AppShellInner() {
       user?.guest && !user.nameChange ? `Guest ${user.id}` : user ? user.nameChange || user.name : 'Player';
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: canvas }} edges={['top', 'bottom']}>
-      {showTutorialBarOnTop ? onboardingBarNode : null}
+      {showTutorialBarOnTop ? onboardingBarNode : <OnboardingWelcomeBanner />}
       <View style={[desk.page, { backgroundColor: canvas }]}>
         <View style={[desk.side, { backgroundColor: palette.paper, borderRightColor: palette.soft }]}>
           <View style={{ gap: 22 }}>

@@ -213,7 +213,7 @@ function captionFor(
       ? '3/5 Festival · clear the board to continue'
       : '3/5 Festival · tap the glowing arrow';
   if (step === 4 && !isInsideSettings) return '4/5 Settings · tap the Settings tab';
-  if (isInsideSettings) return '4/5 Settings · check out Themes, next Multiplayer…';
+  if (isInsideSettings) return '4/5 Settings · explore options, next Multiplayer…';
   if (step === 5 && !isInsideMultiplayer) return '5/5 Multiplayer · tap Multiplayer';
   if (isInsideMultiplayer) return '5/5 Multiplayer · Add Friend is in Two player…';
   if (step === 6) return 'All done! Opening Level 2…';
@@ -384,6 +384,24 @@ export function OnboardingBar({
     </View>
   ) : null;
 
+  if (step === 0 && !isBottom) {
+    return (
+      <View style={[styles.barRoot, styles.barRootTop, styles.welcomeHero, isShort && styles.welcomeHeroShort]}>
+        <View style={styles.welcomeBadge}>
+          <Text style={styles.welcomeBadgeText}>TUTORIAL</Text>
+        </View>
+        <Text style={[styles.welcomeTitle, isShort && styles.welcomeTitleShort]}>
+          👋 Welcome! This is the tutorial
+        </Text>
+        <Text style={[styles.welcomeSub, isShort && styles.welcomeSubShort]}>
+          Follow the hand to learn Regular, Daily Blitz, Settings & Multiplayer
+        </Text>
+        {controls}
+        {progressLine}
+      </View>
+    );
+  }
+
   if (isNarrow) {
     return (
       <View style={[styles.barRoot, isBottom ? styles.barRootBottom : styles.barRootTop]}>
@@ -405,12 +423,41 @@ export function OnboardingBar({
       {isBottom ? progressLine : null}
       <View style={[styles.barInline, isShort && styles.barShort]}>
         <Text numberOfLines={1} style={[styles.captionText, styles.captionInline, isShort && styles.captionTextShort]}>
-          {step === 0 ? '👋 ' : ''}
-          {captionText}
+          {step === 0 ? 'Quick guided tour starting now…' : captionText}
         </Text>
         {controls}
       </View>
       {isBottom ? null : progressLine}
+    </View>
+  );
+}
+
+/**
+ * Big top banner displayed on desktop web during Step 0 so users immediately recognize the tutorial.
+ */
+export function OnboardingWelcomeBanner() {
+  const { width, height } = useWindowDimensions();
+  const { active, step } = useOnboarding();
+  if (!active || step !== 0) return null;
+  const isShort = height < 520;
+  const isCompact = width < 768;
+  return (
+    <View style={[styles.welcomeHero, styles.barRootTop, isShort && styles.welcomeHeroShort]}>
+      <View style={styles.welcomeBadge}>
+        <Text style={styles.welcomeBadgeText}>TUTORIAL</Text>
+      </View>
+      <Text
+        style={[
+          styles.welcomeTitle,
+          isCompact && styles.welcomeTitleCompact,
+          isShort && styles.welcomeTitleShort,
+        ]}
+      >
+        👋 Welcome! This is the tutorial
+      </Text>
+      <Text style={[styles.welcomeSub, isShort && styles.welcomeSubShort]}>
+        Follow the hand to learn Regular, Daily Blitz, Settings & Multiplayer
+      </Text>
     </View>
   );
 }
@@ -550,9 +597,11 @@ export function OnboardingPointers({ currentScreen, isDailyGame }: PointerProps)
     };
   }
 
+  const hideGlowFrame = activeTargetId === 'settings-theme';
+
   return (
     <View pointerEvents="none" style={styles.pointersLayer}>
-      <GlowFrame rect={spotlightRect} />
+      {hideGlowFrame ? null : <GlowFrame rect={spotlightRect} />}
       <View pointerEvents="none" style={[styles.pointerWrap, pointerStyle]}>
         <AnimatedHandPointer direction={pointerDirection} large={!isShort} compact={isShort} />
       </View>
@@ -585,6 +634,58 @@ const styles = StyleSheet.create({
   barRootBottom: {
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.12)',
+  },
+  welcomeHero: {
+    width: '100%',
+    backgroundColor: '#111827',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 12,
+  },
+  welcomeHeroShort: {
+    gap: 3,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 6,
+  },
+  welcomeBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(251,191,36,0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(251,191,36,0.58)',
+  },
+  welcomeBadgeText: {
+    color: '#FDE68A',
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 1.4,
+  },
+  welcomeTitle: {
+    color: '#FFFDF8',
+    fontSize: 24,
+    fontWeight: '900',
+    textAlign: 'center',
+    letterSpacing: -0.3,
+  },
+  welcomeTitleCompact: {
+    fontSize: 20,
+  },
+  welcomeTitleShort: {
+    fontSize: 16,
+  },
+  welcomeSub: {
+    color: 'rgba(255,253,248,0.82)',
+    fontSize: 13.5,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  welcomeSubShort: {
+    fontSize: 11.5,
   },
   barInline: {
     flexDirection: 'row',
