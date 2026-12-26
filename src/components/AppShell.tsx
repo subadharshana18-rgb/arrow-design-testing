@@ -93,7 +93,7 @@ import { SharedDuel } from './SharedDuel';
 import { SpeedRace } from './SpeedRace';
 import { io, type Socket } from 'socket.io-client';
 import { OnboardingProvider, TutorialTarget, useOnboarding } from '../onboarding/context';
-import { OnboardingOverlay } from '../onboarding/OnboardingOverlay';
+import { OnboardingBar, OnboardingPointers } from '../onboarding/OnboardingOverlay';
 import { TUTORIAL_THEME_1, TUTORIAL_THEME_2 } from '../onboarding/steps';
 import { ONBOARDING_STEP_COUNT } from '../onboarding/types';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
@@ -668,8 +668,8 @@ function AppShellInner() {
       </View>
     ) : null;
 
-  const onboardingOverlayNode = (
-    <OnboardingOverlay
+  const onboardingBarNode = (
+    <OnboardingBar
       currentScreen={screen}
       isDailyGame={daily}
       onFinishHome={() => {
@@ -683,6 +683,10 @@ function AppShellInner() {
         play(Math.min(progress.lv, SOLO_LEVEL_COUNT), false);
       }}
     />
+  );
+
+  const onboardingPointersNode = (
+    <OnboardingPointers currentScreen={screen} isDailyGame={daily} />
   );
 
   const slot = navW > 0 ? (navW - 14) / TABS.length : 0;
@@ -890,6 +894,7 @@ function AppShellInner() {
       user?.guest && !user.nameChange ? `Guest ${user.id}` : user ? user.nameChange || user.name : 'Player';
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: canvas }} edges={['top', 'bottom']}>
+      {onboardingBarNode}
       <View style={[desk.page, { backgroundColor: canvas }]}>
         <View style={[desk.side, { backgroundColor: palette.paper, borderRightColor: palette.soft }]}>
           <View style={{ gap: 22 }}>
@@ -1032,13 +1037,14 @@ function AppShellInner() {
           />
         </View>
       </View>
-      {onboardingOverlayNode}
+      {onboardingPointersNode}
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: palette.paper }]} edges={['top', 'bottom']}>
+      {onboardingBarNode}
       <View style={[styles.device, { width: shellWidth, backgroundColor: palette.paper, borderRadius: wide ? 28 : 0 }]}>
         <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>
           {stage}
@@ -1186,7 +1192,7 @@ function AppShellInner() {
           }}
         />
       </View>
-      {onboardingOverlayNode}
+      {onboardingPointersNode}
     </SafeAreaView>
   );
 }
