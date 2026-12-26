@@ -30,3 +30,19 @@ export function shareRoomWatchLink(code: string) {
     { dialogTitle: 'Share live watch link' },
   );
 }
+
+export function shareReferralInvite(code: string, rewardCoins = 100) {
+  const normalized = code.trim().toUpperCase();
+  const inviteUrl = Linking.createURL('signup', {
+    queryParams: { ref: normalized },
+  });
+
+  return Share.share(
+    {
+      title: 'Invite & Earn on Dual Dart',
+      message: `Play Dual Dart with me! Use my referral code ${normalized} and we both earn ${rewardCoins} free coins after your first game.\n${inviteUrl}`,
+      url: inviteUrl,
+    },
+    { dialogTitle: 'Share referral code' },
+  );
+}

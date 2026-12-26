@@ -76,6 +76,9 @@ import { LeaveConfirm } from './LeaveConfirm';
 import { StreakEarnedModal, type StreakEarnedInfo } from './StreakEarnedModal';
 import { DailyClaimFlow } from './DailyClaimFlow';
 import { DailyBlitz } from './DailyBlitz';
+import { FriendsModal } from './FriendsModal';
+import { ReferModal } from './ReferModal';
+import { qualifyReferralOnServer } from '../net/social';
 import { SeasonalEffects } from './SeasonalEffects';
 import { GameChromeIntro, GameStageIntro, useStageAutoZoom, useStageIntroArrows } from './GameStageIntro';
 import { SfxPressable as Pressable } from './SfxPressable';
@@ -183,8 +186,11 @@ export function AppShell() {
   const [winRewardCoins, setWinRewardCoins] = useState(0);
   const [exitAsk, setExitAsk] = useState(false);
   const [hubLeaveAsk, setHubLeaveAsk] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [referOpen, setReferOpen] = useState(false);
 
   function queueStreakThenWin(clear: GameClearResult) {
+    if (user?.id) void qualifyReferralOnServer(user.id);
     if (clear.streakCredited) {
       setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
     }
@@ -402,6 +408,8 @@ export function AppShell() {
           onDaily={() => go('daily', 1)}
           onGift={() => setGiftOpen(true)}
           onRace={playDuel}
+          onFriends={() => setFriendsOpen(true)}
+          onRefer={() => setReferOpen(true)}
         />
       ) : null}
       {screen === 'levels' ? (
@@ -414,7 +422,7 @@ export function AppShell() {
         />
       ) : null}
       {screen === 'daily' ? <Daily palette={palette} wide={wide} progress={progress} onPlay={() => play(9, true)} /> : null}
-      {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
+      {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} onRefer={() => setReferOpen(true)} /> : null}
       {screen === 'settings' ? <Settings palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
       {screen === 'game' && daily ? (
         <DailyBlitz
@@ -432,6 +440,7 @@ export function AppShell() {
               hints: reward.hints,
             });
             const clear = recordGameClear();
+            if (user?.id) void qualifyReferralOnServer(user.id);
             if (clear.weekBonus > 0) showToast(`+${clear.weekBonus} coins`);
             if (clear.streakCredited) {
               setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
@@ -496,6 +505,7 @@ export function AppShell() {
             }
             patchProgress(winPatch);
             const clear = recordGameClear();
+            if (user?.id) void qualifyReferralOnServer(user.id);
             if (clear.weekBonus > 0) showToast(`+${clear.weekBonus} coins`);
             queueStreakThenWin(clear);
           }}
@@ -532,6 +542,15 @@ export function AppShell() {
           >
             <Text style={[styles.ctaText, { color: palette.paper }]}>⚔️ Two player</Text>
             <Text style={{ color: palette.paper, fontWeight: '600', marginTop: 4 }}>Take turns on one shared board</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add Friend"
+            onPress={() => setFriendsOpen(true)}
+            style={[styles.cta, { backgroundColor: palette.card, borderWidth: 1, borderColor: palette.soft, marginTop: 12 }]}
+          >
+            <Text style={[styles.ctaText, { color: palette.ink }]}>➕ Add Friend</Text>
+            <Text style={{ color: palette.mute, fontWeight: '600', marginTop: 4 }}>Find friends and invite them to play</Text>
           </Pressable>
         </View>
       ) : null}
@@ -661,6 +680,20 @@ export function AppShell() {
             }}
             onCancel={() => setHubLeaveAsk(false)}
           />
+          <FriendsModal
+            visible={friendsOpen}
+            userId={user?.id}
+            palette={palette}
+            onClose={() => setFriendsOpen(false)}
+            onToast={showToast}
+          />
+          <ReferModal
+            visible={referOpen}
+            userId={user?.id}
+            palette={palette}
+            onClose={() => setReferOpen(false)}
+            onToast={showToast}
+          />
         </View>
       </View>
       </SafeAreaView>
@@ -767,6 +800,20 @@ export function AppShell() {
             go(prev, -1);
           }}
           onCancel={() => setHubLeaveAsk(false)}
+        />
+        <FriendsModal
+          visible={friendsOpen}
+          userId={user?.id}
+          palette={palette}
+          onClose={() => setFriendsOpen(false)}
+          onToast={showToast}
+        />
+        <ReferModal
+          visible={referOpen}
+          userId={user?.id}
+          palette={palette}
+          onClose={() => setReferOpen(false)}
+          onToast={showToast}
         />
       </View>
     </SafeAreaView>
@@ -1108,6 +1155,8 @@ function Home({
   onDaily,
   onGift,
   onRace,
+  onFriends,
+  onRefer,
   spacious = false,
 }: {
   palette: (typeof PALETTE)['paper'];
@@ -1118,6 +1167,8 @@ function Home({
   onDaily: () => void;
   onGift: () => void;
   onRace: () => void;
+  onFriends: () => void;
+  onRefer: () => void;
 }) {
   const router = useRouter();
   const { user } = useSession();
@@ -1182,6 +1233,32 @@ function Home({
             </View>
             <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
           </Pressable>
+          <View style={{ flexDirection: 'row', gap: 12 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add Friend"
+              onPress={onFriends}
+              style={[desk.wideCard, { flex: 1, backgroundColor: palette.card, borderColor: palette.soft }]}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 16 }}>Add Friend</Text>
+                <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 12 }}>Search &amp; invite</Text>
+              </View>
+              <Text style={{ fontSize: 20 }}>➕</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Refer and Earn"
+              onPress={onRefer}
+              style={[desk.wideCard, { flex: 1, backgroundColor: palette.ink, borderColor: palette.ink }]}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 16 }}>Refer &amp; Earn</Text>
+                <Text style={{ color: palette.paper, opacity: 0.78, fontWeight: '700', fontSize: 12 }}>+100 coins each</Text>
+              </View>
+              <Text style={{ fontSize: 20 }}>🎁</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     );
@@ -1235,6 +1312,28 @@ function Home({
             <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" onPress={() => router.push('/leaderboard')} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
               <Text style={styles.tileMark}>🏆</Text>
               <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>Today</Text>
+            </Pressable>
+          </View>
+        </Rise>
+        <Rise index={4}>
+          <View style={styles.tileRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add Friend"
+              onPress={onFriends}
+              style={[styles.card, { flex: 1, marginBottom: 0, backgroundColor: palette.card, borderColor: palette.soft, justifyContent: 'center', gap: 8 }]}
+            >
+              <Text style={{ fontSize: 18 }}>➕</Text>
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }}>Add Friend</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Refer and Earn"
+              onPress={onRefer}
+              style={[styles.card, { flex: 1, marginBottom: 0, backgroundColor: palette.ink, borderColor: palette.ink, justifyContent: 'center', gap: 8 }]}
+            >
+              <Text style={{ fontSize: 18 }}>🎁</Text>
+              <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 13 }}>Refer +100</Text>
             </Pressable>
           </View>
         </Rise>
@@ -1533,11 +1632,13 @@ function Shop({
   palette,
   progress,
   onToast,
+  onRefer,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   progress: ReturnType<typeof useProgress>;
   onToast: (message: string) => void;
+  onRefer: () => void;
   wide?: boolean;
 }) {
   const { user: shopUser } = useSession();
@@ -1567,6 +1668,19 @@ function Shop({
             <Text style={[styles.chipText, { color: palette.ink }]}>{progress.coins} coins</Text>
           </View>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Refer and Earn"
+          onPress={onRefer}
+          style={[desk.wideCard, { backgroundColor: palette.ink, borderColor: palette.ink }]}
+        >
+          <Text style={{ fontSize: 28 }}>🎁</Text>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 18 }}>Invite &amp; Earn +100 Coins</Text>
+            <Text style={{ color: palette.paper, opacity: 0.78, fontWeight: '600' }}>Share your code — both earn coins after your friend’s first game.</Text>
+          </View>
+          <Text style={{ color: palette.acc, fontWeight: '900', fontSize: 15 }}>Refer →</Text>
+        </Pressable>
         <View style={desk.packRow}>
           {packs.map(([count, price]) => (
             <Pressable
@@ -1620,6 +1734,19 @@ function Shop({
           <Text style={[styles.chipText, { color: palette.ink }]}>🪙 {progress.coins}</Text>
         </View>
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Refer and Earn"
+        onPress={onRefer}
+        style={[styles.card, { backgroundColor: palette.ink, borderColor: palette.ink, marginTop: 4 }]}
+      >
+        <Text style={{ fontSize: 26 }}>🎁</Text>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 15 }}>Refer &amp; Earn +100 🪙</Text>
+          <Text style={{ color: palette.paper, opacity: 0.75, fontWeight: '600', fontSize: 12 }}>Both earn after friend’s 1st game</Text>
+        </View>
+        <Text style={{ color: palette.acc, fontWeight: '900', fontSize: 14 }}>→</Text>
+      </Pressable>
       <Text style={[styles.h, { color: palette.ink }]}>💡</Text>
       <View style={styles.grid3}>
         {packs.map(([count, price]) => (

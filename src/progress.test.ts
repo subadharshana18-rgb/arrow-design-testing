@@ -9,6 +9,7 @@ import {
   claimMultiplayerInterstitialOpportunity,
   coinBalance,
   consumeEraser,
+  creditReferralCoins,
   dailyChallengeReward,
   grantMatchAdCoins,
   grantSignupCoins,
@@ -44,6 +45,7 @@ function fresh(): Progress {
     claimed: '',
     multiplayerCompletedMatches: 0,
     multiplayerInterstitialAt: 0,
+    referralClaims: [],
   };
 }
 
@@ -173,6 +175,14 @@ assert.equal(claimDailyGift('Mon'), false);
 assert.equal(coinBalance(), 200);
 assert.equal(claimDailyGift('Tue'), true);
 assert.equal(coinBalance(), 400);
+
+resetProgress();
+assert.equal(creditReferralCoins('1:referrer', 100), true);
+assert.equal(coinBalance(), 100);
+assert.equal(creditReferralCoins('1:referrer', 100), false);
+assert.equal(coinBalance(), 100);
+assert.equal(creditReferralCoins('2:referee', 100), true);
+assert.equal(coinBalance(), 200);
 
 let week = fresh();
 week = { ...week, coins: 0 };

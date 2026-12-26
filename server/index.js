@@ -5,6 +5,7 @@ const { Buffer } = require('node:buffer');
 const { Server } = require('socket.io');
 const { openDatabase, saveDatabase } = require('./db');
 const { registerAdmin, bootstrapAdmins, sendMail, smtpReady } = require('./admin');
+const { registerSocial } = require('./social');
 const { createRaceBoard, applyRaceMove, raceLimitMsForArrowCount } = require('./raceBoard');
 const { getDailyLeaderboard } = require('./leaderboard');
 const MATCH_REWARDED_UNIT_ID = '6908341979';
@@ -1523,6 +1524,13 @@ registerAdmin(app, {
   io,
   rooms,
   live,
+});
+registerSocial(app, {
+  getDb: () => database,
+  save: () => saveDatabase(database),
+  io,
+  live,
+  getPublicOrigin: publicOrigin,
 });
 openDatabase()
   .then((db) => {
