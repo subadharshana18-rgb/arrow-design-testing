@@ -170,7 +170,13 @@ const FESTIVAL_THEME: DailyThemeConfig = {
   Beams: FestivalBeams,
   Explosions: FestivalExplosions,
   arrowPalette: { even: '#FFE169', odd: '#FFFDF5', beamAccent: '#FFE169' },
- arrowStyle: { ...THEME_ARROW_STYLES[0], id: 'gem-heart' },
+  arrowStyle: { ...THEME_ARROW_STYLES[0], id: 'gem-heart' },
+  startAmbient: () => {
+    playSfx('fireworks');
+  },
+  playStrike: (isFinale) => {
+    playSfx(isFinale ? 'fireworks' : 'cracker');
+  },
 };
 
 const STRANGER_THINGS_THEME: DailyThemeConfig = {
@@ -300,9 +306,10 @@ const KNOT_LOCK_THEME: DailyThemeConfig = {
     beamAccent: '#F8FAFC',
   },
   arrowStyle: { ...THEME_ARROW_STYLES[4], id: 'knotlock-anchor' },
-  startAmbient: () => knotAudio.startAmbient(0.22),
+  startAmbient: () => knotAudio.startAmbient(0.3),
   stopAmbient: () => knotAudio.stopAmbient(),
   playStrike: () => knotAudio.playSfx('untie', 0.95),
+  releaseAudio: () => knotAudio.releaseAmbient(),
 };
 
 const DEEP_SPACE_THEME: DailyThemeConfig = {
@@ -596,18 +603,19 @@ export function DailyBlitz({
   }, [boardBox.x, boardBox.y, boardIndex, boardH, boardW, height, isLastBoard, runKey, stageH, stageW, tutorialMode, width]);
 
   useEffect(() => {
-    const stopOtherAmbients = () => {
-      stopDreamAmbient();
+    const stopOtherAmbients = (keepId?: DailyBlitzThemeId) => {
+      if (keepId !== 'dreamland') stopDreamAmbient();
       DAILY_THEME_ROTATION.forEach((theme) => {
+        if (theme.id === keepId) return;
         if (theme.stopAmbient) void theme.stopAmbient();
       });
     };
 
     activeRef.current = true;
     startedAtRef.current = Date.now();
-    // Silence default app sounds and any leftover theme ambient so only this theme's sound plays.
+    // Silence default app sounds and any other theme's ambient so only this theme's sound plays.
     setSuppressDefaultSfx(true);
-    stopOtherAmbients();
+    stopOtherAmbients(activeTheme.id);
 
     if (!tutorialMode) {
       if (activeTheme.id === 'dreamland') {
