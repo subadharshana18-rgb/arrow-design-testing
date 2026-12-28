@@ -41,50 +41,26 @@ type BgProps = {
 const DREAMLAND_BG = require('../../assets/themes/dreamland/dreamland-bg.png');
 const DUST_PALETTE = ['#FFF7D6', '#F9A8D4', '#A5F3FC', '#E9D5FF', '#FDE68A'];
 
-export function DreamlandBg({ celebrating, completed }: BgProps) {
-    const drift = useRef(new Animated.Value(0)).current;
-    const veil = useRef(new Animated.Value(0.28)).current;
-
-    useEffect(() => {
-        const loop = Animated.loop(
-            Animated.sequence([
-                Animated.timing(drift, {
-                    toValue: 1,
-                    duration: 9000,
-                    easing: Easing.inOut(Easing.sin),
-                    useNativeDriver: true,
-                }),
-                Animated.timing(drift, {
-                    toValue: 0,
-                    duration: 9000,
-                    easing: Easing.inOut(Easing.sin),
-                    useNativeDriver: true,
-                }),
-            ]),
-        );
-        loop.start();
-        return () => loop.stop();
-    }, [drift]);
+export function DreamlandBg({ width, height, celebrating, completed }: BgProps) {
+    const veil = useRef(new Animated.Value(0.22)).current;
 
     useEffect(() => {
         Animated.timing(veil, {
-            toValue: completed ? 0.08 : celebrating ? 0.16 : 0.28,
+            toValue: completed ? 0.06 : celebrating ? 0.12 : 0.22,
             duration: 350,
             easing: Easing.out(Easing.quad),
             useNativeDriver: true,
         }).start();
     }, [celebrating, completed, veil]);
 
-    const shiftX = drift.interpolate({
-        inputRange: [0, 1],
-        outputRange: [-14, 14],
-    });
-
     return (
         <View pointerEvents="none" style={styles.fullBleed}>
-            <Animated.View style={[styles.bgMotionWrap, { transform: [{ translateX: shiftX }, { scale: 1.06 }] }]}>
-                <Image source={DREAMLAND_BG} resizeMode="cover" fadeDuration={0} style={styles.bgImage} />
-            </Animated.View>
+            <Image
+                source={DREAMLAND_BG}
+                resizeMode="cover"
+                fadeDuration={0}
+                style={{ width, height }}
+            />
             <Animated.View style={[styles.contrastVeil, { opacity: veil }]} />
             {completed ? <View style={styles.finaleGlow} /> : null}
         </View>
@@ -275,20 +251,7 @@ function FairyDustBurstItem({ burst, onDone }: { burst: CrackerExplosion; onDone
 const styles = StyleSheet.create({
     fullBleed: {
         ...StyleSheet.absoluteFill,
-        width: '100%',
-        height: '100%',
         overflow: 'hidden',
-    },
-    bgMotionWrap: {
-        ...StyleSheet.absoluteFill,
-        left: '-4%',
-        right: '-4%',
-        top: '-4%',
-        bottom: '-4%',
-    },
-    bgImage: {
-        width: '100%',
-        height: '100%',
     },
     contrastVeil: {
         ...StyleSheet.absoluteFill,

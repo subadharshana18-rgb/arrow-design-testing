@@ -1272,12 +1272,6 @@ export function DailyBlitz({
       />
 
       {heartImpact ? <HeartBreakImpact key={heartImpact.id} /> : null}
-      {tutorialMode ? null : (
-        <Text style={[styles.instructions, { color: '#F1F5F9' }]}>
-          Clear paths only. A blocked tap costs a heart and adds 3 seconds.{'\n'}
-          S: 1:30 max · A: 2:00 max · B: 3:00 max · C: after 3:00
-        </Text>
-      )}
 
       <LeaveConfirm
         visible={leaveAsk}
