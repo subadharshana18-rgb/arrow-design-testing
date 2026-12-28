@@ -188,6 +188,7 @@ function activeSpotlightFor(
   if (step === 4 && currentScreen !== 'settings') return 'settings-tab';
   if (step === 4 && currentScreen === 'settings') return 'settings-theme';
   if (step === 5 && currentScreen === 'home') return 'multiplayer-button';
+  if (step === 5 && currentScreen === 'multiplayer') return 'multiplayer-add-friend';
   return null;
 }
 
@@ -215,7 +216,7 @@ function captionFor(
   if (step === 4 && !isInsideSettings) return '4/5 Settings · tap the Settings tab';
   if (isInsideSettings) return '4/5 Settings · explore options, next Multiplayer…';
   if (step === 5 && !isInsideMultiplayer) return '5/5 Multiplayer · tap Multiplayer';
-  if (isInsideMultiplayer) return '5/5 Multiplayer · try 1v1 Speed Race…';
+  if (isInsideMultiplayer) return '5/5 Multiplayer · try 1v1 or Add Friend…';
   if (step === 6) return 'All done! Ready for Multiplayer';
   return fallbackTitle;
 }

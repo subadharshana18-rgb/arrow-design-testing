@@ -207,6 +207,7 @@ function AppShellInner() {
   const [levelNumber, setLevelNumber] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [daily, setDaily] = useState(false);
+  const [dailyThemeOverride, setDailyThemeOverride] = useState<DailyBlitzThemeId | null>(null);
   const [toast, setToast] = useState('');
   const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
   const [resultStars, setResultStars] = useState(3);
@@ -547,7 +548,7 @@ function AppShellInner() {
     return () => clearTimeout(timer);
   }, [sheet, daily, streakEarned]);
 
-  function play(level: number, isDaily = false) {
+  function play(level: number, isDaily = false, themeOverride: DailyBlitzThemeId | null = null) {
     if (screenTransitionRef.current) return;
     const unlocked = readProgress().lv;
     if (!isDaily && !freePlay && level > unlocked) {
@@ -557,6 +558,7 @@ function AppShellInner() {
     setPrev(screen === 'game' ? prev : screen);
     setLevelNumber(level);
     setDaily(isDaily);
+    setDailyThemeOverride(isDaily ? themeOverride : null);
     setAttempt((current) => current + 1);
     setShowStreakEarned(false);
     setStreakEarned(null);
@@ -772,18 +774,27 @@ function AppShellInner() {
           onLocked={() => showToast(`Finish level ${progress.lv} first`)}
         />
       ) : null}
-      {screen === 'daily' ? <Daily palette={palette} wide={wide} progress={progress} onPlay={() => play(9, true)} /> : null}
+      {screen === 'daily' ? (
+        <Daily
+          palette={palette}
+          wide={wide}
+          progress={progress}
+          onPlay={() => play(9, true)}
+          onPlayTheme={(themeId) => play(9, true, themeId)}
+        />
+      ) : null}
       {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} onRefer={() => setReferOpen(true)} /> : null}
       {screen === 'settings' ? <Settings palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
       {screen === 'game' && daily ? (
         <DailyBlitz
-          key={`daily-blitz-${attempt}-${progress.dailyBlitzTheme ?? 'auto'}`}
+          key={`daily-blitz-${attempt}-${dailyThemeOverride ?? progress.dailyBlitzTheme ?? 'auto'}`}
           palette={palette}
           wide={width >= 1080}
           previewThemeId={
-            progress.dailyBlitzTheme && progress.dailyBlitzTheme !== 'auto'
+            dailyThemeOverride ??
+            (progress.dailyBlitzTheme && progress.dailyBlitzTheme !== 'auto'
               ? progress.dailyBlitzTheme
-              : undefined
+              : undefined)
           }
           onBack={() => go(prev === 'game' ? 'daily' : prev, -1)}
           onComplete={(result) => {
@@ -891,11 +902,52 @@ function AppShellInner() {
           <Pressable
             accessibilityRole="button"
             onPress={() => go('race', 1)}
-            style={[styles.cta, { backgroundColor: palette.acc }]}
+            style={[styles.cta, { backgroundColor: palette.acc, marginBottom: 12 }]}
           >
             <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ 1v1</Text>
             <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Clear your own board as fast as you can</Text>
           </Pressable>
+          <TutorialTarget id="multiplayer-add-friend">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add Friend"
+              sfx="option"
+              onPress={() => setFriendsOpen(true)}
+              style={[
+                styles.cta,
+                {
+                  backgroundColor: palette.card,
+                  borderWidth: liveRequestBadge > 0 ? 1.5 : 1,
+                  borderColor: liveRequestBadge > 0 ? '#EF4444' : palette.soft,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                },
+              ]}
+            >
+              <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                <SocialIcon name="userPlus" color="#2F6BFF" size={18} />
+                {liveRequestBadge > 0 ? (
+                  <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: palette.card }}>
+                    <Text style={{ color: '#fff', fontSize: 9, fontWeight: '900' }}>{liveRequestBadge > 9 ? '9+' : liveRequestBadge}</Text>
+                  </View>
+                ) : liveOnlineFriends.length > 0 ? (
+                  <View style={{ position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 2, borderColor: palette.card }} />
+                ) : null}
+              </View>
+              <View style={{ alignItems: 'flex-start' }}>
+                <Text style={[styles.ctaText, { color: palette.ink }]}>Add Friend</Text>
+                <Text style={{ color: liveRequestBadge > 0 ? '#EF4444' : liveOnlineFriends.length > 0 ? '#059669' : palette.mute, fontWeight: '600', fontSize: 12.5 }}>
+                  {liveRequestBadge > 0
+                    ? `${liveRequestBadge} new request${liveRequestBadge === 1 ? '' : 's'}`
+                    : liveOnlineFriends.length > 0
+                      ? `${liveOnlineFriends.length} online · invite to play`
+                      : 'Find friends and invite them to play'}
+                </Text>
+              </View>
+            </Pressable>
+          </TutorialTarget>
         </View>
       ) : null}
       {screen === 'duel' ? (
@@ -2053,14 +2105,59 @@ function Daily({
   palette,
   progress,
   onPlay,
+  onPlayTheme,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   progress: ReturnType<typeof useProgress>;
   onPlay: () => void;
+  onPlayTheme: (themeId: DailyBlitzThemeId) => void;
   wide?: boolean;
 }) {
   const done = progress.daily === todayKey();
+  const dailyGamesGrid = (
+    <View style={{ gap: 10 }}>
+      <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 16 }}>
+        Play all 7 Daily Blitz games
+      </Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        {DAILY_BLITZ_THEME_LIST.map((theme) => {
+          const swatch = DAILY_BLITZ_THEME_SWATCHES[theme.id];
+          return (
+            <Pressable
+              key={theme.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Play ${theme.label}`}
+              sfx="option"
+              onPress={() => onPlayTheme(theme.id)}
+              style={{
+                flexGrow: 1,
+                flexBasis: wide ? '22%' : '45%',
+                minWidth: 118,
+                minHeight: 68,
+                borderRadius: 16,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                backgroundColor: swatch.bg,
+                borderWidth: 1.5,
+                borderColor: theme.accent,
+                justifyContent: 'space-between',
+                gap: 6,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={{ width: 9, height: 9, borderRadius: 99, backgroundColor: theme.accent }} />
+                <Text style={{ color: theme.accent, fontWeight: '800', fontSize: 11 }}>Play →</Text>
+              </View>
+              <Text numberOfLines={1} style={{ color: swatch.ink, fontWeight: '800', fontSize: 13 }}>
+                {theme.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth();
@@ -2133,6 +2230,9 @@ function Daily({
             </Pressable>
           </View>
         </View>
+        <View style={[desk.panel, { marginTop: 14, backgroundColor: palette.card, borderColor: palette.soft }]}>
+          {dailyGamesGrid}
+        </View>
       </ScrollView>
     );
   }
@@ -2188,6 +2288,9 @@ function Daily({
       <Pressable accessibilityRole="button" disabled={done} onPress={onPlay} style={[styles.cta, { backgroundColor: palette.ink, opacity: done ? 0.4 : 1 }]}>
         <Text style={[styles.ctaText, { color: palette.paper }]}>{done ? '✓ Done for today' : 'Play Daily Blitz'}</Text>
       </Pressable>
+      <View style={{ marginTop: 14 }}>
+        {dailyGamesGrid}
+      </View>
     </ScrollView>
   );
 }

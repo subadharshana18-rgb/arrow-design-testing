@@ -1122,9 +1122,11 @@ export function DailyBlitz({
           <Text style={[styles.title, { color: '#FFFDF5' }]}>
             {tutorialMode ? activeTheme.label : 'Daily Blitz'}
           </Text>
-          <Text style={[styles.subtitle, { color: '#FFD166' }]}>
-            {tutorialMode ? 'Theme preview' : `Clear ${DAILY_BLITZ_BOARD_COUNT} arrow boards`}
-          </Text>
+          {tutorialMode ? null : (
+            <Text style={[styles.subtitle, { color: '#FFD166' }]}>
+              Clear {DAILY_BLITZ_BOARD_COUNT} arrow boards
+            </Text>
+          )}
         </View>
         {tutorialMode ? (
           <View style={styles.noHints}>
