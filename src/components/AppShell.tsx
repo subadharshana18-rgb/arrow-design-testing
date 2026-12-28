@@ -44,6 +44,7 @@ import {
 } from '../game/generate';
 import { makeQuickDuelLevel } from '../game/quickDuel';
 import type { Arrow, Level } from '../game/types';
+import { DAILY_BLITZ_THEME_LIST, type DailyBlitzThemeId } from '../game/dailyBlitz';
 import {
   buyEraser,
   canAffordMatch,
@@ -59,6 +60,7 @@ import {
   recordGameClear,
   todayKey,
   useProgress,
+  type DailyBlitzThemeChoice,
   type GameClearResult,
   type HolidayTheme,
   type ThemeName,
@@ -148,6 +150,15 @@ const THEMES: { name: ThemeName; swatch: string; unlock: number }[] = [
   { name: 'ink', swatch: '#111114', unlock: 3 },
   { name: 'sage', swatch: '#A9C4A6', unlock: 6 },
 ];
+const DAILY_BLITZ_THEME_SWATCHES: Record<DailyBlitzThemeId, { bg: string; ink: string }> = {
+  festival: { bg: '#7C2D12', ink: '#FFF7D6' },
+  'stranger-things': { bg: '#27121C', ink: '#F8FAFC' },
+  'egypt-vault': { bg: '#3B2B12', ink: '#FEF3C7' },
+  'night-beach': { bg: '#082F49', ink: '#ECFEFF' },
+  'knot-lock': { bg: '#292018', ink: '#FDE68A' },
+  'deep-space': { bg: '#111827', ink: '#E0F2FE' },
+  dreamland: { bg: '#4A1D61', ink: '#FDF2F8' },
+};
 const PALETTE = {
   paper: { paper: '#F6F3EC', ink: '#16161A', mute: '#8D8A82', soft: '#E9E5DA', acc: '#FF5A3C', card: '#FFFDF8' },
   ink: { paper: '#111114', ink: '#F1EFE8', mute: '#77756E', soft: '#26262B', acc: '#FF5A3C', card: '#1A1A1F' },
@@ -508,6 +519,10 @@ function AppShellInner() {
         setScreen('multiplayer');
         slide.setValue(0);
         fade.setValue(1);
+      } else if (onboarding.step === 6 && screen !== 'multiplayer') {
+        setScreen('multiplayer');
+        slide.setValue(0);
+        fade.setValue(1);
       }
     }, 0);
     return () => clearTimeout(timer);
@@ -695,18 +710,16 @@ function AppShellInner() {
       placement={showTutorialBarOnTop ? 'top' : 'bottom'}
       onFinishHome={() => {
         onboarding.finishTutorial();
-        setScreen('home');
-        slide.setValue(0);
-        fade.setValue(1);
+        if (screen !== 'multiplayer') {
+          setScreen('multiplayer');
+          slide.setValue(0);
+          fade.setValue(1);
+        }
       }}
       onStartPlaying={() => {
         onboarding.finishTutorial();
-        const currentLv = readProgress().lv;
-        if (currentLv < 2) {
-          patchProgress({ lv: 2 });
-        }
-        const target = Math.max(2, Math.min(currentLv, SOLO_LEVEL_COUNT));
-        play(target, false);
+        setPrev('multiplayer');
+        go('race', 1);
       }}
     />
   );
@@ -764,9 +777,14 @@ function AppShellInner() {
       {screen === 'settings' ? <Settings palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
       {screen === 'game' && daily ? (
         <DailyBlitz
-          key={`daily-blitz-${attempt}`}
+          key={`daily-blitz-${attempt}-${progress.dailyBlitzTheme ?? 'auto'}`}
           palette={palette}
           wide={width >= 1080}
+          previewThemeId={
+            progress.dailyBlitzTheme && progress.dailyBlitzTheme !== 'auto'
+              ? progress.dailyBlitzTheme
+              : undefined
+          }
           onBack={() => go(prev === 'game' ? 'daily' : prev, -1)}
           onComplete={(result) => {
             const reward = dailyChallengeReward(readProgress(), new Date(), result.coinsEarned);
@@ -873,18 +891,10 @@ function AppShellInner() {
           <Pressable
             accessibilityRole="button"
             onPress={() => go('race', 1)}
-            style={[styles.cta, { backgroundColor: palette.acc, marginBottom: 12 }]}
+            style={[styles.cta, { backgroundColor: palette.acc }]}
           >
             <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ 1v1</Text>
             <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Clear your own board as fast as you can</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => go('duel', 1)}
-            style={[styles.cta, { backgroundColor: palette.ink }]}
-          >
-            <Text style={[styles.ctaText, { color: palette.paper }]}>⚔️ Two player</Text>
-            <Text style={{ color: palette.paper, fontWeight: '600', marginTop: 4 }}>Take turns on one shared board</Text>
           </Pressable>
         </View>
       ) : null}
@@ -1818,7 +1828,7 @@ function Home({
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
                 <Text style={{ color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>
-                  {onlineFriendCount > 0 ? `${onlineFriendCount} friend${onlineFriendCount === 1 ? '' : 's'} online · 1v1 or Duel` : '1v1 or Two player'}
+                  {onlineFriendCount > 0 ? `${onlineFriendCount} friend${onlineFriendCount === 1 ? '' : 's'} online · 1v1` : '1v1 Speed Race'}
                 </Text>
               </View>
               <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
@@ -1879,7 +1889,7 @@ function Home({
               <Pressable accessibilityRole="button" accessibilityLabel="Multiplayer" onPress={onRace} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
                 <Text style={styles.tileMark}>👥</Text>
                 <Text style={{ color: onlineFriendCount > 0 ? '#059669' : palette.mute, fontWeight: '800', fontSize: 12 }}>
-                  {onlineFriendCount > 0 ? `${onlineFriendCount} live` : '2'}
+                  {onlineFriendCount > 0 ? `${onlineFriendCount} live` : '1v1'}
                 </Text>
               </Pressable>
             </TutorialTarget>
@@ -2801,6 +2811,80 @@ function Settings({
           })}
         </View>
       </TutorialTarget>
+      <View style={{ height: 1, backgroundColor: palette.soft }} />
+      <View style={{ gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Text style={sectionLabel}>Daily Blitz themes</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Auto daily theme rotation"
+            accessibilityState={{ selected: (progress.dailyBlitzTheme ?? 'auto') === 'auto' }}
+            sfx="option"
+            onPress={() => patchProgress({ dailyBlitzTheme: 'auto' })}
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 99,
+              borderWidth: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? 2 : 1,
+              borderColor: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? palette.acc : palette.soft,
+              backgroundColor: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? palette.ink : palette.paper,
+            }}
+          >
+            <Text
+              style={{
+                color: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? palette.paper : palette.mute,
+                fontWeight: '800',
+                fontSize: 11,
+              }}
+            >
+              {(progress.dailyBlitzTheme ?? 'auto') === 'auto' ? '✓ Auto (Daily)' : 'Auto (Daily)'}
+            </Text>
+          </Pressable>
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {DAILY_BLITZ_THEME_LIST.map((theme) => {
+            const choice: DailyBlitzThemeChoice = progress.dailyBlitzTheme ?? 'auto';
+            const selected = choice === theme.id;
+            const swatch = DAILY_BLITZ_THEME_SWATCHES[theme.id];
+            return (
+              <Pressable
+                key={theme.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${theme.label} Daily Blitz theme`}
+                accessibilityState={{ selected }}
+                sfx="option"
+                onPress={() => patchProgress({ dailyBlitzTheme: theme.id })}
+                style={{
+                  flexGrow: 1,
+                  flexBasis: wide ? '22%' : '30%',
+                  minWidth: 94,
+                  minHeight: 54,
+                  borderRadius: 15,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  backgroundColor: swatch.bg,
+                  borderWidth: selected ? 2.5 : 1,
+                  borderColor: selected ? theme.accent : palette.soft,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 3,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <View style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: theme.accent }} />
+                  {selected ? <SettingsIcon name="check" color={swatch.ink} /> : null}
+                </View>
+                <Text
+                  numberOfLines={1}
+                  style={{ color: swatch.ink, fontWeight: '800', fontSize: 11.5, textAlign: 'center' }}
+                >
+                  {theme.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
       <View style={{ height: 1, backgroundColor: palette.soft }} />
       <View style={{ gap: 8 }}>
         <Text style={sectionLabel}>Seasonal</Text>

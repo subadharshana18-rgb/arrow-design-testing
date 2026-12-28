@@ -1123,7 +1123,7 @@ export function DailyBlitz({
             {tutorialMode ? activeTheme.label : 'Daily Blitz'}
           </Text>
           <Text style={[styles.subtitle, { color: '#FFD166' }]}>
-            {tutorialMode ? 'Follow the tapping hand to try this theme' : `Clear ${DAILY_BLITZ_BOARD_COUNT} arrow boards`}
+            {tutorialMode ? 'Theme preview' : `Clear ${DAILY_BLITZ_BOARD_COUNT} arrow boards`}
           </Text>
         </View>
         {tutorialMode ? (
@@ -1255,10 +1255,12 @@ export function DailyBlitz({
       />
 
       {heartImpact ? <HeartBreakImpact key={heartImpact.id} /> : null}
-      <Text style={[styles.instructions, { color: '#F1F5F9' }]}>
-        Clear paths only. A blocked tap costs a heart and adds 3 seconds.{'\n'}
-        S: 1:30 max · A: 2:00 max · B: 3:00 max · C: after 3:00
-      </Text>
+      {tutorialMode ? null : (
+        <Text style={[styles.instructions, { color: '#F1F5F9' }]}>
+          Clear paths only. A blocked tap costs a heart and adds 3 seconds.{'\n'}
+          S: 1:30 max · A: 2:00 max · B: 3:00 max · C: after 3:00
+        </Text>
+      )}
 
       <LeaveConfirm
         visible={leaveAsk}

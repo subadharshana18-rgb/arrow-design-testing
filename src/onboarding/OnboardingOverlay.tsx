@@ -215,8 +215,8 @@ function captionFor(
   if (step === 4 && !isInsideSettings) return '4/5 Settings · tap the Settings tab';
   if (isInsideSettings) return '4/5 Settings · explore options, next Multiplayer…';
   if (step === 5 && !isInsideMultiplayer) return '5/5 Multiplayer · tap Multiplayer';
-  if (isInsideMultiplayer) return '5/5 Multiplayer · Add Friend is in Two player…';
-  if (step === 6) return 'All done! Opening Level 2…';
+  if (isInsideMultiplayer) return '5/5 Multiplayer · try 1v1 Speed Race…';
+  if (step === 6) return 'All done! Ready for Multiplayer';
   return fallbackTitle;
 }
 
@@ -242,10 +242,10 @@ export function OnboardingBar({
     skipTutorial,
   } = useOnboarding();
   const [autoProgress] = useState(() => new Animated.Value(0));
-  const onStartPlayingRef = useRef(onStartPlaying);
+  const onFinishHomeRef = useRef(onFinishHome);
   useEffect(() => {
-    onStartPlayingRef.current = onStartPlaying;
-  }, [onStartPlaying]);
+    onFinishHomeRef.current = onFinishHome;
+  }, [onFinishHome]);
 
   const isNarrow = width < 640;
   const isShort = height < 520;
@@ -261,7 +261,7 @@ export function OnboardingBar({
         ? step === 0
           ? 3200
           : step === 6
-            ? 1800
+            ? 2200
             : 0
         : 0
     : 0;
@@ -278,7 +278,7 @@ export function OnboardingBar({
     anim.start();
     const timer = setTimeout(() => {
       if (step === 6) {
-        onStartPlayingRef.current();
+        onFinishHomeRef.current();
       } else {
         nextStep();
       }
@@ -323,14 +323,14 @@ export function OnboardingBar({
             onPress={onFinishHome}
             style={[styles.prevPill, isShort && styles.pillShort]}
           >
-            <Text style={[styles.prevText, isShort && styles.pillTextShort]}>Finish</Text>
+            <Text style={[styles.prevText, isShort && styles.pillTextShort]}>Done</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={onStartPlaying}
             style={[styles.nextPill, isShort && styles.pillShort]}
           >
-            <Text style={[styles.nextText, isShort && styles.pillTextShort]}>Start Playing</Text>
+            <Text style={[styles.nextText, isShort && styles.pillTextShort]}>Play 1v1</Text>
           </Pressable>
         </View>
       ) : (
