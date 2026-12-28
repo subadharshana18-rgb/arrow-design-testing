@@ -1234,6 +1234,7 @@ function AppShellInner() {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: canvas }} edges={['top', 'bottom']}>
       {showTutorialBarOnTop ? onboardingBarNode : <OnboardingWelcomeBanner />}
+      <View style={{ flex: 1, width: '100%', position: 'relative' }}>
       <View style={[desk.page, { backgroundColor: canvas }]}>
         <View style={[desk.side, { backgroundColor: palette.paper, borderRightColor: palette.soft }]}>
           <View style={{ gap: 22 }}>
@@ -1385,8 +1386,9 @@ function AppShellInner() {
           />
         </View>
       </View>
-      {showTutorialBarOnTop || showTutorialInlineNextToGrid ? null : onboardingBarNode}
       {onboardingPointersNode}
+      </View>
+      {showTutorialBarOnTop || showTutorialInlineNextToGrid ? null : onboardingBarNode}
       </SafeAreaView>
     );
   }
@@ -1394,6 +1396,7 @@ function AppShellInner() {
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: palette.paper }]} edges={['top', 'bottom']}>
       {showTutorialBarOnTop ? onboardingBarNode : null}
+      <View style={{ flex: 1, width: '100%', alignItems: 'center', position: 'relative' }}>
       <View style={[styles.device, { width: shellWidth, backgroundColor: palette.paper, borderRadius: wide ? 28 : 0 }]}>
         <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>
           {stage}
@@ -1550,8 +1553,9 @@ function AppShellInner() {
           }}
         />
       </View>
-      {showTutorialBarOnTop ? null : onboardingBarNode}
       {onboardingPointersNode}
+      </View>
+      {showTutorialBarOnTop ? null : onboardingBarNode}
     </SafeAreaView>
   );
 }
