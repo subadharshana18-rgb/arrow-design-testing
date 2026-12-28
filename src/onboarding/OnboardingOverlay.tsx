@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { LeaveConfirm } from '../components/LeaveConfirm';
 import { SfxPressable as Pressable } from '../components/SfxPressable';
 import { useOnboarding } from './context';
 import { ONBOARDING_STEPS } from './steps';
@@ -272,6 +273,7 @@ export function OnboardingBar({
     skipTutorial,
   } = useOnboarding();
   const [autoProgress] = useState(() => new Animated.Value(0));
+  const [leavePrompt, setLeavePrompt] = useState<'skip' | 'exit' | null>(null);
   const onStartPlayingRef = useRef(onStartPlaying);
   useEffect(() => {
     onStartPlayingRef.current = onStartPlaying;
@@ -301,7 +303,7 @@ export function OnboardingBar({
   const isInsideRace = step === 5 && currentScreen === 'race';
   const hasSpotlight = activeSpotlightFor(step, currentScreen, multiplayerSubStep) !== null;
 
-  const autoAdvanceMs = active && !pauseAuto
+  const autoAdvanceMs = active && !pauseAuto && !leavePrompt
     ? isInsideSettings
       ? 4000
       : isInsideMultiplayer
@@ -412,7 +414,7 @@ export function OnboardingBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Skip Tutorial"
-            onPress={skipTutorial}
+            onPress={() => setLeavePrompt('skip')}
             hitSlop={6}
             style={[styles.skipPill, isShort && styles.pillShort]}
           >
@@ -421,7 +423,7 @@ export function OnboardingBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Exit tutorial and pause"
-            onPress={exitAndPause}
+            onPress={() => setLeavePrompt('exit')}
             hitSlop={6}
             style={[styles.exitPill, isShort && styles.pillShort]}
           >
@@ -448,6 +450,24 @@ export function OnboardingBar({
     </View>
   ) : null;
 
+  const leaveConfirmModal = (
+    <LeaveConfirm
+      visible={leavePrompt !== null}
+      detail={
+        leavePrompt === 'skip'
+          ? 'Skip the rest of the tutorial?'
+          : 'Pause the tutorial and return later?'
+      }
+      onLeave={() => {
+        const action = leavePrompt;
+        setLeavePrompt(null);
+        if (action === 'skip') skipTutorial();
+        else if (action === 'exit') exitAndPause();
+      }}
+      onCancel={() => setLeavePrompt(null)}
+    />
+  );
+
   if (step === 0 && !isBottom) {
     return (
       <View style={[styles.barRoot, styles.barRootTop, styles.welcomeHero, isShort && styles.welcomeHeroShort]}>
@@ -462,6 +482,7 @@ export function OnboardingBar({
         </Text>
         {controls}
         {progressLine}
+        {leaveConfirmModal}
       </View>
     );
   }
@@ -478,6 +499,7 @@ export function OnboardingBar({
           {controls}
         </View>
         {isBottom ? null : progressLine}
+        {leaveConfirmModal}
       </View>
     );
   }
@@ -492,6 +514,7 @@ export function OnboardingBar({
         {controls}
       </View>
       {isBottom ? null : progressLine}
+      {leaveConfirmModal}
     </View>
   );
 }
@@ -537,6 +560,7 @@ export function OnboardingGridRowBar({
   isDailyGame: boolean;
 }) {
   const { active, step, canGoNext, exitAndPause, skipTutorial } = useOnboarding();
+  const [leavePrompt, setLeavePrompt] = useState<'skip' | 'exit' | null>(null);
   if (!active || step === 6) return null;
   const meta = ONBOARDING_STEPS[step];
   const captionText = captionFor(step, canGoNext, currentScreen, isDailyGame, meta.title);
@@ -554,7 +578,7 @@ export function OnboardingGridRowBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Skip Tutorial"
-            onPress={skipTutorial}
+            onPress={() => setLeavePrompt('skip')}
             hitSlop={6}
             style={styles.skipPill}
           >
@@ -563,7 +587,7 @@ export function OnboardingGridRowBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Exit tutorial and pause"
-            onPress={exitAndPause}
+            onPress={() => setLeavePrompt('exit')}
             hitSlop={6}
             style={styles.exitPill}
           >
@@ -571,6 +595,21 @@ export function OnboardingGridRowBar({
           </Pressable>
         </View>
       </View>
+      <LeaveConfirm
+        visible={leavePrompt !== null}
+        detail={
+          leavePrompt === 'skip'
+            ? 'Skip the rest of the tutorial?'
+            : 'Pause the tutorial and return later?'
+        }
+        onLeave={() => {
+          const action = leavePrompt;
+          setLeavePrompt(null);
+          if (action === 'skip') skipTutorial();
+          else if (action === 'exit') exitAndPause();
+        }}
+        onCancel={() => setLeavePrompt(null)}
+      />
     </View>
   );
 }
@@ -631,19 +670,6 @@ export function OnboardingPointers({
   const activeTargetId = activeSpotlightFor(step, currentScreen, multiplayerSubStep);
   const rawSpotlightRect = activeTargetId ? targetRects[activeTargetId] ?? null : null;
 
-  // During Welcome (0) and Done (6), block all stray app taps while OnboardingBar (Skip/Exit/Level 2) stays interactive.
-  if (step === 0 || step === 6) {
-    return (
-      <View ref={layerRef} onLayout={measureLayer} pointerEvents="box-none" style={styles.pointersLayer}>
-        <View
-          accessibilityLabel="Tutorial active — use Skip or Exit to stop"
-          pointerEvents="auto"
-          style={StyleSheet.absoluteFill}
-        />
-      </View>
-    );
-  }
-
   if (!rawSpotlightRect) return null;
 
   const spotlightRect: OnboardingRect = {
@@ -652,12 +678,6 @@ export function OnboardingPointers({
     width: rawSpotlightRect.width,
     height: rawSpotlightRect.height,
   };
-  const holePad = 4;
-  const holeLeft = Math.max(0, spotlightRect.x - holePad);
-  const holeTop = Math.max(0, spotlightRect.y - holePad);
-  const holeRight = spotlightRect.x + spotlightRect.width + holePad;
-  const holeBottom = spotlightRect.y + spotlightRect.height + holePad;
-  const holeHeight = Math.max(0, holeBottom - holeTop);
 
   const roomRight = width - (spotlightRect.x + spotlightRect.width);
   const roomLeft = spotlightRect.x;
@@ -723,12 +743,7 @@ export function OnboardingPointers({
   const hideGlowFrame = activeTargetId === 'settings-theme';
 
   return (
-    <View ref={layerRef} onLayout={measureLayer} pointerEvents="box-none" style={styles.pointersLayer}>
-      {/* Four invisible blockers lock all stray taps except the spotlighted target (and Skip/Exit in OnboardingBar above). */}
-      <View pointerEvents="auto" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: holeTop }} />
-      <View pointerEvents="auto" style={{ position: 'absolute', left: 0, right: 0, top: holeBottom, bottom: 0 }} />
-      <View pointerEvents="auto" style={{ position: 'absolute', left: 0, top: holeTop, width: holeLeft, height: holeHeight }} />
-      <View pointerEvents="auto" style={{ position: 'absolute', left: holeRight, top: holeTop, right: 0, height: holeHeight }} />
+    <View ref={layerRef} onLayout={measureLayer} pointerEvents="none" style={styles.pointersLayer}>
       {hideGlowFrame ? null : <GlowFrame rect={spotlightRect} />}
       <View pointerEvents="none" style={[styles.pointerWrap, pointerStyle]}>
         <AnimatedHandPointer direction={pointerDirection} large={!isShort} compact={isShort} />

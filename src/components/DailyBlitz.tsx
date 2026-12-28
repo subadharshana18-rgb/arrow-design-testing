@@ -958,11 +958,7 @@ export function DailyBlitz({
   }
 
   function requestBack() {
-    if (tutorialMode) {
-      onBack();
-      return;
-    }
-    if (result) {
+    if (result && !tutorialMode) {
       onContinue();
       return;
     }
@@ -978,13 +974,12 @@ export function DailyBlitz({
   }
 
   useEffect(() => {
-    if (tutorialMode) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (leaveAsk) {
         setLeaveAsk(false);
         return true;
       }
-      if (result) onContinue();
+      if (result && !tutorialMode) onContinue();
       else setLeaveAsk(true);
       return true;
     });
@@ -1286,7 +1281,11 @@ export function DailyBlitz({
         cardColor={palette.card}
         inkColor={palette.ink}
         softColor={palette.soft}
-        detail="Your current Daily Blitz run will not be saved."
+        detail={
+          tutorialMode
+            ? 'Leave this tutorial step?'
+            : 'Your current Daily Blitz run will not be saved.'
+        }
         onLeave={confirmLeave}
         onCancel={() => setLeaveAsk(false)}
       />
