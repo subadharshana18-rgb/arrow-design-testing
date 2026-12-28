@@ -586,14 +586,38 @@ export function OnboardingPointers({
 }: PointerProps) {
   const { width, height } = useWindowDimensions();
   const { active, step, targetRects, measureAllTargets } = useOnboarding();
+  const layerRef = useRef<View>(null);
+  const [layerOffset, setLayerOffset] = useState({ x: 0, y: 0 });
+
+  const measureLayer = () => {
+    layerRef.current?.measureInWindow?.((lx, ly) => {
+      if (Number.isFinite(lx) && Number.isFinite(ly)) {
+        setLayerOffset((prev) =>
+          Math.abs(prev.x - lx) < 1 && Math.abs(prev.y - ly) < 1 ? prev : { x: lx, y: ly },
+        );
+      }
+    });
+  };
 
   useEffect(() => {
     if (!active) return;
     const timers = [
-      setTimeout(measureAllTargets, 60),
-      setTimeout(measureAllTargets, 260),
-      setTimeout(measureAllTargets, 600),
-      setTimeout(measureAllTargets, 960),
+      setTimeout(() => {
+        measureLayer();
+        measureAllTargets();
+      }, 60),
+      setTimeout(() => {
+        measureLayer();
+        measureAllTargets();
+      }, 260),
+      setTimeout(() => {
+        measureLayer();
+        measureAllTargets();
+      }, 600),
+      setTimeout(() => {
+        measureLayer();
+        measureAllTargets();
+      }, 960),
     ];
     return () => {
       timers.forEach((t) => clearTimeout(t));
@@ -605,9 +629,35 @@ export function OnboardingPointers({
   const isDesktop = width >= 768;
   const isShort = height < 520;
   const activeTargetId = activeSpotlightFor(step, currentScreen, multiplayerSubStep);
-  const spotlightRect = activeTargetId ? targetRects[activeTargetId] ?? null : null;
+  const rawSpotlightRect = activeTargetId ? targetRects[activeTargetId] ?? null : null;
 
-  if (!spotlightRect) return null;
+  // During Welcome (0) and Done (6), block all stray app taps while OnboardingBar (Skip/Exit/Level 2) stays interactive.
+  if (step === 0 || step === 6) {
+    return (
+      <View ref={layerRef} onLayout={measureLayer} pointerEvents="box-none" style={styles.pointersLayer}>
+        <View
+          accessibilityLabel="Tutorial active — use Skip or Exit to stop"
+          pointerEvents="auto"
+          style={StyleSheet.absoluteFill}
+        />
+      </View>
+    );
+  }
+
+  if (!rawSpotlightRect) return null;
+
+  const spotlightRect: OnboardingRect = {
+    x: rawSpotlightRect.x - layerOffset.x,
+    y: rawSpotlightRect.y - layerOffset.y,
+    width: rawSpotlightRect.width,
+    height: rawSpotlightRect.height,
+  };
+  const holePad = 4;
+  const holeLeft = Math.max(0, spotlightRect.x - holePad);
+  const holeTop = Math.max(0, spotlightRect.y - holePad);
+  const holeRight = spotlightRect.x + spotlightRect.width + holePad;
+  const holeBottom = spotlightRect.y + spotlightRect.height + holePad;
+  const holeHeight = Math.max(0, holeBottom - holeTop);
 
   const roomRight = width - (spotlightRect.x + spotlightRect.width);
   const roomLeft = spotlightRect.x;
@@ -673,7 +723,12 @@ export function OnboardingPointers({
   const hideGlowFrame = activeTargetId === 'settings-theme';
 
   return (
-    <View pointerEvents="none" style={styles.pointersLayer}>
+    <View ref={layerRef} onLayout={measureLayer} pointerEvents="box-none" style={styles.pointersLayer}>
+      {/* Four invisible blockers lock all stray taps except the spotlighted target (and Skip/Exit in OnboardingBar above). */}
+      <View pointerEvents="auto" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: holeTop }} />
+      <View pointerEvents="auto" style={{ position: 'absolute', left: 0, right: 0, top: holeBottom, bottom: 0 }} />
+      <View pointerEvents="auto" style={{ position: 'absolute', left: 0, top: holeTop, width: holeLeft, height: holeHeight }} />
+      <View pointerEvents="auto" style={{ position: 'absolute', left: holeRight, top: holeTop, right: 0, height: holeHeight }} />
       {hideGlowFrame ? null : <GlowFrame rect={spotlightRect} />}
       <View pointerEvents="none" style={[styles.pointerWrap, pointerStyle]}>
         <AnimatedHandPointer direction={pointerDirection} large={!isShort} compact={isShort} />

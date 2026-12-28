@@ -336,6 +336,7 @@ function AppShellInner() {
   const [showStreakEarned, setShowStreakEarned] = useState(false);
   const [winRewardCoins, setWinRewardCoins] = useState(0);
   const [exitAsk, setExitAsk] = useState(false);
+  const [tabLeaveAsk, setTabLeaveAsk] = useState(false);
   const [hubLeaveAsk, setHubLeaveAsk] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [referOpen, setReferOpen] = useState(false);
@@ -580,15 +581,23 @@ function AppShellInner() {
   useEffect(() => {
     if (!TAB_ROOTS.includes(screen)) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (exitAsk) {
-        setExitAsk(false);
+      if (screen === 'home') {
+        if (exitAsk) {
+          setExitAsk(false);
+          return true;
+        }
+        setExitAsk(true);
         return true;
       }
-      setExitAsk(true);
+      if (tabLeaveAsk) {
+        setTabLeaveAsk(false);
+        return true;
+      }
+      setTabLeaveAsk(true);
       return true;
     });
     return () => sub.remove();
-  }, [screen, exitAsk]);
+  }, [screen, exitAsk, tabLeaveAsk]);
 
   useEffect(() => {
     if (screen !== 'multiplayer') return;
@@ -1323,6 +1332,18 @@ function AppShellInner() {
             onCancel={() => setExitAsk(false)}
           />
           <LeaveConfirm
+            visible={tabLeaveAsk}
+            cardColor={palette.card}
+            inkColor={palette.ink}
+            softColor={palette.soft}
+            detail="Return to the home screen."
+            onLeave={() => {
+              setTabLeaveAsk(false);
+              go('home', -1);
+            }}
+            onCancel={() => setTabLeaveAsk(false)}
+          />
+          <LeaveConfirm
             visible={hubLeaveAsk}
             cardColor={palette.card}
             inkColor={palette.ink}
@@ -1475,6 +1496,18 @@ function AppShellInner() {
             BackHandler.exitApp();
           }}
           onCancel={() => setExitAsk(false)}
+        />
+        <LeaveConfirm
+          visible={tabLeaveAsk}
+          cardColor={palette.card}
+          inkColor={palette.ink}
+          softColor={palette.soft}
+          detail="Return to the home screen."
+          onLeave={() => {
+            setTabLeaveAsk(false);
+            go('home', -1);
+          }}
+          onCancel={() => setTabLeaveAsk(false)}
         />
         <LeaveConfirm
           visible={hubLeaveAsk}
