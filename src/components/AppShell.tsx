@@ -559,7 +559,7 @@ function AppShellInner() {
     setExitAsk(false);
     setTabLeaveAsk(false);
     setHubLeaveAsk(false);
-    onboarding.exitAndPause();
+    onboarding.skipTutorial();
     setScreen('home');
     slide.setValue(0);
     fade.setValue(1);
@@ -1075,6 +1075,7 @@ function AppShellInner() {
           daily={daily}
           attempt={attempt}
           worldTheme={progress.worldTheme}
+          tutorialMode={onboarding.active}
           hints={progress.hints}
           erasers={progress.erasers}
           inlineTutorialBar={
@@ -1360,7 +1361,7 @@ function AppShellInner() {
             softColor={palette.soft}
             detail={
               onboarding.active
-                ? 'Leave the tutorial? You can resume later from Home.'
+                ? 'Leave the tutorial?'
                 : 'This will close the app.'
             }
             onLeave={() => {
@@ -1377,7 +1378,7 @@ function AppShellInner() {
             softColor={palette.soft}
             detail={
               onboarding.active
-                ? 'Leave the tutorial? You can resume later from Home.'
+                ? 'Leave the tutorial?'
                 : 'Return to the home screen.'
             }
             onLeave={() => {
@@ -1394,7 +1395,7 @@ function AppShellInner() {
             softColor={palette.soft}
             detail={
               onboarding.active
-                ? 'Leave the tutorial? You can resume later from Home.'
+                ? 'Leave the tutorial?'
                 : undefined
             }
             onLeave={() => {
@@ -1546,7 +1547,7 @@ function AppShellInner() {
           softColor={palette.soft}
           detail={
             onboarding.active
-              ? 'Leave the tutorial? You can resume later from Home.'
+              ? 'Leave the tutorial?'
               : 'This will close the app.'
           }
           onLeave={() => {
@@ -1563,7 +1564,7 @@ function AppShellInner() {
           softColor={palette.soft}
           detail={
             onboarding.active
-              ? 'Leave the tutorial? You can resume later from Home.'
+              ? 'Leave the tutorial?'
               : 'Return to the home screen.'
           }
           onLeave={() => {
@@ -1580,7 +1581,7 @@ function AppShellInner() {
           softColor={palette.soft}
           detail={
             onboarding.active
-              ? 'Leave the tutorial? You can resume later from Home.'
+              ? 'Leave the tutorial?'
               : undefined
           }
           onLeave={() => {
@@ -4945,6 +4946,7 @@ function Game({
   daily,
   attempt,
   worldTheme,
+  tutorialMode = false,
   hints,
   erasers,
   inlineTutorialBar,
@@ -4961,6 +4963,7 @@ function Game({
   daily: boolean;
   attempt: number;
   worldTheme: boolean;
+  tutorialMode?: boolean;
   hints: number;
   erasers: number;
   inlineTutorialBar?: ReactNode;
@@ -5200,6 +5203,7 @@ function Game({
       cardColor={palette.card}
       inkColor={palette.ink}
       softColor={palette.soft}
+      detail={tutorialMode ? 'Leave the tutorial?' : undefined}
       onLeave={() => {
         setLeaveAsk(false);
         onBack();

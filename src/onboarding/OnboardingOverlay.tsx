@@ -272,7 +272,6 @@ export function OnboardingBar({
     canGoNext,
     nextStep,
     prevStep,
-    exitAndPause,
     skipTutorial,
   } = useOnboarding();
   const [autoProgress] = useState(() => new Animated.Value(0));
@@ -456,19 +455,11 @@ export function OnboardingBar({
   const leaveConfirmModal = (
     <LeaveConfirm
       visible={leavePrompt !== null}
-      detail={
-        leavePrompt === 'skip'
-          ? 'Skip the rest of the tutorial?'
-          : 'Leave the tutorial? You can resume later from Home.'
-      }
+      detail="Leave the tutorial?"
       onLeave={() => {
-        const action = leavePrompt;
         setLeavePrompt(null);
-        if (action === 'skip') skipTutorial();
-        else if (action === 'exit') {
-          if (onExitToHome) onExitToHome();
-          else exitAndPause();
-        }
+        if (onExitToHome) onExitToHome();
+        else skipTutorial();
       }}
       onCancel={() => setLeavePrompt(null)}
     />
@@ -567,7 +558,7 @@ export function OnboardingGridRowBar({
   isDailyGame: boolean;
   onExitToHome?: () => void;
 }) {
-  const { active, step, canGoNext, exitAndPause, skipTutorial } = useOnboarding();
+  const { active, step, canGoNext, skipTutorial } = useOnboarding();
   const [leavePrompt, setLeavePrompt] = useState<'skip' | 'exit' | null>(null);
   if (!active || step === 6) return null;
   const meta = ONBOARDING_STEPS[step];
@@ -605,19 +596,11 @@ export function OnboardingGridRowBar({
       </View>
       <LeaveConfirm
         visible={leavePrompt !== null}
-        detail={
-          leavePrompt === 'skip'
-            ? 'Skip the rest of the tutorial?'
-            : 'Leave the tutorial? You can resume later from Home.'
-        }
+        detail="Leave the tutorial?"
         onLeave={() => {
-          const action = leavePrompt;
           setLeavePrompt(null);
-          if (action === 'skip') skipTutorial();
-          else if (action === 'exit') {
-            if (onExitToHome) onExitToHome();
-            else exitAndPause();
-          }
+          if (onExitToHome) onExitToHome();
+          else skipTutorial();
         }}
         onCancel={() => setLeavePrompt(null)}
       />
