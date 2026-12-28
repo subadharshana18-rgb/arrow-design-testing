@@ -207,11 +207,13 @@ const DAILY_BLITZ_THEME_SWATCHES: Record<
 
 function DailyBlitzThemeCard({
   theme,
+  palette,
   selected = false,
   wide = false,
   onPress,
 }: {
   theme: (typeof DAILY_BLITZ_THEME_LIST)[number];
+  palette: (typeof PALETTE)['paper'];
   selected?: boolean;
   wide?: boolean;
   onPress: () => void;
@@ -226,59 +228,56 @@ function DailyBlitzThemeCard({
       onPress={onPress}
       style={{
         flexGrow: 1,
-        flexBasis: wide ? '46%' : '100%',
-        minWidth: wide ? 210 : undefined,
-        minHeight: 68,
-        borderRadius: 18,
-        paddingHorizontal: 13,
-        paddingVertical: 11,
-        backgroundColor: meta.bg,
-        borderWidth: selected ? 2.5 : 1.5,
-        borderColor: selected ? theme.accent : meta.rim,
-        flexDirection: 'row',
+        flexBasis: wide ? '22%' : '30%',
+        minWidth: 96,
+        minHeight: 74,
+        borderRadius: 16,
+        paddingHorizontal: 10,
+        paddingVertical: 10,
+        backgroundColor: palette.paper,
+        borderWidth: selected ? 2 : 1,
+        borderColor: selected ? palette.acc : palette.soft,
         alignItems: 'center',
-        gap: 11,
-        shadowColor: '#000',
-        shadowOpacity: 0.14,
-        shadowRadius: 8,
-        shadowOffset: { width: 0, height: 3 },
-        elevation: 2,
+        justifyContent: 'center',
+        gap: 5,
       }}
     >
       <View
         style={{
-          width: 42,
-          height: 42,
-          borderRadius: 13,
-          backgroundColor: 'rgba(255,255,255,0.12)',
+          width: 32,
+          height: 32,
+          borderRadius: 10,
+          backgroundColor: `${theme.accent}24`,
           borderWidth: 1,
-          borderColor: meta.rim,
+          borderColor: `${theme.accent}66`,
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Text style={{ fontSize: 20 }}>{meta.icon}</Text>
+        <Text style={{ fontSize: 16 }}>{meta.icon}</Text>
       </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-          <Text numberOfLines={1} style={{ color: meta.ink, fontWeight: '800', fontSize: 14, flexShrink: 1 }}>
-            {theme.label}
-          </Text>
-          {selected ? <SettingsIcon name="check" color={theme.accent} /> : null}
-        </View>
-        <Text numberOfLines={1} style={{ color: meta.ink, opacity: 0.78, fontWeight: '600', fontSize: 11.5 }}>
-          {meta.tagline}
-        </Text>
-      </View>
-      <View
+      <Text
+        numberOfLines={1}
         style={{
-          paddingHorizontal: 11,
-          paddingVertical: 6,
-          borderRadius: 999,
-          backgroundColor: theme.accent,
+          color: palette.ink,
+          fontWeight: '800',
+          fontSize: 11.5,
+          textAlign: 'center',
         }}
       >
-        <Text style={{ color: '#111827', fontWeight: '900', fontSize: 11.5 }}>Play →</Text>
+        {theme.label}
+      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+        {selected ? <SettingsIcon name="check" color={palette.acc} /> : null}
+        <Text
+          style={{
+            color: selected ? palette.acc : palette.mute,
+            fontWeight: '700',
+            fontSize: 10,
+          }}
+        >
+          {selected ? 'Active' : 'Play'}
+        </Text>
       </View>
     </Pressable>
   );
@@ -333,6 +332,8 @@ function AppShellInner() {
   const [daily, setDaily] = useState(false);
   const [dailyThemeOverride, setDailyThemeOverride] = useState<DailyBlitzThemeId | null>(null);
   const [mpSubStep, setMpSubStep] = useState<'1v1' | 'friends'>('1v1');
+  const visitedMp1v1Ref = useRef(false);
+  const visitedMpFriendsRef = useRef(false);
   const [toast, setToast] = useState('');
   const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
   const [resultStars, setResultStars] = useState(3);
@@ -754,11 +755,21 @@ function AppShellInner() {
 
   function playDuel() {
     if (onboarding.active && onboarding.step === 5) {
+      visitedMp1v1Ref.current = false;
+      visitedMpFriendsRef.current = false;
       setMpSubStep('1v1');
       onboarding.markMultiplayerEntered();
     }
     setPrev(screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? prev : screen);
     go('multiplayer', 1);
+  }
+
+  function closeFriendsModal() {
+    setFriendsOpen(false);
+    if (onboarding.active && onboarding.step === 5 && visitedMpFriendsRef.current) {
+      visitedMpFriendsRef.current = false;
+      onboarding.goToStep(6);
+    }
   }
 
   useEffect(() => {
@@ -1042,7 +1053,13 @@ function AppShellInner() {
           <TutorialTarget id="multiplayer-1v1" style={{ marginBottom: 12 }}>
             <Pressable
               accessibilityRole="button"
-              onPress={() => go('race', 1)}
+              onPress={() => {
+                if (onboarding.active && onboarding.step === 5 && mpSubStep === '1v1') {
+                  visitedMp1v1Ref.current = true;
+                }
+                setPrev('multiplayer');
+                go('race', 1);
+              }}
               style={[styles.cta, { backgroundColor: palette.acc }]}
             >
               <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ 1v1</Text>
@@ -1054,7 +1071,12 @@ function AppShellInner() {
               accessibilityRole="button"
               accessibilityLabel="Add Friend"
               sfx="option"
-              onPress={() => setFriendsOpen(true)}
+              onPress={() => {
+                if (onboarding.active && onboarding.step === 5 && mpSubStep === 'friends') {
+                  visitedMpFriendsRef.current = true;
+                }
+                setFriendsOpen(true);
+              }}
               style={[
                 styles.cta,
                 {
@@ -1103,7 +1125,20 @@ function AppShellInner() {
           pendingSocialCount={liveRequestBadge}
         />
       ) : null}
-      {screen === 'race' ? <SpeedRace palette={palette} onBack={() => go(prev, -1)} /> : null}
+      {screen === 'race' ? (
+        <SpeedRace
+          palette={palette}
+          onBack={() => {
+            if (onboarding.active && onboarding.step === 5 && visitedMp1v1Ref.current) {
+              visitedMp1v1Ref.current = false;
+              setMpSubStep('friends');
+              go('multiplayer', -1);
+              return;
+            }
+            go(prev, -1);
+          }}
+        />
+      ) : null}
     </>
   );
 
@@ -1243,7 +1278,7 @@ function AppShellInner() {
             userId={user?.id}
             user={user}
             palette={palette}
-            onClose={() => setFriendsOpen(false)}
+            onClose={closeFriendsModal}
             onToast={showToast}
             onChallengeFriend={handleChallengeFriend}
             onAcceptMatchInvite={(inv) => joinInviteRoom(inv.code)}
@@ -1400,7 +1435,7 @@ function AppShellInner() {
           userId={user?.id}
           user={user}
           palette={palette}
-          onClose={() => setFriendsOpen(false)}
+          onClose={closeFriendsModal}
           onToast={showToast}
           onChallengeFriend={handleChallengeFriend}
           onAcceptMatchInvite={(inv) => joinInviteRoom(inv.code)}
@@ -2267,11 +2302,13 @@ function Daily({
       <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 16 }}>
         Play all 7 Daily Blitz games
       </Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {DAILY_BLITZ_THEME_LIST.map((theme) => (
           <DailyBlitzThemeCard
             key={theme.id}
             theme={theme}
+            palette={palette}
+            selected={progress.dailyBlitzTheme === theme.id}
             wide={wide}
             onPress={() => onPlayTheme(theme.id)}
           />
@@ -2353,9 +2390,7 @@ function Daily({
               style={[
                 styles.cta,
                 {
-                  backgroundColor: done ? 'rgba(255,255,255,0.2)' : activeDailyMeta.bg,
-                  borderWidth: done ? 0 : 1.5,
-                  borderColor: activeDailyTheme.accent,
+                  backgroundColor: done ? 'rgba(255,255,255,0.2)' : palette.acc,
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -2363,13 +2398,13 @@ function Daily({
                 },
               ]}
             >
-              <Text style={{ fontSize: 20 }}>{done ? '✓' : activeDailyMeta.icon}</Text>
+              <Text style={{ fontSize: 19 }}>{done ? '✓' : activeDailyMeta.icon}</Text>
               <View style={{ alignItems: 'flex-start' }}>
                 <Text style={[styles.ctaText, { color: '#fff', fontSize: 15.5 }]}>
                   {done ? 'Done for today' : `Play ${activeDailyTheme.label}`}
                 </Text>
                 {done ? null : (
-                  <Text style={{ color: activeDailyTheme.accent, fontWeight: '700', fontSize: 11.5 }}>
+                  <Text style={{ color: 'rgba(255,255,255,0.88)', fontWeight: '700', fontSize: 11.5 }}>
                     Daily Blitz · {activeDailyMeta.tagline}
                   </Text>
                 )}
@@ -2439,10 +2474,8 @@ function Daily({
         style={[
           styles.cta,
           {
-            backgroundColor: done ? palette.ink : activeDailyMeta.bg,
+            backgroundColor: done ? palette.ink : palette.acc,
             opacity: done ? 0.45 : 1,
-            borderWidth: done ? 0 : 1.5,
-            borderColor: activeDailyTheme.accent,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
@@ -2450,13 +2483,13 @@ function Daily({
           },
         ]}
       >
-        <Text style={{ fontSize: 20 }}>{done ? '✓' : activeDailyMeta.icon}</Text>
+        <Text style={{ fontSize: 19 }}>{done ? '✓' : activeDailyMeta.icon}</Text>
         <View style={{ alignItems: 'flex-start' }}>
           <Text style={[styles.ctaText, { color: '#fff', fontSize: 15.5 }]}>
             {done ? 'Done for today' : `Play ${activeDailyTheme.label}`}
           </Text>
           {done ? null : (
-            <Text style={{ color: activeDailyTheme.accent, fontWeight: '700', fontSize: 11.5 }}>
+            <Text style={{ color: 'rgba(255,255,255,0.88)', fontWeight: '700', fontSize: 11.5 }}>
               Daily Blitz · {activeDailyMeta.tagline}
             </Text>
           )}
@@ -3120,7 +3153,7 @@ function Settings({
             </Text>
           </Pressable>
         </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {DAILY_BLITZ_THEME_LIST.map((theme) => {
             const choice: DailyBlitzThemeChoice = progress.dailyBlitzTheme ?? 'auto';
             const selected = choice === theme.id;
@@ -3128,6 +3161,7 @@ function Settings({
               <DailyBlitzThemeCard
                 key={theme.id}
                 theme={theme}
+                palette={palette}
                 selected={selected}
                 wide={wide}
                 onPress={() => {

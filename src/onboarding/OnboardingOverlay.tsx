@@ -225,10 +225,13 @@ function captionFor(
   if (step === 4 && !isInsideSettings) return '4/5 Settings · tap the Settings tab';
   if (isInsideSettings) return '4/5 Settings · Daily Blitz themes, next Multiplayer…';
   if (step === 5 && !isInsideMultiplayer) return '5/5 Multiplayer · tap Multiplayer';
+  if (step === 5 && currentScreen === 'race') {
+    return '5/5 1v1 · tap ← Back to see Add Friend';
+  }
   if (isInsideMultiplayer) {
     return multiplayerSubStep === '1v1'
-      ? '5/5 Multiplayer · 1v1 races live against players'
-      : '5/5 Multiplayer · Add Friend to invite & play';
+      ? '5/5 Multiplayer · tap 1v1 to explore'
+      : '5/5 Multiplayer · tap Add Friend to explore';
   }
   if (step === 6) return 'All done! Opening Level 2…';
   return fallbackTitle;
@@ -271,21 +274,18 @@ export function OnboardingBar({
   const isShort = height < 520;
   const isBottom = placement === 'bottom';
   const isInsideSettings = step === 4 && currentScreen === 'settings';
-  const isInsideMultiplayer = step === 5 && currentScreen === 'multiplayer';
   const hasSpotlight = activeSpotlightFor(step, currentScreen, multiplayerSubStep) !== null;
 
   const autoAdvanceMs = active
     ? isInsideSettings
       ? 4000
-      : isInsideMultiplayer
-        ? 3000
-        : !hasSpotlight
-          ? step === 0
-            ? 3200
-            : step === 6
-              ? 2200
-              : 0
-          : 0
+      : !hasSpotlight
+        ? step === 0
+          ? 3200
+          : step === 6
+            ? 2200
+            : 0
+        : 0
     : 0;
 
   useEffect(() => {
@@ -301,8 +301,6 @@ export function OnboardingBar({
     const timer = setTimeout(() => {
       if (step === 6) {
         onStartPlayingRef.current();
-      } else if (isInsideMultiplayer && multiplayerSubStep === '1v1' && onMpChangeRef.current) {
-        onMpChangeRef.current('friends');
       } else {
         nextStep();
       }
@@ -311,7 +309,7 @@ export function OnboardingBar({
       anim.stop();
       clearTimeout(timer);
     };
-  }, [autoAdvanceMs, autoProgress, isInsideMultiplayer, multiplayerSubStep, nextStep, step, currentScreen]);
+  }, [autoAdvanceMs, autoProgress, nextStep, step, currentScreen]);
 
   if (!active) return null;
 
