@@ -830,6 +830,7 @@ export function SpeedRace({
                   onClear={clearArrow}
                   onMiss={raceMiss}
                   clearOnTap="start"
+                  departPace="fast"
                   deferQueuedTap
                   touchBoost={1.25}
                   tapSlop={36}

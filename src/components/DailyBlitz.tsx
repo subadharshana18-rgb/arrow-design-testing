@@ -29,7 +29,7 @@ import {
 import { makeDailyBlitzLevel, makeLevel } from '../game/generate';
 import { freeArrows, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
-import { playSfx, startDreamAmbient, stopDreamAmbient } from '../audio/sfx';
+import { playSfx, setSuppressDefaultSfx, startDreamAmbient, stopDreamAmbient } from '../audio/sfx';
 
 import {
   playBulbShatterAudio,
@@ -596,17 +596,31 @@ export function DailyBlitz({
   }, [boardBox.x, boardBox.y, boardIndex, boardH, boardW, height, isLastBoard, runKey, stageH, stageW, tutorialMode, width]);
 
   useEffect(() => {
+    const stopOtherAmbients = () => {
+      stopDreamAmbient();
+      DAILY_THEME_ROTATION.forEach((theme) => {
+        if (theme.stopAmbient) void theme.stopAmbient();
+      });
+    };
+
     activeRef.current = true;
     startedAtRef.current = Date.now();
+    // Silence default app sounds and any leftover theme ambient so only this theme's sound plays.
+    setSuppressDefaultSfx(true);
+    stopOtherAmbients();
+
     if (!tutorialMode) {
-      playSfx('start');
-      if (activeTheme.startAmbient) {
+      if (activeTheme.id === 'dreamland') {
+        startDreamAmbient();
+      } else if (activeTheme.startAmbient) {
         void activeTheme.startAmbient();
       }
     }
     if (tutorialMode) {
       return () => {
         activeRef.current = false;
+        stopOtherAmbients();
+        setSuppressDefaultSfx(false);
       };
     }
     const timer = setInterval(() => {
@@ -615,24 +629,10 @@ export function DailyBlitz({
     return () => {
       activeRef.current = false;
       clearInterval(timer);
-      if (activeTheme.stopAmbient) {
-        void activeTheme.stopAmbient();
-      }
+      stopOtherAmbients();
+      setSuppressDefaultSfx(false);
     };
   }, [activeTheme, runKey, tutorialMode]);
-
-  useEffect(() => {
-    if (tutorialMode) {
-      stopDreamAmbient();
-      return undefined;
-    }
-    if (activeTheme.id === 'dreamland') {
-      startDreamAmbient();
-      return () => stopDreamAmbient();
-    }
-    stopDreamAmbient();
-    return undefined;
-  }, [activeTheme.id, tutorialMode]);
 
   useEffect(
     () => () => {
@@ -655,7 +655,6 @@ export function DailyBlitz({
       celebration.setValue(0);
       return;
     }
-    if (result.completed) playSfx('start');
     const animation = Animated.spring(celebration, {
       toValue: 1,
       useNativeDriver: nativeDriver,

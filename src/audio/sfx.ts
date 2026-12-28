@@ -42,6 +42,22 @@ const players = new Map<SfxName, AudioPlayer>();
 let ready: Promise<void> | null = null;
 let modeReady = false;
 let dreamAmbientPlaying = false;
+let suppressDefaultSfx = false;
+
+const DEFAULT_APP_SFX: ReadonlySet<SfxName> = new Set([
+  'click',
+  'option',
+  'move',
+  'bump',
+  'heartBreak',
+  'popup',
+  'start',
+]);
+
+/** When a Daily Blitz theme is open, mute default app SFX so only the theme's own audio plays. */
+export function setSuppressDefaultSfx(next: boolean) {
+  suppressDefaultSfx = next;
+}
 
 async function ensureMode() {
   if (modeReady) return;
@@ -85,7 +101,7 @@ export function initSfx() {
 }
 
 export function playArrowSlide(kind: 'self' | 'opponent') {
-  if (!readProgress().snd) return;
+  if (!readProgress().snd || suppressDefaultSfx) return;
   void (async () => {
     try {
       await initSfx();
@@ -100,6 +116,7 @@ export function playArrowSlide(kind: 'self' | 'opponent') {
 
 export function playSfx(name: SfxName) {
   if (!readProgress().snd) return;
+  if (suppressDefaultSfx && DEFAULT_APP_SFX.has(name)) return;
   void (async () => {
     try {
       await initSfx();
