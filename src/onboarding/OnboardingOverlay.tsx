@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
+  Modal,
   Platform,
   StyleSheet,
   Text,
@@ -35,6 +36,7 @@ type Props = {
   onAutoEnter1v1?: () => void;
   onAutoExit1v1?: () => void;
   onAutoOpenFriends?: () => void;
+  onExitToHome?: () => void;
   onFinishHome: () => void;
   onStartPlaying: () => void;
 };
@@ -259,6 +261,7 @@ export function OnboardingBar({
   onAutoEnter1v1,
   onAutoExit1v1,
   onAutoOpenFriends,
+  onExitToHome,
   onFinishHome,
   onStartPlaying,
 }: Props) {
@@ -456,13 +459,16 @@ export function OnboardingBar({
       detail={
         leavePrompt === 'skip'
           ? 'Skip the rest of the tutorial?'
-          : 'Pause the tutorial and return later?'
+          : 'Leave the tutorial? You can resume later from Home.'
       }
       onLeave={() => {
         const action = leavePrompt;
         setLeavePrompt(null);
         if (action === 'skip') skipTutorial();
-        else if (action === 'exit') exitAndPause();
+        else if (action === 'exit') {
+          if (onExitToHome) onExitToHome();
+          else exitAndPause();
+        }
       }}
       onCancel={() => setLeavePrompt(null)}
     />
@@ -555,9 +561,11 @@ export function OnboardingWelcomeBanner() {
 export function OnboardingGridRowBar({
   currentScreen,
   isDailyGame,
+  onExitToHome,
 }: {
   currentScreen: string;
   isDailyGame: boolean;
+  onExitToHome?: () => void;
 }) {
   const { active, step, canGoNext, exitAndPause, skipTutorial } = useOnboarding();
   const [leavePrompt, setLeavePrompt] = useState<'skip' | 'exit' | null>(null);
@@ -600,13 +608,16 @@ export function OnboardingGridRowBar({
         detail={
           leavePrompt === 'skip'
             ? 'Skip the rest of the tutorial?'
-            : 'Pause the tutorial and return later?'
+            : 'Leave the tutorial? You can resume later from Home.'
         }
         onLeave={() => {
           const action = leavePrompt;
           setLeavePrompt(null);
           if (action === 'skip') skipTutorial();
-          else if (action === 'exit') exitAndPause();
+          else if (action === 'exit') {
+            if (onExitToHome) onExitToHome();
+            else exitAndPause();
+          }
         }}
         onCancel={() => setLeavePrompt(null)}
       />
@@ -615,8 +626,9 @@ export function OnboardingGridRowBar({
 }
 
 /**
- * Non-blocking overlay (`pointerEvents="none"`) that draws only the pulsing glow ring
- * and a single pointing hand on the target button — zero dark scrim hiding other buttons.
+ * Highlights the active tutorial target with a pulsing glow ring and pointing hand,
+ * and blocks taps outside the target with a popup message so users follow the tutorial
+ * (or use Skip / Exit in the tutorial bar).
  */
 export function OnboardingPointers({
   currentScreen,
@@ -626,13 +638,26 @@ export function OnboardingPointers({
   const { width, height } = useWindowDimensions();
   const { active, step, targetRects, measureAllTargets } = useOnboarding();
   const layerRef = useRef<View>(null);
-  const [layerOffset, setLayerOffset] = useState({ x: 0, y: 0 });
+  const [layerBox, setLayerBox] = useState<{ x: number; y: number; w: number; h: number; ready: boolean }>({
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    ready: false,
+  });
+  const [blockedNotice, setBlockedNotice] = useState(false);
 
   const measureLayer = () => {
-    layerRef.current?.measureInWindow?.((lx, ly) => {
-      if (Number.isFinite(lx) && Number.isFinite(ly)) {
-        setLayerOffset((prev) =>
-          Math.abs(prev.x - lx) < 1 && Math.abs(prev.y - ly) < 1 ? prev : { x: lx, y: ly },
+    layerRef.current?.measureInWindow?.((lx, ly, lw, lh) => {
+      if (Number.isFinite(lx) && Number.isFinite(ly) && lw > 0 && lh > 0) {
+        setLayerBox((prev) =>
+          prev.ready &&
+          Math.abs(prev.x - lx) < 1 &&
+          Math.abs(prev.y - ly) < 1 &&
+          Math.abs(prev.w - lw) < 1 &&
+          Math.abs(prev.h - lh) < 1
+            ? prev
+            : { x: lx, y: ly, w: lw, h: lh, ready: true },
         );
       }
     });
@@ -663,6 +688,33 @@ export function OnboardingPointers({
     };
   }, [active, currentScreen, height, isDailyGame, measureAllTargets, multiplayerSubStep, step, width]);
 
+  const blockedPopup = (
+    <Modal visible={blockedNotice} transparent animationType="none" onRequestClose={() => setBlockedNotice(false)}>
+      <View style={styles.blockedVeil}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close tutorial message"
+          sfx="none"
+          onPress={() => setBlockedNotice(false)}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.blockedCard}>
+          <Text style={styles.blockedTitle}>Tutorial active</Text>
+          <Text style={styles.blockedBody}>
+            Follow the pointing hand to continue, or tap Skip / Exit in the tutorial bar.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setBlockedNotice(false)}
+            style={styles.blockedBtn}
+          >
+            <Text style={styles.blockedBtnText}>OK</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+
   if (!active) return null;
 
   const isDesktop = width >= 768;
@@ -670,16 +722,48 @@ export function OnboardingPointers({
   const activeTargetId = activeSpotlightFor(step, currentScreen, multiplayerSubStep);
   const rawSpotlightRect = activeTargetId ? targetRects[activeTargetId] ?? null : null;
 
+  // During Welcome (0) and Done (6), block stray taps inside the app viewport and show the popup message.
+  // Skip / Exit stay outside this layer in OnboardingBar and remain always clickable.
+  if (step === 0 || step === 6) {
+    return (
+      <View ref={layerRef} onLayout={measureLayer} pointerEvents="box-none" style={styles.pointersLayer}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Tutorial active — use Skip or Exit to stop"
+          sfx="none"
+          onPress={() => setBlockedNotice(true)}
+          style={StyleSheet.absoluteFill}
+        />
+        {blockedPopup}
+      </View>
+    );
+  }
+
   if (!rawSpotlightRect) return null;
 
+  const layerW = layerBox.ready ? layerBox.w : width;
+  const layerH = layerBox.ready ? layerBox.h : height;
   const spotlightRect: OnboardingRect = {
-    x: rawSpotlightRect.x - layerOffset.x,
-    y: rawSpotlightRect.y - layerOffset.y,
+    x: rawSpotlightRect.x - (layerBox.ready ? layerBox.x : 0),
+    y: rawSpotlightRect.y - (layerBox.ready ? layerBox.y : 0),
     width: rawSpotlightRect.width,
     height: rawSpotlightRect.height,
   };
+  const holePad = 12;
+  const holeLeft = Math.max(0, Math.min(layerW, spotlightRect.x - holePad));
+  const holeTop = Math.max(0, Math.min(layerH, spotlightRect.y - holePad));
+  const holeRight = Math.max(holeLeft, Math.min(layerW, spotlightRect.x + spotlightRect.width + holePad));
+  const holeBottom = Math.max(holeTop, Math.min(layerH, spotlightRect.y + spotlightRect.height + holePad));
+  const holeHeight = Math.max(0, holeBottom - holeTop);
+  const rightWidth = Math.max(0, layerW - holeRight);
+  const showBlockers =
+    layerBox.ready &&
+    holeBottom > holeTop &&
+    holeRight > holeLeft &&
+    spotlightRect.width > 0 &&
+    spotlightRect.height > 0;
 
-  const roomRight = width - (spotlightRect.x + spotlightRect.width);
+  const roomRight = layerW - (spotlightRect.x + spotlightRect.width);
   const roomLeft = spotlightRect.x;
   const useSidePointer =
     (isDesktop && activeTargetId === 'settings-tab') || isShort;
@@ -695,59 +779,93 @@ export function OnboardingPointers({
   if (isDesktop && activeTargetId === 'settings-tab') {
     pointerDirection = 'left';
     pointerStyle = {
-      left: Math.max(8, Math.min(width - sideW - 8, spotlightRect.x + spotlightRect.width + 8)),
-      top: Math.max(8, Math.min(height - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
+      left: Math.max(8, Math.min(layerW - sideW - 8, spotlightRect.x + spotlightRect.width + 8)),
+      top: Math.max(8, Math.min(layerH - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
     };
   } else if (activeTargetId === 'settings-theme') {
     if (roomRight >= sideW + 12) {
       pointerDirection = 'left';
       pointerStyle = {
-        left: Math.max(8, Math.min(width - sideW - 8, spotlightRect.x + spotlightRect.width + 8)),
-        top: Math.max(8, Math.min(height - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
+        left: Math.max(8, Math.min(layerW - sideW - 8, spotlightRect.x + spotlightRect.width + 8)),
+        top: Math.max(8, Math.min(layerH - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
       };
     } else {
       pointerDirection = 'down';
       pointerStyle = {
-        left: Math.max(8, Math.min(width - vertW - 8, spotlightRect.x + spotlightRect.width / 2 - vertW / 2)),
-        top: Math.max(8, Math.min(height - vertH - 8, spotlightRect.y - vertH - 4)),
+        left: Math.max(8, Math.min(layerW - vertW - 8, spotlightRect.x + spotlightRect.width / 2 - vertW / 2)),
+        top: Math.max(8, Math.min(layerH - vertH - 8, spotlightRect.y - vertH - 4)),
       };
     }
   } else if (useSidePointer) {
     if (roomRight >= roomLeft && roomRight >= sideW + 10) {
       pointerDirection = 'left';
       pointerStyle = {
-        left: Math.max(8, Math.min(width - sideW - 8, spotlightRect.x + spotlightRect.width + 8)),
-        top: Math.max(8, Math.min(height - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
+        left: Math.max(8, Math.min(layerW - sideW - 8, spotlightRect.x + spotlightRect.width + 8)),
+        top: Math.max(8, Math.min(layerH - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
       };
     } else {
       pointerDirection = 'right';
       pointerStyle = {
-        left: Math.max(8, Math.min(width - sideW - 8, spotlightRect.x - sideW - 8)),
-        top: Math.max(8, Math.min(height - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
+        left: Math.max(8, Math.min(layerW - sideW - 8, spotlightRect.x - sideW - 8)),
+        top: Math.max(8, Math.min(layerH - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
       };
     }
-  } else if (spotlightRect.y > height * 0.55) {
+  } else if (spotlightRect.y > layerH * 0.55) {
     pointerDirection = 'down';
     pointerStyle = {
-      left: Math.max(8, Math.min(width - vertW - 8, spotlightRect.x + spotlightRect.width / 2 - vertW / 2)),
-      top: Math.max(8, Math.min(height - vertH - 8, spotlightRect.y - vertH - 4)),
+      left: Math.max(8, Math.min(layerW - vertW - 8, spotlightRect.x + spotlightRect.width / 2 - vertW / 2)),
+      top: Math.max(8, Math.min(layerH - vertH - 8, spotlightRect.y - vertH - 4)),
     };
   } else {
     pointerDirection = 'up';
     pointerStyle = {
-      left: Math.max(8, Math.min(width - vertW - 8, spotlightRect.x + spotlightRect.width / 2 - vertW / 2)),
-      top: Math.max(8, Math.min(height - vertH - 8, spotlightRect.y + spotlightRect.height + 6)),
+      left: Math.max(8, Math.min(layerW - vertW - 8, spotlightRect.x + spotlightRect.width / 2 - vertW / 2)),
+      top: Math.max(8, Math.min(layerH - vertH - 8, spotlightRect.y + spotlightRect.height + 6)),
     };
   }
 
   const hideGlowFrame = activeTargetId === 'settings-theme';
 
   return (
-    <View ref={layerRef} onLayout={measureLayer} pointerEvents="none" style={styles.pointersLayer}>
+    <View ref={layerRef} onLayout={measureLayer} pointerEvents="box-none" style={styles.pointersLayer}>
+      {/* Only mount blockers after the container window offset is verified so the target button stays clickable. */}
+      {showBlockers ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Tutorial active — follow the hand"
+            sfx="none"
+            onPress={() => setBlockedNotice(true)}
+            style={{ position: 'absolute', left: 0, right: 0, top: 0, height: holeTop }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Tutorial active — follow the hand"
+            sfx="none"
+            onPress={() => setBlockedNotice(true)}
+            style={{ position: 'absolute', left: 0, right: 0, top: holeBottom, bottom: 0 }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Tutorial active — follow the hand"
+            sfx="none"
+            onPress={() => setBlockedNotice(true)}
+            style={{ position: 'absolute', left: 0, top: holeTop, width: holeLeft, height: holeHeight }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Tutorial active — follow the hand"
+            sfx="none"
+            onPress={() => setBlockedNotice(true)}
+            style={{ position: 'absolute', left: holeRight, top: holeTop, width: rightWidth, height: holeHeight }}
+          />
+        </>
+      ) : null}
       {hideGlowFrame ? null : <GlowFrame rect={spotlightRect} />}
       <View pointerEvents="none" style={[styles.pointerWrap, pointerStyle]}>
         <AnimatedHandPointer direction={pointerDirection} large={!isShort} compact={isShort} />
       </View>
+      {blockedPopup}
     </View>
   );
 }
@@ -1046,5 +1164,49 @@ const styles = StyleSheet.create({
   handGlyphCompact: {
     fontSize: 20,
     lineHeight: 28,
+  },
+  blockedVeil: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.42)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  blockedCard: {
+    width: '100%',
+    maxWidth: 330,
+    borderRadius: 22,
+    backgroundColor: '#FFFDF8',
+    padding: 20,
+    gap: 10,
+    alignItems: 'center',
+  },
+  blockedTitle: {
+    color: '#111827',
+    fontSize: 18,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  blockedBody: {
+    color: '#4B5563',
+    fontSize: 14,
+    fontWeight: '700',
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  blockedBtn: {
+    marginTop: 4,
+    minWidth: 120,
+    minHeight: 44,
+    paddingHorizontal: 22,
+    borderRadius: 999,
+    backgroundColor: '#FF5A3C',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  blockedBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
   },
 });

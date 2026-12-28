@@ -1283,7 +1283,7 @@ export function DailyBlitz({
         softColor={palette.soft}
         detail={
           tutorialMode
-            ? 'Leave this tutorial step?'
+            ? 'Leave the tutorial? You can resume later from Home.'
             : 'Your current Daily Blitz run will not be saved.'
         }
         onLeave={confirmLeave}

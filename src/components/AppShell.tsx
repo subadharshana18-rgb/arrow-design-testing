@@ -550,6 +550,21 @@ function AppShellInner() {
     fade.setValue(1);
   }
 
+  function leaveTutorialToHome() {
+    clearTransitionLock();
+    fade.stopAnimation();
+    slide.stopAnimation();
+    setFriendsOpen(false);
+    setReferOpen(false);
+    setExitAsk(false);
+    setTabLeaveAsk(false);
+    setHubLeaveAsk(false);
+    onboarding.exitAndPause();
+    setScreen('home');
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
   function clearTransitionLock() {
     if (transitionSafetyRef.current) {
       clearTimeout(transitionSafetyRef.current);
@@ -924,6 +939,7 @@ function AppShellInner() {
         visitedMpFriendsRef.current = true;
         setFriendsOpen(true);
       }}
+      onExitToHome={leaveTutorialToHome}
       onFinishHome={() => {
         onboarding.finishTutorial();
         if (screen !== 'multiplayer') {
@@ -960,7 +976,7 @@ function AppShellInner() {
       showTutorialHand={onboardingThemePreview.showHand}
       onTutorialInteract={onboardingThemePreview.onInteract}
       onTutorialBoardClear={onboardingThemePreview.onBoardClear}
-      onBack={onboarding.prevStep}
+      onBack={leaveTutorialToHome}
       onComplete={() => 0}
       onContinue={onboarding.nextStep}
     />
@@ -1063,10 +1079,18 @@ function AppShellInner() {
           erasers={progress.erasers}
           inlineTutorialBar={
             showTutorialInlineNextToGrid ? (
-              <OnboardingGridRowBar currentScreen={screen} isDailyGame={daily} />
+              <OnboardingGridRowBar
+                currentScreen={screen}
+                isDailyGame={daily}
+                onExitToHome={leaveTutorialToHome}
+              />
             ) : null
           }
-          onBack={() => leaveGameInstant(prev === 'game' ? 'levels' : prev)}
+          onBack={() =>
+            onboarding.active
+              ? leaveTutorialToHome()
+              : leaveGameInstant(prev === 'game' ? 'levels' : prev)
+          }
           onHint={() => {
             if (progress.hints < 1) showToast('💡 0');
             else patchProgress({ hints: progress.hints - 1 });
@@ -1334,10 +1358,15 @@ function AppShellInner() {
             cardColor={palette.card}
             inkColor={palette.ink}
             softColor={palette.soft}
-            detail="This will close the app."
+            detail={
+              onboarding.active
+                ? 'Leave the tutorial? You can resume later from Home.'
+                : 'This will close the app.'
+            }
             onLeave={() => {
               setExitAsk(false);
-              BackHandler.exitApp();
+              if (onboarding.active) leaveTutorialToHome();
+              else BackHandler.exitApp();
             }}
             onCancel={() => setExitAsk(false)}
           />
@@ -1346,10 +1375,15 @@ function AppShellInner() {
             cardColor={palette.card}
             inkColor={palette.ink}
             softColor={palette.soft}
-            detail="Return to the home screen."
+            detail={
+              onboarding.active
+                ? 'Leave the tutorial? You can resume later from Home.'
+                : 'Return to the home screen.'
+            }
             onLeave={() => {
               setTabLeaveAsk(false);
-              go('home', -1);
+              if (onboarding.active) leaveTutorialToHome();
+              else go('home', -1);
             }}
             onCancel={() => setTabLeaveAsk(false)}
           />
@@ -1358,7 +1392,15 @@ function AppShellInner() {
             cardColor={palette.card}
             inkColor={palette.ink}
             softColor={palette.soft}
-            onLeave={leaveMultiplayer}
+            detail={
+              onboarding.active
+                ? 'Leave the tutorial? You can resume later from Home.'
+                : undefined
+            }
+            onLeave={() => {
+              if (onboarding.active) leaveTutorialToHome();
+              else leaveMultiplayer();
+            }}
             onCancel={() => setHubLeaveAsk(false)}
           />
           <FriendsModal
@@ -1502,10 +1544,15 @@ function AppShellInner() {
           cardColor={palette.card}
           inkColor={palette.ink}
           softColor={palette.soft}
-          detail="This will close the app."
+          detail={
+            onboarding.active
+              ? 'Leave the tutorial? You can resume later from Home.'
+              : 'This will close the app.'
+          }
           onLeave={() => {
             setExitAsk(false);
-            BackHandler.exitApp();
+            if (onboarding.active) leaveTutorialToHome();
+            else BackHandler.exitApp();
           }}
           onCancel={() => setExitAsk(false)}
         />
@@ -1514,10 +1561,15 @@ function AppShellInner() {
           cardColor={palette.card}
           inkColor={palette.ink}
           softColor={palette.soft}
-          detail="Return to the home screen."
+          detail={
+            onboarding.active
+              ? 'Leave the tutorial? You can resume later from Home.'
+              : 'Return to the home screen.'
+          }
           onLeave={() => {
             setTabLeaveAsk(false);
-            go('home', -1);
+            if (onboarding.active) leaveTutorialToHome();
+            else go('home', -1);
           }}
           onCancel={() => setTabLeaveAsk(false)}
         />
@@ -1526,7 +1578,15 @@ function AppShellInner() {
           cardColor={palette.card}
           inkColor={palette.ink}
           softColor={palette.soft}
-          onLeave={leaveMultiplayer}
+          detail={
+            onboarding.active
+              ? 'Leave the tutorial? You can resume later from Home.'
+              : undefined
+          }
+          onLeave={() => {
+            if (onboarding.active) leaveTutorialToHome();
+            else leaveMultiplayer();
+          }}
           onCancel={() => setHubLeaveAsk(false)}
         />
         <FriendsModal
