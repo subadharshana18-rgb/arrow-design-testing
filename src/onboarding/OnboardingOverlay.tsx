@@ -214,10 +214,10 @@ function captionFor(
       ? '3/5 Festival · clear the board to continue'
       : '3/5 Festival · tap the glowing arrow';
   if (step === 4 && !isInsideSettings) return '4/5 Settings · tap the Settings tab';
-  if (isInsideSettings) return '4/5 Settings · explore options, next Multiplayer…';
+  if (isInsideSettings) return '4/5 Settings · Daily Blitz themes, next Multiplayer…';
   if (step === 5 && !isInsideMultiplayer) return '5/5 Multiplayer · tap Multiplayer';
-  if (isInsideMultiplayer) return '5/5 Multiplayer · try 1v1 or Add Friend…';
-  if (step === 6) return 'All done! Ready for Multiplayer';
+  if (isInsideMultiplayer) return '5/5 Multiplayer · 1v1 & Add Friend are here…';
+  if (step === 6) return 'All done! Opening Level 2…';
   return fallbackTitle;
 }
 
@@ -243,10 +243,10 @@ export function OnboardingBar({
     skipTutorial,
   } = useOnboarding();
   const [autoProgress] = useState(() => new Animated.Value(0));
-  const onFinishHomeRef = useRef(onFinishHome);
+  const onStartPlayingRef = useRef(onStartPlaying);
   useEffect(() => {
-    onFinishHomeRef.current = onFinishHome;
-  }, [onFinishHome]);
+    onStartPlayingRef.current = onStartPlaying;
+  }, [onStartPlaying]);
 
   const isNarrow = width < 640;
   const isShort = height < 520;
@@ -279,7 +279,7 @@ export function OnboardingBar({
     anim.start();
     const timer = setTimeout(() => {
       if (step === 6) {
-        onFinishHomeRef.current();
+        onStartPlayingRef.current();
       } else {
         nextStep();
       }
@@ -331,7 +331,7 @@ export function OnboardingBar({
             onPress={onStartPlaying}
             style={[styles.nextPill, isShort && styles.pillShort]}
           >
-            <Text style={[styles.nextText, isShort && styles.pillTextShort]}>Play 1v1</Text>
+            <Text style={[styles.nextText, isShort && styles.pillTextShort]}>Level 2 →</Text>
           </Pressable>
         </View>
       ) : (

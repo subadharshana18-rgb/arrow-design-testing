@@ -508,7 +508,7 @@ function AppShellInner() {
         setScreen('home');
         slide.setValue(0);
         fade.setValue(1);
-      } else if (onboarding.step === 4 && onboarding.completion.enteredSettings && screen !== 'settings') {
+      } else if (onboarding.step === 4 && onboarding.completion.enteredSettings && screen !== 'settings' && !(screen === 'game' && daily)) {
         setScreen('settings');
         slide.setValue(0);
         fade.setValue(1);
@@ -720,8 +720,12 @@ function AppShellInner() {
       }}
       onStartPlaying={() => {
         onboarding.finishTutorial();
-        setPrev('multiplayer');
-        go('race', 1);
+        const currentLv = readProgress().lv;
+        if (currentLv < 2) {
+          patchProgress({ lv: 2 });
+        }
+        const target = Math.max(2, Math.min(currentLv, SOLO_LEVEL_COUNT));
+        play(target, false);
       }}
     />
   );
@@ -784,7 +788,15 @@ function AppShellInner() {
         />
       ) : null}
       {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} onRefer={() => setReferOpen(true)} /> : null}
-      {screen === 'settings' ? <Settings palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
+      {screen === 'settings' ? (
+        <Settings
+          palette={palette}
+          wide={wide}
+          progress={progress}
+          onToast={showToast}
+          onPlayDailyBlitzTheme={(themeId) => play(9, true, themeId)}
+        />
+      ) : null}
       {screen === 'game' && daily ? (
         <DailyBlitz
           key={`daily-blitz-${attempt}-${dailyThemeOverride ?? progress.dailyBlitzTheme ?? 'auto'}`}
@@ -2472,11 +2484,13 @@ function Settings({
   palette,
   progress,
   onToast,
+  onPlayDailyBlitzTheme,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   progress: ReturnType<typeof useProgress>;
   onToast: (message: string) => void;
+  onPlayDailyBlitzTheme: (themeId: DailyBlitzThemeId) => void;
   wide?: boolean;
 }) {
   const router = useRouter();
@@ -2868,7 +2882,7 @@ function Settings({
 
   const appearanceCard = (
     <View style={[cardSurface, { gap: 14 }]}>
-      <TutorialTarget id="settings-theme" style={{ gap: 10 }}>
+      <View style={{ gap: 10 }}>
         <Text style={sectionLabel}>Theme</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {THEMES.map((theme) => {
@@ -2913,11 +2927,11 @@ function Settings({
             );
           })}
         </View>
-      </TutorialTarget>
+      </View>
       <View style={{ height: 1, backgroundColor: palette.soft }} />
-      <View style={{ gap: 8 }}>
+      <TutorialTarget id="settings-theme" style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <Text style={sectionLabel}>Daily Blitz themes</Text>
+          <Text style={sectionLabel}>Daily Blitz</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Auto daily theme rotation"
@@ -2953,15 +2967,18 @@ function Settings({
               <Pressable
                 key={theme.id}
                 accessibilityRole="button"
-                accessibilityLabel={`${theme.label} Daily Blitz theme`}
+                accessibilityLabel={`Play ${theme.label} Daily Blitz`}
                 accessibilityState={{ selected }}
                 sfx="option"
-                onPress={() => patchProgress({ dailyBlitzTheme: theme.id })}
+                onPress={() => {
+                  patchProgress({ dailyBlitzTheme: theme.id });
+                  onPlayDailyBlitzTheme(theme.id);
+                }}
                 style={{
                   flexGrow: 1,
                   flexBasis: wide ? '22%' : '30%',
                   minWidth: 94,
-                  minHeight: 54,
+                  minHeight: 58,
                   borderRadius: 15,
                   paddingHorizontal: 10,
                   paddingVertical: 8,
@@ -2970,7 +2987,7 @@ function Settings({
                   borderColor: selected ? theme.accent : palette.soft,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: 3,
+                  gap: 2,
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -2983,11 +3000,14 @@ function Settings({
                 >
                   {theme.label}
                 </Text>
+                <Text style={{ color: theme.accent, fontWeight: '700', fontSize: 9.5 }}>
+                  Play →
+                </Text>
               </Pressable>
             );
           })}
         </View>
-      </View>
+      </TutorialTarget>
       <View style={{ height: 1, backgroundColor: palette.soft }} />
       <View style={{ gap: 8 }}>
         <Text style={sectionLabel}>Seasonal</Text>
