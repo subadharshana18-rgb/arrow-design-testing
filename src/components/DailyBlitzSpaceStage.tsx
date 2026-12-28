@@ -231,7 +231,7 @@ export function DeepSpaceBg({
 
     return (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <Image source={SPACE_BG_SOURCE} resizeMode="cover" style={{ width: w, height: h }} />
+            <Image source={SPACE_BG_SOURCE} resizeMode="cover" fadeDuration={0} style={{ width: w, height: h }} />
             <View style={[StyleSheet.absoluteFill, styles.scrim]} />
 
             {isRevealed ? (

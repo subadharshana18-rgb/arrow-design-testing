@@ -492,16 +492,21 @@ export function DailyBlitz({
   const ActiveExplosions = activeTheme.Explosions;
   const isKnotTheme = activeTheme.id === 'knot-lock';
 
-  const levels = useMemo(
-    () =>
-      tutorialMode
-        ? [makeLevel(1)]
-        : Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => makeDailyBlitzLevel(date, index)),
+  const levelsCacheRef = useRef<Record<number, Level>>({});
+  const getLevel = useCallback(
+    (index: number): Level => {
+      const cached = levelsCacheRef.current[index];
+      if (cached) return cached;
+      const built = tutorialMode ? makeLevel(1) : makeDailyBlitzLevel(date, index);
+      levelsCacheRef.current[index] = built;
+      return built;
+    },
     [date, tutorialMode],
   );
+  const firstLevel = useMemo(() => getLevel(0), [getLevel]);
   const [runKey, setRunKey] = useState(0);
   const [boardIndex, setBoardIndex] = useState(0);
-  const [arrows, setArrows] = useState<Arrow[]>(levels[0].arrows);
+  const [arrows, setArrows] = useState<Arrow[]>(firstLevel.arrows);
   const [knotBindings, setKnotBindings] = useState<KnotBinding[]>([]);
   const [clearedArrowIds, setClearedArrowIds] = useState<Set<string>>(() => new Set());
   const [blockedKnotIds, setBlockedKnotIds] = useState<Set<string>>(() => new Set());
@@ -522,7 +527,7 @@ export function DailyBlitz({
   const [boardBox, setBoardBox] = useState({ x: 0, y: 0, w: 0, h: 0 });
   const [celebration] = useState(() => new Animated.Value(0));
 
-  const arrowsRef = useRef(levels[0].arrows);
+  const arrowsRef = useRef(firstLevel.arrows);
   const knotBindingsRef = useRef<KnotBinding[]>([]);
   const clearedArrowIdsRef = useRef<Set<string>>(new Set());
   const heartsRef = useRef(STARTING_HEARTS);
@@ -539,7 +544,7 @@ export function DailyBlitz({
   const transitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hitTimeoutsRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
 
-  const currentLevel: Level = levels[boardIndex];
+  const currentLevel: Level = useMemo(() => getLevel(boardIndex), [boardIndex, getLevel]);
   const isLastBoard = boardIndex + 1 >= DAILY_BLITZ_BOARD_COUNT;
   const stageW = boardBox.w || Math.min(width - 28, 640);
   const stageH = boardBox.h || Math.min(height * 0.58, 520);
@@ -896,8 +901,9 @@ export function DailyBlitz({
             onTutorialBoardClear();
             return;
           }
-          arrowsRef.current = levels[boardIndex].arrows;
-          setArrows(levels[boardIndex].arrows);
+          const resetLevel = getLevel(boardIndex);
+          arrowsRef.current = resetLevel.arrows;
+          setArrows(resetLevel.arrows);
           transitioningRef.current = false;
           setTransitioning(false);
         }, 550);
@@ -914,8 +920,9 @@ export function DailyBlitz({
           return;
         }
         const nextIndex = boardIndex + 1;
-        arrowsRef.current = levels[nextIndex].arrows;
-        setArrows(levels[nextIndex].arrows);
+        const nextLevel = getLevel(nextIndex);
+        arrowsRef.current = nextLevel.arrows;
+        setArrows(nextLevel.arrows);
         setBoardIndex(nextIndex);
         transitioningRef.current = false;
         setTransitioning(false);
@@ -992,8 +999,9 @@ export function DailyBlitz({
     setBeams([]);
     setBursts([]);
     setBoardIndex(0);
-    arrowsRef.current = levels[0].arrows;
-    setArrows(levels[0].arrows);
+    const startLevel = getLevel(0);
+    arrowsRef.current = startLevel.arrows;
+    setArrows(startLevel.arrows);
     heartsRef.current = STARTING_HEARTS;
     setHearts(STARTING_HEARTS);
     penaltiesRef.current = 0;
@@ -1007,10 +1015,7 @@ export function DailyBlitz({
   }
 
   const time = result?.elapsedMs ?? elapsedMs + penalties * PENALTY_MS;
-  const runTotalArrows = useMemo(
-    () => levels.reduce((sum, lvl) => sum + lvl.arrows.length, 0),
-    [levels],
-  );
+  const runTotalArrows = currentLevel.arrows.length;
   const tutorialGuideArrow = useMemo(() => {
     if (!tutorialMode || transitioning || arrows.length === 0) return undefined;
     const open = freeArrows({ rows: currentLevel.rows, cols: currentLevel.cols, arrows });

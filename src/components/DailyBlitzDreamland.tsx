@@ -83,7 +83,7 @@ export function DreamlandBg({ celebrating, completed }: BgProps) {
     return (
         <View pointerEvents="none" style={styles.fullBleed}>
             <Animated.View style={[styles.bgMotionWrap, { transform: [{ translateX: shiftX }, { scale: 1.06 }] }]}>
-                <Image source={DREAMLAND_BG} resizeMode="cover" style={styles.bgImage} />
+                <Image source={DREAMLAND_BG} resizeMode="cover" fadeDuration={0} style={styles.bgImage} />
             </Animated.View>
             <Animated.View style={[styles.contrastVeil, { opacity: veil }]} />
             {completed ? <View style={styles.finaleGlow} /> : null}

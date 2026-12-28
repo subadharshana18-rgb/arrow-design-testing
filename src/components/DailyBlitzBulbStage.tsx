@@ -263,6 +263,7 @@ export function AnimatedCartoonFestivalBg({
             <Image
                 source={backgroundSource}
                 resizeMode="cover"
+                fadeDuration={0}
                 style={{ width: w, height: h }}
             />
 

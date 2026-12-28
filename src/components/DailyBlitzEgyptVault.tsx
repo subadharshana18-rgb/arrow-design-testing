@@ -157,7 +157,7 @@ export function AnimatedCartoonFestivalBg({
 
     return (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <Image source={EGYPT_BG_SOURCE} resizeMode="cover" style={{ width: w, height: h }} />
+            <Image source={EGYPT_BG_SOURCE} resizeMode="cover" fadeDuration={0} style={{ width: w, height: h }} />
 
             {SMOKE_BANDS.map((band) => (
                 <SmokyVaultBand key={band.id} band={band} width={w} height={h} />

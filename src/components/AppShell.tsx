@@ -225,15 +225,15 @@ function DailyBlitzThemeCard({
       accessibilityLabel={`Play ${theme.label} Daily Blitz`}
       accessibilityState={{ selected }}
       sfx="option"
-      hitSlop={4}
+      hitSlop={8}
       onPress={onPress}
       style={({ pressed }) => ({
         flexGrow: 1,
-        flexBasis: wide ? '22%' : '30%',
-        minWidth: 96,
-        minHeight: 74,
+        flexBasis: wide ? '22%' : '45%',
+        minWidth: wide ? 108 : 132,
+        minHeight: 68,
         borderRadius: 18,
-        paddingHorizontal: 10,
+        paddingHorizontal: 12,
         paddingVertical: 11,
         backgroundColor: selected ? `${theme.accent}18` : palette.paper,
         borderWidth: selected ? 2 : 1,
@@ -241,13 +241,7 @@ function DailyBlitzThemeCard({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 6,
-        shadowColor: '#000',
-        shadowOpacity: pressed ? 0.04 : 0.08,
-        shadowRadius: pressed ? 3 : 8,
-        shadowOffset: { width: 0, height: pressed ? 1 : 3 },
-        elevation: pressed ? 1 : 2,
-        opacity: pressed ? 0.88 : 1,
-        transform: [{ scale: pressed ? 0.96 : 1 }],
+        opacity: pressed ? 0.78 : 1,
       })}
     >
       <View
