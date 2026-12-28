@@ -1,9 +1,11 @@
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LEGAL_UPDATED, type LegalSection } from '../legal/documents';
 import { colors } from '../theme';
+import { LeaveConfirm } from './LeaveConfirm';
 
 const CONTACT_EMAIL = 'contact@sharedboxchess.com';
 const DELETE_ACCOUNT_URL = 'https://arrow.sharedboxchess.com/delete-account';
@@ -49,11 +51,35 @@ function LegalParagraph({ text }: { text: string }) {
 
 export function LegalDocument({ title, sections }: { title: string; sections: LegalSection[] }) {
   const router = useRouter();
+  const [leaveAsk, setLeaveAsk] = useState(false);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (leaveAsk) {
+        setLeaveAsk(false);
+        return true;
+      }
+      setLeaveAsk(true);
+      return true;
+    });
+    return () => sub.remove();
+  }, [leaveAsk]);
+
+  function goBackToSettings() {
+    setLeaveAsk(false);
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/', params: { tab: 'settings' } });
+  }
 
   return (
     <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.column}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={() => setLeaveAsk(true)}
+          style={styles.back}
+        >
           <Text style={styles.backText}>Back</Text>
         </Pressable>
         <Text accessibilityRole="header" style={styles.title}>
@@ -69,6 +95,18 @@ export function LegalDocument({ title, sections }: { title: string; sections: Le
           </View>
         ))}
       </ScrollView>
+      <LeaveConfirm
+        visible={leaveAsk}
+        title="Do you want to leave?"
+        detail="Return to Settings."
+        leaveLabel="Yes"
+        cancelLabel="Cancel"
+        cardColor={colors.card}
+        inkColor={colors.ink}
+        softColor={colors.line}
+        onLeave={goBackToSettings}
+        onCancel={() => setLeaveAsk(false)}
+      />
     </SafeAreaView>
   );
 }

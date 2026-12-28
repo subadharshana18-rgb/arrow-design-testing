@@ -7,6 +7,9 @@ import { SfxPressable } from './SfxPressable';
 
 type Props = {
   visible: boolean;
+  title?: string;
+  leaveLabel?: string;
+  cancelLabel?: string;
   cardColor?: string;
   inkColor?: string;
   softColor?: string;
@@ -18,6 +21,9 @@ type Props = {
 /** “Are you sure you want to leave?” overlay for solo and multiplayer. */
 export function LeaveConfirm({
   visible,
+  title = 'Do you want to leave?',
+  leaveLabel = 'Leave',
+  cancelLabel = 'Cancel',
   cardColor = colors.card,
   inkColor = colors.ink,
   softColor = colors.line,
@@ -29,17 +35,26 @@ export function LeaveConfirm({
     if (visible) playSfx('popup');
   }, [visible]);
 
+  if (!visible) return null;
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+    <Modal visible transparent animationType="none" onRequestClose={onCancel}>
       <View style={styles.veil}>
+        <SfxPressable
+          accessibilityRole="button"
+          accessibilityLabel="Cancel leave"
+          sfx="none"
+          onPress={onCancel}
+          style={StyleSheet.absoluteFill}
+        />
         <View style={[styles.card, { backgroundColor: cardColor }]}>
-          <Text style={[styles.title, { color: inkColor }]}>Are you sure you want to leave?</Text>
+          <Text style={[styles.title, { color: inkColor }]}>{title}</Text>
           {detail ? <Text style={[styles.detail, { color: inkColor }]}>{detail}</Text> : null}
           <SfxPressable accessibilityRole="button" sfx="click" onPress={onLeave} style={[styles.cta, { backgroundColor: colors.accent }]}>
-            <Text style={styles.leaveText}>Leave</Text>
+            <Text style={styles.leaveText}>{leaveLabel}</Text>
           </SfxPressable>
           <SfxPressable accessibilityRole="button" sfx="option" onPress={onCancel} style={[styles.cta, { backgroundColor: softColor }]}>
-            <Text style={[styles.cancelText, { color: inkColor }]}>Cancel</Text>
+            <Text style={[styles.cancelText, { color: inkColor }]}>{cancelLabel}</Text>
           </SfxPressable>
         </View>
       </View>

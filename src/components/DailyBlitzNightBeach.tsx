@@ -317,7 +317,7 @@ export function AnimatedCartoonFestivalBg({
             pointerEvents="none"
             style={[StyleSheet.absoluteFill, { width: w, height: h, overflow: 'hidden' }]}
         >
-            <Image source={BEACH_BG_SOURCE} resizeMode="cover" style={{ width: w, height: h }} />
+            <Image source={BEACH_BG_SOURCE} resizeMode="cover" fadeDuration={0} style={{ width: w, height: h }} />
 
             <Animated.View pointerEvents="none" style={moonHaloStyle} />
 

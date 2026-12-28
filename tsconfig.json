@@ -16,6 +16,7 @@
     "src/game/engine.test.ts",
     "src/game/bot.test.ts",
     "src/auth/accounts.test.ts",
+    "src/onboarding/onboarding.test.ts",
     "src/progress.test.ts",
     "server"
   ]

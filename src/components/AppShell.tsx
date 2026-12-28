@@ -6,15 +6,17 @@ import {
   Modal,
   Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
+import Constants from 'expo-constants';
 
 import { playSfx } from '../audio/sfx';
 import { AUTH_MESSAGES } from '../auth/accounts';
@@ -42,6 +44,7 @@ import {
 } from '../game/generate';
 import { makeQuickDuelLevel } from '../game/quickDuel';
 import type { Arrow, Level } from '../game/types';
+import { DAILY_BLITZ_THEME_LIST, dailyBlitzThemeIndex, type DailyBlitzThemeId } from '../game/dailyBlitz';
 import {
   buyEraser,
   canAffordMatch,
@@ -57,6 +60,7 @@ import {
   recordGameClear,
   todayKey,
   useProgress,
+  type DailyBlitzThemeChoice,
   type GameClearResult,
   type HolidayTheme,
   type ThemeName,
@@ -76,12 +80,26 @@ import { LeaveConfirm } from './LeaveConfirm';
 import { StreakEarnedModal, type StreakEarnedInfo } from './StreakEarnedModal';
 import { DailyClaimFlow } from './DailyClaimFlow';
 import { DailyBlitz } from './DailyBlitz';
+import { FriendsModal } from './FriendsModal';
+import { ReferModal } from './ReferModal';
+import {
+  ensureUserSyncedOnServer,
+  fetchFriends,
+  inviteFriendToMatch,
+  qualifyReferralOnServer,
+  type FriendEntry,
+  type MatchInviteEntry,
+} from '../net/social';
 import { SeasonalEffects } from './SeasonalEffects';
 import { GameChromeIntro, GameStageIntro, useStageAutoZoom, useStageIntroArrows } from './GameStageIntro';
 import { SfxPressable as Pressable } from './SfxPressable';
 import { SharedDuel } from './SharedDuel';
 import { SpeedRace } from './SpeedRace';
 import { io, type Socket } from 'socket.io-client';
+import { OnboardingProvider, TutorialTarget, useOnboarding } from '../onboarding/context';
+import { OnboardingBar, OnboardingGridRowBar, OnboardingPointers, OnboardingWelcomeBanner } from '../onboarding/OnboardingOverlay';
+import { TUTORIAL_THEME_1, TUTORIAL_THEME_2 } from '../onboarding/steps';
+import { ONBOARDING_STEP_COUNT } from '../onboarding/types';
 import { apiBase, SOCKET_OPTIONS } from '../net/server';
 import { shareRoomInvite } from '../net/roomInvite';
 import { showMultiplayerInterstitialIfDue } from '../ads/showMultiplayerInterstitial';
@@ -132,6 +150,128 @@ const THEMES: { name: ThemeName; swatch: string; unlock: number }[] = [
   { name: 'ink', swatch: '#111114', unlock: 3 },
   { name: 'sage', swatch: '#A9C4A6', unlock: 6 },
 ];
+const DAILY_BLITZ_THEME_SWATCHES: Record<
+  DailyBlitzThemeId,
+  { bg: string; ink: string; rim: string; icon: string; tagline: string }
+> = {
+  festival: {
+    bg: '#7C2D12',
+    ink: '#FFF7D6',
+    rim: 'rgba(253,186,116,0.48)',
+    icon: '🎆',
+    tagline: 'Fireworks & crackers',
+  },
+  'stranger-things': {
+    bg: '#2B1018',
+    ink: '#F8FAFC',
+    rim: 'rgba(252,165,165,0.45)',
+    icon: '💡',
+    tagline: 'Upside Down lights',
+  },
+  'egypt-vault': {
+    bg: '#3B2B12',
+    ink: '#FEF3C7',
+    rim: 'rgba(253,230,138,0.45)',
+    icon: '🏺',
+    tagline: 'Sundial & relics',
+  },
+  'night-beach': {
+    bg: '#082F49',
+    ink: '#ECFEFF',
+    rim: 'rgba(125,211,252,0.45)',
+    icon: '🌊',
+    tagline: 'Moonlit tide & pearls',
+  },
+  'knot-lock': {
+    bg: '#2A1E15',
+    ink: '#FDE68A',
+    rim: 'rgba(252,211,77,0.45)',
+    icon: '⚓',
+    tagline: 'Rope knots & locks',
+  },
+  'deep-space': {
+    bg: '#0F172A',
+    ink: '#E0F2FE',
+    rim: 'rgba(186,230,253,0.42)',
+    icon: '🪐',
+    tagline: 'Beacon & orrery',
+  },
+  dreamland: {
+    bg: '#4A1D61',
+    ink: '#FDF2F8',
+    rim: 'rgba(251,207,232,0.46)',
+    icon: '✨',
+    tagline: 'Fairy glow & clouds',
+  },
+};
+
+function DailyBlitzThemeCard({
+  theme,
+  palette,
+  selected = false,
+  wide = false,
+  onPress,
+}: {
+  theme: (typeof DAILY_BLITZ_THEME_LIST)[number];
+  palette: (typeof PALETTE)['paper'];
+  selected?: boolean;
+  wide?: boolean;
+  onPress: () => void;
+}) {
+  const meta = DAILY_BLITZ_THEME_SWATCHES[theme.id];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Play ${theme.label} Daily Blitz`}
+      accessibilityState={{ selected }}
+      sfx="option"
+      hitSlop={8}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexGrow: 1,
+        flexBasis: wide ? '22%' : '45%',
+        minWidth: wide ? 108 : 132,
+        minHeight: 68,
+        borderRadius: 18,
+        paddingHorizontal: 12,
+        paddingVertical: 11,
+        backgroundColor: selected ? `${theme.accent}18` : palette.paper,
+        borderWidth: selected ? 2 : 1,
+        borderColor: selected ? theme.accent : palette.soft,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        opacity: pressed ? 0.78 : 1,
+      })}
+    >
+      <View
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: 12,
+          backgroundColor: `${theme.accent}24`,
+          borderWidth: 1,
+          borderColor: `${theme.accent}5E`,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Text style={{ fontSize: 18 }}>{meta.icon}</Text>
+      </View>
+      <Text
+        numberOfLines={1}
+        style={{
+          color: palette.ink,
+          fontWeight: '800',
+          fontSize: 11.5,
+          textAlign: 'center',
+        }}
+      >
+        {theme.label}
+      </Text>
+    </Pressable>
+  );
+}
 const PALETTE = {
   paper: { paper: '#F6F3EC', ink: '#16161A', mute: '#8D8A82', soft: '#E9E5DA', acc: '#FF5A3C', card: '#FFFDF8' },
   ink: { paper: '#111114', ink: '#F1EFE8', mute: '#77756E', soft: '#26262B', acc: '#FF5A3C', card: '#1A1A1F' },
@@ -157,19 +297,36 @@ const HOLIDAY_PALETTES: Partial<Record<HolidayTheme, (typeof PALETTE)['paper']>>
 };
 
 export function AppShell() {
+  const { user } = useSession();
+  return (
+    <OnboardingProvider userId={user?.id}>
+      <AppShellInner />
+    </OnboardingProvider>
+  );
+}
+
+function AppShellInner() {
   const progress = useProgress();
-  const { width } = useWindowDimensions();
+  const onboarding = useOnboarding();
+  const { width, height } = useWindowDimensions();
   const wide = width >= 768;
   const spacious = width >= 600 && width < 768;
   const palette = useMemo(
     () => HOLIDAY_PALETTES[progress.holidayTheme] ?? PALETTE[progress.theme],
     [progress.holidayTheme, progress.theme],
   );
-  const [screen, setScreen] = useState<ScreenName>('home');
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [screen, setScreen] = useState<ScreenName>(() =>
+    params.tab === 'settings' ? 'settings' : 'home',
+  );
   const [prev, setPrev] = useState<ScreenName>('levels');
   const [levelNumber, setLevelNumber] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [daily, setDaily] = useState(false);
+  const [dailyThemeOverride, setDailyThemeOverride] = useState<DailyBlitzThemeId | null>(null);
+  const [mpSubStep, setMpSubStep] = useState<'1v1' | 'friends'>('1v1');
+  const visitedMp1v1Ref = useRef(false);
+  const visitedMpFriendsRef = useRef(false);
   const [toast, setToast] = useState('');
   const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
   const [resultStars, setResultStars] = useState(3);
@@ -182,9 +339,22 @@ export function AppShell() {
   const [showStreakEarned, setShowStreakEarned] = useState(false);
   const [winRewardCoins, setWinRewardCoins] = useState(0);
   const [exitAsk, setExitAsk] = useState(false);
+  const [tabLeaveAsk, setTabLeaveAsk] = useState(false);
   const [hubLeaveAsk, setHubLeaveAsk] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [referOpen, setReferOpen] = useState(false);
+  const [liveFriends, setLiveFriends] = useState<FriendEntry[]>([]);
+  const [liveMatchInvites, setLiveMatchInvites] = useState<MatchInviteEntry[]>([]);
+  const [liveIncomingCount, setLiveIncomingCount] = useState(0);
+  const [incomingInvite, setIncomingInvite] = useState<{ code: string; from: string } | null>(null);
+  const [duelAutoAction, setDuelAutoAction] = useState<
+    | { type: 'create'; inviteFriendId: string; inviteFriendName: string; nonce: number }
+    | { type: 'join'; code: string; nonce: number }
+    | null
+  >(null);
 
   function queueStreakThenWin(clear: GameClearResult) {
+    if (user?.id) void qualifyReferralOnServer(user.id);
     if (clear.streakCredited) {
       setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
     }
@@ -225,12 +395,126 @@ export function AppShell() {
   }, [user?.guest]);
   useEffect(() => {
     if (!invite) return;
-    showToast(`${invite.from} invited you. Code ${invite.code}`);
+    setIncomingInvite(invite);
+    playSfx('popup');
     clearInvite();
   }, [invite, clearInvite]);
+
+  useEffect(() => {
+    if (!user?.id || (screen !== 'home' && screen !== 'multiplayer' && screen !== 'duel')) return;
+    let stop = false;
+    let syncedOnce = false;
+    const poll = async () => {
+      let response = await fetchFriends(user.id);
+      if (response.error === 'user_not_found' && !syncedOnce) {
+        syncedOnce = true;
+        await ensureUserSyncedOnServer(user);
+        response = await fetchFriends(user.id);
+      }
+      if (stop || response.error || !response.data) return;
+      setLiveFriends(response.data.friends);
+      setLiveIncomingCount(response.data.incoming.length);
+      setLiveMatchInvites(response.data.matchInvites ?? []);
+    };
+    const kickoff = setTimeout(() => {
+      void poll();
+    }, 0);
+    const interval = setInterval(() => {
+      void poll();
+    }, 12000);
+    return () => {
+      stop = true;
+      clearTimeout(kickoff);
+      clearInterval(interval);
+    };
+  }, [screen, user]);
+
+  const liveOnlineFriends = useMemo(
+    () => liveFriends.filter((friend) => friend.online),
+    [liveFriends],
+  );
+  const liveRequestBadge = liveIncomingCount + liveMatchInvites.length;
+
+  function handleChallengeFriend(friend: FriendEntry) {
+    if (!canAffordMatch(coinBalance())) {
+      showToast(`You need ${MATCH_ENTRY_COINS} coins to play online.`);
+      return;
+    }
+    setFriendsOpen(false);
+    setPrev(screen === 'duel' ? prev : screen);
+    setDuelAutoAction({
+      type: 'create',
+      inviteFriendId: friend.id,
+      inviteFriendName: friend.name,
+      nonce: Date.now(),
+    });
+    setScreen('duel');
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
+  function joinInviteRoom(code: string) {
+    if (!canAffordMatch(coinBalance())) {
+      showToast(`You need ${MATCH_ENTRY_COINS} coins to play online.`);
+      return;
+    }
+    const targetCode = code.trim().toUpperCase();
+    setIncomingInvite(null);
+    setFriendsOpen(false);
+    setPrev(screen === 'duel' ? prev : screen);
+    setDuelAutoAction({ type: 'join', code: targetCode, nonce: Date.now() });
+    setScreen('duel');
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
+  function acceptIncomingInvite() {
+    if (!incomingInvite) return;
+    joinInviteRoom(incomingInvite.code);
+  }
+
+  const incomingInviteModal = (
+    <Modal
+      visible={incomingInvite != null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setIncomingInvite(null)}
+    >
+      <View style={[styles.veil, styles.veilCenter]}>
+        <View style={[styles.leaveCard, { backgroundColor: palette.card }]}>
+          <Text style={{ fontSize: 38, textAlign: 'center' }}>⚔️</Text>
+          <Text style={{ color: palette.ink, fontWeight: '900', fontSize: 22, textAlign: 'center' }}>
+            Match Invite
+          </Text>
+          <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 15, textAlign: 'center' }}>
+            {incomingInvite?.from} invited you to play!
+          </Text>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13, textAlign: 'center' }}>
+            Room {incomingInvite?.code} · {MATCH_ENTRY_COINS} coins entry
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={acceptIncomingInvite}
+            style={[styles.cta, { backgroundColor: '#10B981' }]}
+          >
+            <Text style={[styles.ctaText, { color: '#fff' }]}>Accept &amp; Play</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            sfx="option"
+            onPress={() => setIncomingInvite(null)}
+            style={[styles.cta, { backgroundColor: palette.soft }]}
+          >
+            <Text style={[styles.ctaText, { color: palette.ink }]}>Decline</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
   const slide = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
   const screenTransitionRef = useRef(false);
+  const transitionSafetyRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pill = useRef(new Animated.Value(0)).current;
   const navY = useRef(new Animated.Value(0)).current;
   const toastY = useRef(new Animated.Value(-80)).current;
@@ -245,22 +529,78 @@ export function AppShell() {
     }, 2200);
   }
 
+  function safeMultiplayerBackTarget(): ScreenName {
+    return prev === 'multiplayer' || prev === 'race' || prev === 'duel' || prev === 'game' ? 'home' : prev;
+  }
+
+  function leaveMultiplayer() {
+    clearTransitionLock();
+    fade.stopAnimation();
+    slide.stopAnimation();
+    setHubLeaveAsk(false);
+    setFriendsOpen(false);
+    setScreen(safeMultiplayerBackTarget());
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
+  function leaveGameInstant(target: ScreenName) {
+    clearTransitionLock();
+    fade.stopAnimation();
+    slide.stopAnimation();
+    setScreen(target);
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
+  function leaveTutorialToHome() {
+    clearTransitionLock();
+    fade.stopAnimation();
+    slide.stopAnimation();
+    setFriendsOpen(false);
+    setReferOpen(false);
+    setExitAsk(false);
+    setTabLeaveAsk(false);
+    setHubLeaveAsk(false);
+    onboarding.skipTutorial();
+    setScreen('home');
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
+  function clearTransitionLock() {
+    if (transitionSafetyRef.current) {
+      clearTimeout(transitionSafetyRef.current);
+      transitionSafetyRef.current = null;
+    }
+    screenTransitionRef.current = false;
+  }
+
   function go(next: ScreenName, dir = 1) {
-    if (next === screen || screenTransitionRef.current) return;
+    if (next === 'settings' && onboarding.active && onboarding.step === 4) {
+      onboarding.markSettingsEntered();
+    }
+    if (next === screen) return;
+    if (screenTransitionRef.current) {
+      clearTransitionLock();
+      fade.stopAnimation();
+      slide.stopAnimation();
+    }
     screenTransitionRef.current = true;
-    Animated.timing(fade, { toValue: 0, duration: 120, useNativeDriver: nativeDriver }).start(({ finished }) => {
+    transitionSafetyRef.current = setTimeout(clearTransitionLock, 520);
+    Animated.timing(fade, { toValue: 0, duration: 110, useNativeDriver: nativeDriver }).start(({ finished }) => {
       if (!finished) {
-        screenTransitionRef.current = false;
+        clearTransitionLock();
         return;
       }
       setScreen(next);
-      slide.setValue(dir * 36);
+      slide.setValue(dir * 32);
       fade.setValue(0);
       Animated.parallel([
-        Animated.timing(fade, { toValue: 1, duration: 320, useNativeDriver: nativeDriver }),
-        Animated.spring(slide, { toValue: 0, useNativeDriver: nativeDriver, speed: 16, bounciness: 5 }),
+        Animated.timing(fade, { toValue: 1, duration: 240, useNativeDriver: nativeDriver }),
+        Animated.spring(slide, { toValue: 0, useNativeDriver: nativeDriver, speed: 18, bounciness: 5 }),
       ]).start(() => {
-        screenTransitionRef.current = false;
+        clearTransitionLock();
       });
     });
   }
@@ -268,15 +608,23 @@ export function AppShell() {
   useEffect(() => {
     if (!TAB_ROOTS.includes(screen)) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (exitAsk) {
-        setExitAsk(false);
+      if (screen === 'home') {
+        if (exitAsk) {
+          setExitAsk(false);
+          return true;
+        }
+        setExitAsk(true);
         return true;
       }
-      setExitAsk(true);
+      if (tabLeaveAsk) {
+        setTabLeaveAsk(false);
+        return true;
+      }
+      setTabLeaveAsk(true);
       return true;
     });
     return () => sub.remove();
-  }, [screen, exitAsk]);
+  }, [screen, exitAsk, tabLeaveAsk]);
 
   useEffect(() => {
     if (screen !== 'multiplayer') return;
@@ -296,25 +644,82 @@ export function AppShell() {
     if (index >= 0) {
       Animated.spring(pill, { toValue: index, useNativeDriver: nativeDriver, speed: 16, bounciness: 8 }).start();
     }
+    const onboardingThemeView =
+      onboarding.active && (onboarding.step === 2 || onboarding.step === 3);
     Animated.spring(navY, {
-      toValue: screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? 140 : 0,
+      toValue:
+        onboardingThemeView || screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race'
+          ? 140
+          : 0,
       useNativeDriver: nativeDriver,
       speed: 14,
       bounciness: 4,
     }).start();
-  }, [navY, pill, screen]);
+  }, [navY, onboarding.active, onboarding.step, pill, screen]);
 
   useEffect(() => {
+    if (!onboarding.hydrated || onboarding.active) return;
     if (screen !== 'home' || dailyFlowPromptedRef.current) return;
     const timer = setTimeout(() => {
-      if (dailyFlowPromptedRef.current) return;
+      if (dailyFlowPromptedRef.current || onboarding.active) return;
       dailyFlowPromptedRef.current = true;
       const current = readProgress();
       const today = todayKey();
       if (current.claimed !== today || !current.dailyDone.includes(today)) setGiftOpen(true);
     }, 0);
     return () => clearTimeout(timer);
-  }, [progress.claimed, progress.dailyDone, screen]);
+  }, [onboarding.active, onboarding.hydrated, progress.claimed, progress.dailyDone, screen]);
+
+  useEffect(() => {
+    if (!onboarding.active) return;
+    const timer = setTimeout(() => {
+      if (onboarding.step === 0 && screen !== 'home') {
+        setScreen('home');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 1 && !onboarding.completion.enteredRegularGame && screen !== 'home') {
+        setScreen('home');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 1 && onboarding.completion.enteredRegularGame && (screen !== 'game' || daily)) {
+        setDaily(false);
+        setScreen('game');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 4 && !onboarding.completion.enteredSettings && screen === 'game') {
+        setScreen('home');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 4 && onboarding.completion.enteredSettings && screen !== 'settings' && !(screen === 'game' && daily)) {
+        setScreen('settings');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 5 && !onboarding.completion.enteredMultiplayer && screen !== 'home') {
+        setScreen('home');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 5 && onboarding.completion.enteredMultiplayer && screen !== 'multiplayer' && screen !== 'race') {
+        setScreen('multiplayer');
+        slide.setValue(0);
+        fade.setValue(1);
+      } else if (onboarding.step === 6 && screen !== 'multiplayer') {
+        setScreen('multiplayer');
+        slide.setValue(0);
+        fade.setValue(1);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [
+    daily,
+    fade,
+    onboarding.active,
+    onboarding.completion.enteredMultiplayer,
+    onboarding.completion.enteredRegularGame,
+    onboarding.completion.enteredSettings,
+    onboarding.step,
+    screen,
+    slide,
+  ]);
 
   useEffect(() => {
     if (sheet !== 'win' || !daily || streakEarned) return;
@@ -325,8 +730,10 @@ export function AppShell() {
     return () => clearTimeout(timer);
   }, [sheet, daily, streakEarned]);
 
-  function play(level: number, isDaily = false) {
-    if (screenTransitionRef.current) return;
+  function play(level: number, isDaily = false, themeOverride: DailyBlitzThemeId | null = null) {
+    clearTransitionLock();
+    fade.stopAnimation();
+    slide.stopAnimation();
     const unlocked = readProgress().lv;
     if (!isDaily && !freePlay && level > unlocked) {
       showToast(`Finish level ${unlocked} first`);
@@ -335,6 +742,7 @@ export function AppShell() {
     setPrev(screen === 'game' ? prev : screen);
     setLevelNumber(level);
     setDaily(isDaily);
+    setDailyThemeOverride(isDaily ? themeOverride : null);
     setAttempt((current) => current + 1);
     setShowStreakEarned(false);
     setStreakEarned(null);
@@ -342,13 +750,35 @@ export function AppShell() {
     setResultStars(3);
     if (screen !== 'game') {
       slide.setValue(0);
+      if (isDaily) {
+        fade.setValue(1);
+        setScreen('game');
+      } else {
+        fade.setValue(0);
+        setScreen('game');
+        Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: nativeDriver }).start();
+      }
+    } else {
       fade.setValue(1);
-      setScreen('game');
+      slide.setValue(0);
+    }
+    if (!isDaily && onboarding.active && (onboarding.step === 0 || onboarding.step === 1)) {
+      onboarding.markRegularGameEntered();
+      if (onboarding.step === 0) onboarding.goToStep(1);
     }
   }
 
   /** After a clear, always open the next level (unlock first if needed). */
   function advanceAfterWin() {
+    if (onboarding.active && !daily && (onboarding.step === 1 || levelNumber === 1)) {
+      // Never advance into Level 2 during onboarding — jump straight to Daily Blitz: Stranger Things.
+      setShowStreakEarned(false);
+      setStreakEarned(null);
+      setSheet(null);
+      onboarding.markRegularGameEntered();
+      onboarding.goToStep(2);
+      return;
+    }
     if (streakEarned) {
       setSheet(null);
       setShowStreakEarned(true);
@@ -363,6 +793,13 @@ export function AppShell() {
     if (daily) {
       setSheet(null);
       go('daily', -1);
+      return;
+    }
+    if (onboarding.active && (onboarding.step === 1 || levelNumber === 1)) {
+      // After clearing the Regular Game tutorial level, advance straight into Daily Blitz: Stranger Things.
+      setSheet(null);
+      onboarding.markRegularGameEntered();
+      onboarding.goToStep(2);
       return;
     }
     if (levelNumber >= SOLO_LEVEL_COUNT) {
@@ -384,24 +821,185 @@ export function AppShell() {
   }
 
   function playDuel() {
+    if (onboarding.active && onboarding.step === 5) {
+      visitedMp1v1Ref.current = false;
+      visitedMpFriendsRef.current = false;
+      setMpSubStep('1v1');
+      onboarding.markMultiplayerEntered();
+    }
     setPrev(screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? prev : screen);
     go('multiplayer', 1);
   }
 
+  function closeFriendsModal() {
+    setFriendsOpen(false);
+    if (onboarding.active && onboarding.step === 5 && visitedMpFriendsRef.current) {
+      visitedMpFriendsRef.current = false;
+      onboarding.goToStep(6);
+    }
+  }
+
+  useEffect(() => {
+    if (!onboarding.active || onboarding.step !== 5 || !friendsOpen || !visitedMpFriendsRef.current) {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      visitedMpFriendsRef.current = false;
+      setFriendsOpen(false);
+      onboarding.goToStep(6);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [friendsOpen, onboarding]);
+
+  useEffect(() => {
+    if (!onboarding.active || onboarding.step !== 5 || screen !== 'settings') return;
+    const timer = setTimeout(() => {
+      setScreen('home');
+      slide.setValue(0);
+      fade.setValue(1);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fade, onboarding.active, onboarding.step, screen, slide]);
+
+  const onboardingThemePreview = onboarding.active
+    ? onboarding.step === 2
+      ? {
+          themeId: TUTORIAL_THEME_1.id, // Stranger Things
+          showHand: !onboarding.completion.strangerInteracted,
+          onInteract: onboarding.markStrangerInteracted,
+          onBoardClear: () => {
+            onboarding.markStrangerInteracted();
+            onboarding.goToStep(3);
+          },
+        }
+      : onboarding.step === 3
+        ? {
+            themeId: TUTORIAL_THEME_2.id, // Festival
+            showHand: !onboarding.completion.festivalInteracted,
+            onInteract: onboarding.markFestivalInteracted,
+            onBoardClear: () => {
+              onboarding.markFestivalInteracted();
+              onboarding.goToStep(4);
+            },
+          }
+        : null
+    : null;
+
+  const onboardingResumeBanner =
+    onboarding.paused && screen === 'home' ? (
+      <View
+        style={{
+          marginHorizontal: 18,
+          marginTop: 8,
+          marginBottom: 4,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderRadius: 16,
+          backgroundColor: palette.ink,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+        }}
+      >
+        <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 13, flex: 1 }}>
+          Tutorial paused · Step {onboarding.step + 1} of {ONBOARDING_STEP_COUNT}
+        </Text>
+        <Pressable accessibilityRole="button" onPress={onboarding.resume} style={{ backgroundColor: palette.acc, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 }}>
+          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Resume</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={onboarding.skipTutorial} hitSlop={8}>
+          <Text style={{ color: palette.paper, opacity: 0.78, fontWeight: '700', fontSize: 12 }}>Skip</Text>
+        </Pressable>
+      </View>
+    ) : null;
+
+  const showTutorialBarOnTop = width < 768 || height < 520 || Platform.OS !== 'web';
+  const showTutorialInlineNextToGrid =
+    !showTutorialBarOnTop &&
+    onboarding.active &&
+    onboarding.step !== 6 &&
+    screen === 'game' &&
+    !daily &&
+    !onboardingThemePreview;
+  const onboardingBarNode = (
+    <OnboardingBar
+      currentScreen={screen}
+      isDailyGame={daily}
+      placement={showTutorialBarOnTop ? 'top' : 'bottom'}
+      pauseAuto={friendsOpen}
+      multiplayerSubStep={mpSubStep}
+      onMultiplayerSubStepChange={setMpSubStep}
+      onAutoEnter1v1={() => {
+        visitedMp1v1Ref.current = true;
+        go('race', 1);
+      }}
+      onAutoExit1v1={() => {
+        visitedMp1v1Ref.current = false;
+        setMpSubStep('friends');
+        go('multiplayer', -1);
+      }}
+      onAutoOpenFriends={() => {
+        visitedMpFriendsRef.current = true;
+        setFriendsOpen(true);
+      }}
+      onExitToHome={leaveTutorialToHome}
+      onFinishHome={() => {
+        onboarding.finishTutorial();
+        if (screen !== 'multiplayer') {
+          setScreen('multiplayer');
+          slide.setValue(0);
+          fade.setValue(1);
+        }
+      }}
+      onStartPlaying={() => {
+        onboarding.finishTutorial();
+        const currentLv = readProgress().lv;
+        if (currentLv < 2) {
+          patchProgress({ lv: 2 });
+        }
+        const target = Math.max(2, Math.min(currentLv, SOLO_LEVEL_COUNT));
+        play(target, false);
+      }}
+    />
+  );
+
+  const onboardingPointersNode = (
+    <OnboardingPointers currentScreen={screen} isDailyGame={daily} multiplayerSubStep={mpSubStep} />
+  );
+
   const slot = navW > 0 ? (navW - 14) / TABS.length : 0;
   const shellWidth = wide ? Math.min(width - 48, 1120) : width;
-  const stage = (
+  const stage = onboardingThemePreview ? (
+    <DailyBlitz
+      key={`tutorial-blitz-${onboarding.step}-${onboardingThemePreview.themeId}`}
+      palette={palette}
+      wide={width >= 1080}
+      previewThemeId={onboardingThemePreview.themeId}
+      tutorialMode
+      showTutorialHand={onboardingThemePreview.showHand}
+      onTutorialInteract={onboardingThemePreview.onInteract}
+      onTutorialBoardClear={onboardingThemePreview.onBoardClear}
+      onBack={leaveTutorialToHome}
+      onComplete={() => 0}
+      onContinue={onboarding.nextStep}
+    />
+  ) : (
     <>
+      {onboardingResumeBanner}
       {screen === 'home' ? (
         <Home
           palette={palette}
           wide={wide}
           spacious={spacious}
           progress={progress}
+          onlineFriendCount={liveOnlineFriends.length}
+          pendingSocialCount={liveRequestBadge}
           onPlay={() => play(Math.min(progress.lv, SOLO_LEVEL_COUNT))}
           onDaily={() => go('daily', 1)}
           onGift={() => setGiftOpen(true)}
           onRace={playDuel}
+          onFriends={() => setFriendsOpen(true)}
+          onRefer={() => setReferOpen(true)}
         />
       ) : null}
       {screen === 'levels' ? (
@@ -413,15 +1011,37 @@ export function AppShell() {
           onLocked={() => showToast(`Finish level ${progress.lv} first`)}
         />
       ) : null}
-      {screen === 'daily' ? <Daily palette={palette} wide={wide} progress={progress} onPlay={() => play(9, true)} /> : null}
-      {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
-      {screen === 'settings' ? <Settings palette={palette} wide={wide} progress={progress} onToast={showToast} /> : null}
+      {screen === 'daily' ? (
+        <Daily
+          palette={palette}
+          wide={wide}
+          progress={progress}
+          onPlay={() => play(9, true)}
+          onPlayTheme={(themeId) => play(9, true, themeId)}
+        />
+      ) : null}
+      {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} onRefer={() => setReferOpen(true)} /> : null}
+      {screen === 'settings' ? (
+        <Settings
+          palette={palette}
+          wide={wide}
+          progress={progress}
+          onToast={showToast}
+          onPlayDailyBlitzTheme={(themeId) => play(9, true, themeId)}
+        />
+      ) : null}
       {screen === 'game' && daily ? (
         <DailyBlitz
-          key={`daily-blitz-${attempt}`}
+          key={`daily-blitz-${attempt}-${dailyThemeOverride ?? progress.dailyBlitzTheme ?? 'auto'}`}
           palette={palette}
           wide={width >= 1080}
-          onBack={() => go(prev === 'game' ? 'daily' : prev, -1)}
+          previewThemeId={
+            dailyThemeOverride ??
+            (progress.dailyBlitzTheme && progress.dailyBlitzTheme !== 'auto'
+              ? progress.dailyBlitzTheme
+              : undefined)
+          }
+          onBack={() => leaveGameInstant(prev === 'game' ? 'daily' : prev)}
           onComplete={(result) => {
             const reward = dailyChallengeReward(readProgress(), new Date(), result.coinsEarned);
             if (!reward) return 0;
@@ -432,6 +1052,7 @@ export function AppShell() {
               hints: reward.hints,
             });
             const clear = recordGameClear();
+            if (user?.id) void qualifyReferralOnServer(user.id);
             if (clear.weekBonus > 0) showToast(`+${clear.weekBonus} coins`);
             if (clear.streakCredited) {
               setStreakEarned({ streak: clear.streak, weekBonus: clear.weekBonus });
@@ -457,9 +1078,23 @@ export function AppShell() {
           daily={daily}
           attempt={attempt}
           worldTheme={progress.worldTheme}
+          tutorialMode={onboarding.active}
           hints={progress.hints}
           erasers={progress.erasers}
-          onBack={() => go(prev === 'game' ? 'levels' : prev, -1)}
+          inlineTutorialBar={
+            showTutorialInlineNextToGrid ? (
+              <OnboardingGridRowBar
+                currentScreen={screen}
+                isDailyGame={daily}
+                onExitToHome={leaveTutorialToHome}
+              />
+            ) : null
+          }
+          onBack={() =>
+            onboarding.active
+              ? leaveTutorialToHome()
+              : leaveGameInstant(prev === 'game' ? 'levels' : prev)
+          }
           onHint={() => {
             if (progress.hints < 1) showToast('💡 0');
             else patchProgress({ hints: progress.hints - 1 });
@@ -496,6 +1131,7 @@ export function AppShell() {
             }
             patchProgress(winPatch);
             const clear = recordGameClear();
+            if (user?.id) void qualifyReferralOnServer(user.id);
             if (clear.weekBonus > 0) showToast(`+${clear.weekBonus} coins`);
             queueStreakThenWin(clear);
           }}
@@ -508,7 +1144,13 @@ export function AppShell() {
       {screen === 'multiplayer' ? (
         <View style={[styles.pad, { flex: 1, justifyContent: 'flex-start' }]}>
           <View style={styles.bar}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => go(prev, -1)} style={[styles.chip, { backgroundColor: palette.soft }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              hitSlop={8}
+              onPress={() => setHubLeaveAsk(true)}
+              style={[styles.chip, { backgroundColor: palette.soft }]}
+            >
               <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
             </Pressable>
             <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22, flex: 1, textAlign: 'center' }}>Multiplayer</Text>
@@ -517,26 +1159,94 @@ export function AppShell() {
           <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center', marginBottom: 18 }}>
             Choose how you want to compete
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => go('race', 1)}
-            style={[styles.cta, { backgroundColor: palette.acc, marginBottom: 12 }]}
-          >
-            <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ 1v1</Text>
-            <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Clear your own board as fast as you can</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => go('duel', 1)}
-            style={[styles.cta, { backgroundColor: palette.ink }]}
-          >
-            <Text style={[styles.ctaText, { color: palette.paper }]}>⚔️ Two player</Text>
-            <Text style={{ color: palette.paper, fontWeight: '600', marginTop: 4 }}>Take turns on one shared board</Text>
-          </Pressable>
+          <TutorialTarget id="multiplayer-1v1" style={{ marginBottom: 12 }}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                if (onboarding.active && onboarding.step === 5 && mpSubStep === '1v1') {
+                  visitedMp1v1Ref.current = true;
+                }
+                go('race', 1);
+              }}
+              style={[styles.cta, { backgroundColor: palette.acc }]}
+            >
+              <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ 1v1</Text>
+              <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Clear your own board as fast as you can</Text>
+            </Pressable>
+          </TutorialTarget>
+          <TutorialTarget id="multiplayer-add-friend">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add Friend"
+              sfx="option"
+              onPress={() => {
+                if (onboarding.active && onboarding.step === 5 && mpSubStep === 'friends') {
+                  visitedMpFriendsRef.current = true;
+                }
+                setFriendsOpen(true);
+              }}
+              style={[
+                styles.cta,
+                {
+                  backgroundColor: palette.card,
+                  borderWidth: liveRequestBadge > 0 ? 1.5 : 1,
+                  borderColor: liveRequestBadge > 0 ? '#EF4444' : palette.soft,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                },
+              ]}
+            >
+              <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                <SocialIcon name="userPlus" color="#2F6BFF" size={18} />
+                {liveRequestBadge > 0 ? (
+                  <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: palette.card }}>
+                    <Text style={{ color: '#fff', fontSize: 9, fontWeight: '900' }}>{liveRequestBadge > 9 ? '9+' : liveRequestBadge}</Text>
+                  </View>
+                ) : liveOnlineFriends.length > 0 ? (
+                  <View style={{ position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 2, borderColor: palette.card }} />
+                ) : null}
+              </View>
+              <View style={{ alignItems: 'flex-start' }}>
+                <Text style={[styles.ctaText, { color: palette.ink }]}>Add Friend</Text>
+                <Text style={{ color: liveRequestBadge > 0 ? '#EF4444' : liveOnlineFriends.length > 0 ? '#059669' : palette.mute, fontWeight: '600', fontSize: 12.5 }}>
+                  {liveRequestBadge > 0
+                    ? `${liveRequestBadge} new request${liveRequestBadge === 1 ? '' : 's'}`
+                    : liveOnlineFriends.length > 0
+                      ? `${liveOnlineFriends.length} online · invite to play`
+                      : 'Find friends and invite them to play'}
+                </Text>
+              </View>
+            </Pressable>
+          </TutorialTarget>
         </View>
       ) : null}
-      {screen === 'duel' ? <Duel palette={palette} onBack={() => go(prev, -1)} /> : null}
-      {screen === 'race' ? <SpeedRace palette={palette} onBack={() => go(prev, -1)} /> : null}
+      {screen === 'duel' ? (
+        <Duel
+          palette={palette}
+          autoAction={duelAutoAction}
+          onAutoActionHandled={() => setDuelAutoAction(null)}
+          onBack={() => go(prev, -1)}
+          onOpenFriends={() => setFriendsOpen(true)}
+          onlineFriendCount={liveOnlineFriends.length}
+          pendingSocialCount={liveRequestBadge}
+        />
+      ) : null}
+      {screen === 'race' ? (
+        <SpeedRace
+          palette={palette}
+          tutorialMode={onboarding.active}
+          onTutorialSkip={leaveTutorialToHome}
+          onBack={() => {
+            if (onboarding.active && onboarding.step === 5 && visitedMp1v1Ref.current) {
+              visitedMp1v1Ref.current = false;
+              setMpSubStep('friends');
+            }
+            go('multiplayer', -1);
+          }}
+        />
+      ) : null}
     </>
   );
 
@@ -562,6 +1272,8 @@ export function AppShell() {
       user?.guest && !user.nameChange ? `Guest ${user.id}` : user ? user.nameChange || user.name : 'Player';
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: canvas }} edges={['top', 'bottom']}>
+      {showTutorialBarOnTop ? onboardingBarNode : <OnboardingWelcomeBanner />}
+      <View style={{ flex: 1, width: '100%', position: 'relative' }}>
       <View style={[desk.page, { backgroundColor: canvas }]}>
         <View style={[desk.side, { backgroundColor: palette.paper, borderRightColor: palette.soft }]}>
           <View style={{ gap: 22 }}>
@@ -572,7 +1284,7 @@ export function AppShell() {
             <View style={{ gap: 6 }}>
               {TABS.map((tab) => {
                 const on = screen === tab;
-                return (
+                const item = (
                   <Pressable
                     key={tab}
                     accessibilityRole="button"
@@ -585,6 +1297,14 @@ export function AppShell() {
                     <Text style={{ color: on ? palette.paper : palette.ink, fontWeight: '800', fontSize: 15 }}>{TAB_LABELS[tab]}</Text>
                   </Pressable>
                 );
+                if (tab === 'settings') {
+                  return (
+                    <TutorialTarget key={tab} id="settings-tab">
+                      {item}
+                    </TutorialTarget>
+                  );
+                }
+                return item;
               })}
             </View>
           </View>
@@ -613,6 +1333,7 @@ export function AppShell() {
             palette={palette}
             wide
             streakPending={Boolean(streakEarned)}
+            tutorialNextLabel={onboarding.active && !daily && (onboarding.step === 1 || levelNumber === 1) ? 'Next: Stranger Things' : undefined}
             onWinNext={advanceAfterWin}
             onRestart={() => play(levelNumber, daily)}
           />
@@ -640,35 +1361,105 @@ export function AppShell() {
           />
           <LeaveConfirm
             visible={exitAsk}
+            title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+            leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
             cardColor={palette.card}
             inkColor={palette.ink}
             softColor={palette.soft}
-            detail="This will close the app."
+            detail={
+              onboarding.active
+                ? 'Skip the tutorial and go to Home.'
+                : 'This will close the app.'
+            }
             onLeave={() => {
               setExitAsk(false);
-              BackHandler.exitApp();
+              if (onboarding.active) leaveTutorialToHome();
+              else BackHandler.exitApp();
             }}
             onCancel={() => setExitAsk(false)}
           />
           <LeaveConfirm
-            visible={hubLeaveAsk}
+            visible={tabLeaveAsk}
+            title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+            leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
             cardColor={palette.card}
             inkColor={palette.ink}
             softColor={palette.soft}
+            detail={
+              onboarding.active
+                ? 'Skip the tutorial and go to Home.'
+                : 'Return to the home screen.'
+            }
             onLeave={() => {
-              setHubLeaveAsk(false);
-              go(prev, -1);
+              setTabLeaveAsk(false);
+              if (onboarding.active) leaveTutorialToHome();
+              else go('home', -1);
+            }}
+            onCancel={() => setTabLeaveAsk(false)}
+          />
+          <LeaveConfirm
+            visible={hubLeaveAsk}
+            title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+            leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
+            cardColor={palette.card}
+            inkColor={palette.ink}
+            softColor={palette.soft}
+            detail={
+              onboarding.active
+                ? 'Skip the tutorial and go to Home.'
+                : undefined
+            }
+            onLeave={() => {
+              if (onboarding.active) leaveTutorialToHome();
+              else leaveMultiplayer();
             }}
             onCancel={() => setHubLeaveAsk(false)}
           />
+          <FriendsModal
+            visible={friendsOpen}
+            userId={user?.id}
+            user={user}
+            palette={palette}
+            onClose={closeFriendsModal}
+            onToast={showToast}
+            onChallengeFriend={handleChallengeFriend}
+            onAcceptMatchInvite={(inv) => joinInviteRoom(inv.code)}
+            onSummaryChange={(snap) => {
+              setLiveFriends(snap.friends);
+              setLiveIncomingCount(snap.incomingCount);
+              setLiveMatchInvites(snap.matchInvites);
+            }}
+            onOpenRefer={() => {
+              setFriendsOpen(false);
+              setReferOpen(true);
+            }}
+          />
+          {incomingInviteModal}
+          <ReferModal
+            visible={referOpen}
+            userId={user?.id}
+            user={user}
+            palette={palette}
+            onClose={() => setReferOpen(false)}
+            onToast={showToast}
+            onOpenFriends={() => {
+              setReferOpen(false);
+              setFriendsOpen(true);
+            }}
+          />
         </View>
       </View>
+      {onboardingPointersNode}
+      </View>
+      {showTutorialBarOnTop || showTutorialInlineNextToGrid ? null : onboardingBarNode}
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: palette.paper }]} edges={['top', 'bottom']}>
+      {showTutorialBarOnTop ? onboardingBarNode : null}
+      <View style={{ flex: 1, width: '100%', alignItems: 'center', position: 'relative' }}>
       <View style={[styles.device, { width: shellWidth, backgroundColor: palette.paper, borderRadius: wide ? 28 : 0 }]}>
         <Animated.View style={[styles.screen, { opacity: fade, transform: [{ translateX: slide }] }]}>
           {stage}
@@ -676,7 +1467,11 @@ export function AppShell() {
         </Animated.View>
 
         <Animated.View
-          pointerEvents={sheet || screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? 'none' : 'auto'}
+          pointerEvents={
+            onboardingThemePreview || sheet || screen === 'game' || screen === 'multiplayer' || screen === 'duel' || screen === 'race'
+              ? 'none'
+              : 'auto'
+          }
           style={[styles.nav, { backgroundColor: palette.card, borderColor: palette.soft, transform: [{ translateY: navY }] }]}
           onLayout={(event) => setNavW(event.nativeEvent.layout.width)}
         >
@@ -697,11 +1492,21 @@ export function AppShell() {
               },
             ]}
           />
-          {TABS.map((tab, index) => (
-            <Pressable key={tab} accessibilityRole="button" accessibilityLabel={TAB_LABELS[tab]} sfx="option" style={styles.navBtn} onPress={() => go(tab, index >= TABS.indexOf(screen) ? 1 : -1)}>
-              <NavIcon name={tab} color={screen === tab ? palette.paper : palette.mute} />
-            </Pressable>
-          ))}
+          {TABS.map((item, index) => {
+            const btn = (
+              <Pressable key={item} accessibilityRole="button" accessibilityLabel={TAB_LABELS[item]} sfx="option" style={styles.navBtn} onPress={() => go(item, index >= TABS.indexOf(screen) ? 1 : -1)}>
+                <NavIcon name={item} color={screen === item ? palette.paper : palette.mute} />
+              </Pressable>
+            );
+            if (item === 'settings') {
+              return (
+                <TutorialTarget key={item} id="settings-tab" style={{ flex: 1 }}>
+                  {btn}
+                </TutorialTarget>
+              );
+            }
+            return btn;
+          })}
         </Animated.View>
 
         {toast ? (
@@ -719,6 +1524,7 @@ export function AppShell() {
           coinsEarned={winRewardCoins}
           palette={palette}
           streakPending={Boolean(streakEarned)}
+          tutorialNextLabel={onboarding.active && !daily && (onboarding.step === 1 || levelNumber === 1) ? 'Next: Stranger Things' : undefined}
           onWinNext={advanceAfterWin}
           onRestart={() => play(levelNumber, daily)}
         />
@@ -747,28 +1553,96 @@ export function AppShell() {
         />
         <LeaveConfirm
           visible={exitAsk}
+          title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+          leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
           cardColor={palette.card}
           inkColor={palette.ink}
           softColor={palette.soft}
-          detail="This will close the app."
+          detail={
+            onboarding.active
+              ? 'Skip the tutorial and go to Home.'
+              : 'This will close the app.'
+          }
           onLeave={() => {
             setExitAsk(false);
-            BackHandler.exitApp();
+            if (onboarding.active) leaveTutorialToHome();
+            else BackHandler.exitApp();
           }}
           onCancel={() => setExitAsk(false)}
         />
         <LeaveConfirm
-          visible={hubLeaveAsk}
+          visible={tabLeaveAsk}
+          title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+          leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
           cardColor={palette.card}
           inkColor={palette.ink}
           softColor={palette.soft}
+          detail={
+            onboarding.active
+              ? 'Skip the tutorial and go to Home.'
+              : 'Return to the home screen.'
+          }
           onLeave={() => {
-            setHubLeaveAsk(false);
-            go(prev, -1);
+            setTabLeaveAsk(false);
+            if (onboarding.active) leaveTutorialToHome();
+            else go('home', -1);
+          }}
+          onCancel={() => setTabLeaveAsk(false)}
+        />
+        <LeaveConfirm
+          visible={hubLeaveAsk}
+          title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+          leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
+          cardColor={palette.card}
+          inkColor={palette.ink}
+          softColor={palette.soft}
+          detail={
+            onboarding.active
+              ? 'Skip the tutorial and go to Home.'
+              : undefined
+          }
+          onLeave={() => {
+            if (onboarding.active) leaveTutorialToHome();
+            else leaveMultiplayer();
           }}
           onCancel={() => setHubLeaveAsk(false)}
         />
+        <FriendsModal
+          visible={friendsOpen}
+          userId={user?.id}
+          user={user}
+          palette={palette}
+          onClose={closeFriendsModal}
+          onToast={showToast}
+          onChallengeFriend={handleChallengeFriend}
+          onAcceptMatchInvite={(inv) => joinInviteRoom(inv.code)}
+          onSummaryChange={(snap) => {
+            setLiveFriends(snap.friends);
+            setLiveIncomingCount(snap.incomingCount);
+            setLiveMatchInvites(snap.matchInvites);
+          }}
+          onOpenRefer={() => {
+            setFriendsOpen(false);
+            setReferOpen(true);
+          }}
+        />
+        {incomingInviteModal}
+        <ReferModal
+          visible={referOpen}
+          userId={user?.id}
+          user={user}
+          palette={palette}
+          onClose={() => setReferOpen(false)}
+          onToast={showToast}
+          onOpenFriends={() => {
+            setReferOpen(false);
+            setFriendsOpen(true);
+          }}
+        />
       </View>
+      {onboardingPointersNode}
+      </View>
+      {showTutorialBarOnTop ? null : onboardingBarNode}
     </SafeAreaView>
   );
 }
@@ -789,6 +1663,7 @@ function ResultSheet({
   palette,
   wide = false,
   streakPending = false,
+  tutorialNextLabel,
   onWinNext,
   onRestart,
 }: {
@@ -801,6 +1676,7 @@ function ResultSheet({
   palette: (typeof PALETTE)['paper'];
   wide?: boolean;
   streakPending?: boolean;
+  tutorialNextLabel?: string;
   onWinNext: () => void;
   onRestart: () => void;
 }) {
@@ -817,7 +1693,7 @@ function ResultSheet({
   const kind = sheet ?? shown;
   const won = kind === 'win';
   const clearedSolo = !daily && levelNumber >= SOLO_LEVEL_COUNT;
-  const continueLabel = streakPending ? 'View streak' : soloWinContinueLabel(levelNumber, daily, clearedSolo);
+  const continueLabel = tutorialNextLabel ?? (streakPending ? 'View streak' : soloWinContinueLabel(levelNumber, daily, clearedSolo));
   const autoAdvanceLevel = won && !daily && levelNumber > 0 && levelNumber < SOLO_LEVEL_COUNT;
   const [autoSec, setAutoSec] = useState(0);
   const autoCancelledRef = useRef(false);
@@ -1104,24 +1980,115 @@ function Home({
   palette,
   wide,
   progress,
+  onlineFriendCount = 0,
+  pendingSocialCount = 0,
   onPlay,
   onDaily,
   onGift,
   onRace,
+  onFriends,
+  onRefer,
   spacious = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   wide: boolean;
   spacious?: boolean;
   progress: ReturnType<typeof useProgress>;
+  onlineFriendCount?: number;
+  pendingSocialCount?: number;
   onPlay: () => void;
   onDaily: () => void;
   onGift: () => void;
   onRace: () => void;
+  onFriends: () => void;
+  onRefer: () => void;
 }) {
   const router = useRouter();
   const { user } = useSession();
   const done = progress.daily === todayKey();
+  const friendStatusText =
+    pendingSocialCount > 0
+      ? `${pendingSocialCount} new request${pendingSocialCount === 1 ? '' : 's'}`
+      : onlineFriendCount > 0
+        ? `${onlineFriendCount} online now`
+        : 'Play together';
+
+  const topSocialStrip = (
+    <View style={{ flexDirection: 'row', gap: 10 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add Friend"
+        sfx="option"
+        onPress={onFriends}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          backgroundColor: palette.card,
+          borderWidth: pendingSocialCount > 0 ? 1.5 : 1,
+          borderColor: pendingSocialCount > 0 ? '#EF4444' : palette.soft,
+          borderRadius: 20,
+          paddingHorizontal: 11,
+          paddingVertical: 10,
+          shadowColor: '#000',
+          shadowOpacity: 0.06,
+          shadowRadius: 8,
+          shadowOffset: { width: 0, height: 2 },
+          elevation: 2,
+        }}
+      >
+        <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+          <SocialIcon name="userPlus" color="#2F6BFF" size={20} />
+          {pendingSocialCount > 0 ? (
+            <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: palette.card }}>
+              <Text style={{ color: '#fff', fontSize: 9.5, fontWeight: '900' }}>{pendingSocialCount > 9 ? '9+' : pendingSocialCount}</Text>
+            </View>
+          ) : onlineFriendCount > 0 ? (
+            <View style={{ position: 'absolute', right: -1, bottom: -1, width: 11, height: 11, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 2, borderColor: palette.card }} />
+          ) : null}
+        </View>
+        <View style={{ flex: 1, gap: 1 }}>
+          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13.5 }} numberOfLines={1}>Add Friend</Text>
+          <Text style={{ color: pendingSocialCount > 0 ? '#EF4444' : onlineFriendCount > 0 ? '#059669' : palette.mute, fontWeight: '700', fontSize: 11 }} numberOfLines={1}>
+            {friendStatusText}
+          </Text>
+        </View>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Refer and Earn"
+        sfx="option"
+        onPress={onRefer}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          backgroundColor: palette.acc,
+          borderRadius: 20,
+          paddingHorizontal: 11,
+          paddingVertical: 10,
+          shadowColor: palette.acc,
+          shadowOpacity: 0.28,
+          shadowRadius: 10,
+          shadowOffset: { width: 0, height: 3 },
+          elevation: 3,
+        }}
+      >
+        <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' }}>
+          <SocialIcon name="gift" color="#FFF7ED" size={20} />
+        </View>
+        <View style={{ flex: 1, gap: 1 }}>
+          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13.5 }} numberOfLines={1}>Refer &amp; Earn</Text>
+          <Text style={{ color: '#FEF08A', fontWeight: '800', fontSize: 11 }} numberOfLines={1}>Get 500 coins</Text>
+        </View>
+      </Pressable>
+    </View>
+  );
+
   if (wide) {
     const hello =
       user?.guest && !user.nameChange
@@ -1132,7 +2099,93 @@ function Home({
     return (
       <View style={desk.home}>
         <View style={[desk.hero, { backgroundColor: palette.ink }]}>
-          <ArrowMark size={84} color={palette.paper} accent={palette.acc} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14 }}>
+            <ArrowMark size={80} color={palette.paper} accent={palette.acc} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add Friend"
+                sfx="option"
+                onPress={onFriends}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 9,
+                  backgroundColor: palette.card,
+                  borderWidth: pendingSocialCount > 0 ? 1.5 : 1,
+                  borderColor: pendingSocialCount > 0 ? '#EF4444' : 'rgba(47,107,255,0.2)',
+                  borderRadius: 18,
+                  paddingLeft: 9,
+                  paddingRight: 14,
+                  paddingVertical: 8,
+                  shadowColor: '#000',
+                  shadowOpacity: 0.12,
+                  shadowRadius: 10,
+                  shadowOffset: { width: 0, height: 3 },
+                  elevation: 3,
+                }}
+              >
+                <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                  <SocialIcon name="userPlus" color="#2F6BFF" size={18} />
+                  {pendingSocialCount > 0 ? (
+                    <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: palette.card }}>
+                      <Text style={{ color: '#fff', fontSize: 9, fontWeight: '900' }}>{pendingSocialCount > 9 ? '9+' : pendingSocialCount}</Text>
+                    </View>
+                  ) : onlineFriendCount > 0 ? (
+                    <View style={{ position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 2, borderColor: palette.card }} />
+                  ) : null}
+                </View>
+                <View style={{ gap: 1 }}>
+                  <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
+                    Add Friend
+                  </Text>
+                  <Text
+                    style={{
+                      color: pendingSocialCount > 0 ? '#EF4444' : onlineFriendCount > 0 ? '#059669' : palette.mute,
+                      fontWeight: '700',
+                      fontSize: 10.5,
+                    }}
+                    numberOfLines={1}
+                  >
+                    {friendStatusText}
+                  </Text>
+                </View>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Refer and Earn"
+                sfx="option"
+                onPress={onRefer}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 9,
+                  backgroundColor: palette.acc,
+                  borderRadius: 18,
+                  paddingLeft: 9,
+                  paddingRight: 14,
+                  paddingVertical: 8,
+                  shadowColor: palette.acc,
+                  shadowOpacity: 0.35,
+                  shadowRadius: 12,
+                  shadowOffset: { width: 0, height: 4 },
+                  elevation: 4,
+                }}
+              >
+                <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' }}>
+                  <SocialIcon name="gift" color="#FFF7ED" size={18} />
+                </View>
+                <View style={{ gap: 1 }}>
+                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
+                    Refer &amp; Earn
+                  </Text>
+                  <Text style={{ color: '#FEF08A', fontWeight: '800', fontSize: 10.5 }} numberOfLines={1}>
+                    Get 500 coins
+                  </Text>
+                </View>
+              </Pressable>
+            </View>
+          </View>
           <View style={{ gap: 8 }}>
             <Text style={{ color: palette.paper, opacity: 0.7, fontWeight: '700', fontSize: 16 }}>{hello}</Text>
             <Text style={[desk.heroLevel, { color: palette.paper }]}>Level {progress.lv}</Text>
@@ -1141,9 +2194,11 @@ function Home({
             </Text>
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-            <Pressable accessibilityRole="button" onPress={onPlay} style={[desk.play, { backgroundColor: '#2F6BFF' }]}>
-              <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? 'Play again' : `Play level ${Math.min(progress.lv, SOLO_LEVEL_COUNT)}`}</Text>
-            </Pressable>
+            <TutorialTarget id="home-play">
+              <Pressable accessibilityRole="button" onPress={onPlay} style={[desk.play, { backgroundColor: '#2F6BFF' }]}>
+                <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? 'Play again' : `Play level ${Math.min(progress.lv, SOLO_LEVEL_COUNT)}`}</Text>
+              </Pressable>
+            </TutorialTarget>
             <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" onPress={() => router.push('/leaderboard')} style={[desk.play, { backgroundColor: palette.card }]}>
               <Text style={[styles.ctaText, { color: palette.ink }]}>🏆 Leaderboard</Text>
             </Pressable>
@@ -1170,18 +2225,22 @@ function Home({
             <Text style={[desk.statNum, { color: palette.ink }]}>{done ? 'Done' : 'Open'}</Text>
             <Text style={{ color: palette.mute, fontWeight: '700' }}>{done ? 'Come back tomorrow' : 'One board for today'}</Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Multiplayer"
-            onPress={onRace}
-            style={[desk.wideCard, { backgroundColor: palette.acc, borderColor: palette.soft }]}
-          >
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
-              <Text style={{ color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>1v1 or Two player</Text>
-            </View>
-            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
-          </Pressable>
+          <TutorialTarget id="multiplayer-button">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Multiplayer"
+              onPress={onRace}
+              style={[desk.wideCard, { backgroundColor: palette.acc, borderColor: palette.soft }]}
+            >
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>Multiplayer</Text>
+                <Text style={{ color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>
+                  {onlineFriendCount > 0 ? `${onlineFriendCount} friend${onlineFriendCount === 1 ? '' : 's'} online · 1v1` : '1v1 Speed Race'}
+                </Text>
+              </View>
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22 }}>Play</Text>
+            </Pressable>
+          </TutorialTarget>
         </View>
       </View>
     );
@@ -1200,6 +2259,11 @@ function Home({
             <View style={[styles.chip, { backgroundColor: palette.soft }]}>
               <Text style={[styles.chipText, { color: palette.ink }]}>🪙 {progress.coins}</Text>
             </View>
+          </View>
+        </Rise>
+        <Rise index={0}>
+          <View style={{ marginTop: 12 }}>
+            {topSocialStrip}
           </View>
         </Rise>
         <Rise index={1}>
@@ -1228,10 +2292,14 @@ function Home({
               <Text style={styles.tileMark}>📅</Text>
               {done ? <Text style={{ color: palette.ink, fontWeight: '800' }}>✓</Text> : <View style={[styles.dot, { backgroundColor: palette.acc }]} />}
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Multiplayer" onPress={onRace} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={styles.tileMark}>👥</Text>
-              <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>2</Text>
-            </Pressable>
+            <TutorialTarget id="multiplayer-button" style={{ flex: 1 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Multiplayer" onPress={onRace} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
+                <Text style={styles.tileMark}>👥</Text>
+                <Text style={{ color: onlineFriendCount > 0 ? '#059669' : palette.mute, fontWeight: '800', fontSize: 12 }}>
+                  {onlineFriendCount > 0 ? `${onlineFriendCount} live` : '1v1'}
+                </Text>
+              </Pressable>
+            </TutorialTarget>
             <Pressable accessibilityRole="button" accessibilityLabel="Leaderboard" onPress={() => router.push('/leaderboard')} style={[styles.tile, { backgroundColor: palette.card, borderColor: palette.soft }]}>
               <Text style={styles.tileMark}>🏆</Text>
               <Text style={{ color: palette.mute, fontWeight: '800', fontSize: 12 }}>Today</Text>
@@ -1239,9 +2307,11 @@ function Home({
           </View>
         </Rise>
         <Rise index={5}>
-          <Pressable accessibilityRole="button" onPress={onPlay} style={[styles.cta, { backgroundColor: '#2F6BFF' }]}>
-            <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? '↺' : 'Play'}</Text>
-          </Pressable>
+          <TutorialTarget id="home-play">
+            <Pressable accessibilityRole="button" onPress={onPlay} style={[styles.cta, { backgroundColor: '#2F6BFF' }]}>
+              <Text style={[styles.ctaText, { color: '#fff' }]}>{progress.lv > SOLO_LEVEL_COUNT ? '↺' : 'Play'}</Text>
+            </Pressable>
+          </TutorialTarget>
         </Rise>
       </View>
     </ScrollView>
@@ -1390,14 +2460,40 @@ function Daily({
   palette,
   progress,
   onPlay,
+  onPlayTheme,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   progress: ReturnType<typeof useProgress>;
   onPlay: () => void;
+  onPlayTheme: (themeId: DailyBlitzThemeId) => void;
   wide?: boolean;
 }) {
   const done = progress.daily === todayKey();
+  const activeDailyTheme =
+    (progress.dailyBlitzTheme && progress.dailyBlitzTheme !== 'auto'
+      ? DAILY_BLITZ_THEME_LIST.find((t) => t.id === progress.dailyBlitzTheme)
+      : undefined) ?? DAILY_BLITZ_THEME_LIST[dailyBlitzThemeIndex(new Date(), DAILY_BLITZ_THEME_LIST.length)];
+  const activeDailyMeta = DAILY_BLITZ_THEME_SWATCHES[activeDailyTheme.id];
+  const dailyGamesGrid = (
+    <View style={{ gap: 10 }}>
+      <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 16 }}>
+        Play all 7 Daily Blitz games
+      </Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {DAILY_BLITZ_THEME_LIST.map((theme) => (
+          <DailyBlitzThemeCard
+            key={theme.id}
+            theme={theme}
+            palette={palette}
+            selected={progress.dailyBlitzTheme === theme.id}
+            wide={wide}
+            onPress={() => onPlayTheme(theme.id)}
+          />
+        ))}
+      </View>
+    </View>
+  );
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth();
@@ -1465,10 +2561,37 @@ function Daily({
                 <View key={i} style={[styles.pip, { backgroundColor: i < week ? palette.paper : 'rgba(255,255,255,0.2)' }]} />
               ))}
             </View>
-            <Pressable accessibilityRole="button" disabled={done} onPress={onPlay} style={[styles.cta, { backgroundColor: done ? 'rgba(255,255,255,0.2)' : '#2F6BFF' }]}>
-              <Text style={[styles.ctaText, { color: '#fff' }]}>{done ? 'Done for today' : 'Play Daily Blitz'}</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={done}
+              onPress={onPlay}
+              style={[
+                styles.cta,
+                {
+                  backgroundColor: done ? 'rgba(255,255,255,0.2)' : palette.acc,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 19 }}>{done ? '✓' : activeDailyMeta.icon}</Text>
+              <View style={{ alignItems: 'flex-start' }}>
+                <Text style={[styles.ctaText, { color: '#fff', fontSize: 15.5 }]}>
+                  {done ? 'Done for today' : `Play ${activeDailyTheme.label}`}
+                </Text>
+                {done ? null : (
+                  <Text style={{ color: 'rgba(255,255,255,0.88)', fontWeight: '700', fontSize: 11.5 }}>
+                    Daily Blitz · {activeDailyMeta.tagline}
+                  </Text>
+                )}
+              </View>
             </Pressable>
           </View>
+        </View>
+        <View style={[desk.panel, { marginTop: 14, backgroundColor: palette.card, borderColor: palette.soft }]}>
+          {dailyGamesGrid}
         </View>
       </ScrollView>
     );
@@ -1522,9 +2645,37 @@ function Daily({
         </View>
         <Text style={{ fontSize: 28 }}>🎁</Text>
       </View>
-      <Pressable accessibilityRole="button" disabled={done} onPress={onPlay} style={[styles.cta, { backgroundColor: palette.ink, opacity: done ? 0.4 : 1 }]}>
-        <Text style={[styles.ctaText, { color: palette.paper }]}>{done ? '✓ Done for today' : 'Play Daily Blitz'}</Text>
+      <Pressable
+        accessibilityRole="button"
+        disabled={done}
+        onPress={onPlay}
+        style={[
+          styles.cta,
+          {
+            backgroundColor: done ? palette.ink : palette.acc,
+            opacity: done ? 0.45 : 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+          },
+        ]}
+      >
+        <Text style={{ fontSize: 19 }}>{done ? '✓' : activeDailyMeta.icon}</Text>
+        <View style={{ alignItems: 'flex-start' }}>
+          <Text style={[styles.ctaText, { color: '#fff', fontSize: 15.5 }]}>
+            {done ? 'Done for today' : `Play ${activeDailyTheme.label}`}
+          </Text>
+          {done ? null : (
+            <Text style={{ color: 'rgba(255,255,255,0.88)', fontWeight: '700', fontSize: 11.5 }}>
+              Daily Blitz · {activeDailyMeta.tagline}
+            </Text>
+          )}
+        </View>
       </Pressable>
+      <View style={{ marginTop: 14 }}>
+        {dailyGamesGrid}
+      </View>
     </ScrollView>
   );
 }
@@ -1533,11 +2684,13 @@ function Shop({
   palette,
   progress,
   onToast,
+  onRefer,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   progress: ReturnType<typeof useProgress>;
   onToast: (message: string) => void;
+  onRefer: () => void;
   wide?: boolean;
 }) {
   const { user: shopUser } = useSession();
@@ -1567,6 +2720,21 @@ function Shop({
             <Text style={[styles.chipText, { color: palette.ink }]}>{progress.coins} coins</Text>
           </View>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Refer and Earn"
+          onPress={onRefer}
+          style={[desk.wideCard, { backgroundColor: palette.ink, borderColor: palette.ink }]}
+        >
+          <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: palette.acc, alignItems: 'center', justifyContent: 'center' }}>
+            <SocialIcon name="gift" color="#fff" size={22} />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 18 }}>Invite &amp; Earn +500 Coins</Text>
+            <Text style={{ color: palette.paper, opacity: 0.78, fontWeight: '600' }}>You get 500 coins and your friend gets 100 coins after their first game.</Text>
+          </View>
+          <Text style={{ color: palette.acc, fontWeight: '900', fontSize: 15 }}>Refer →</Text>
+        </Pressable>
         <View style={desk.packRow}>
           {packs.map(([count, price]) => (
             <Pressable
@@ -1620,6 +2788,21 @@ function Shop({
           <Text style={[styles.chipText, { color: palette.ink }]}>🪙 {progress.coins}</Text>
         </View>
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Refer and Earn"
+        onPress={onRefer}
+        style={[styles.card, { backgroundColor: palette.ink, borderColor: palette.ink, marginTop: 4 }]}
+      >
+        <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: palette.acc, alignItems: 'center', justifyContent: 'center' }}>
+          <SocialIcon name="gift" color="#fff" size={20} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 15 }}>Refer &amp; Earn +500 Coins</Text>
+          <Text style={{ color: palette.paper, opacity: 0.75, fontWeight: '600', fontSize: 12 }}>You +500 · Friend +100 after 1st game</Text>
+        </View>
+        <Text style={{ color: palette.acc, fontWeight: '900', fontSize: 14 }}>→</Text>
+      </Pressable>
       <Text style={[styles.h, { color: palette.ink }]}>💡</Text>
       <View style={styles.grid3}>
         {packs.map(([count, price]) => (
@@ -1674,52 +2857,222 @@ function Settings({
   palette,
   progress,
   onToast,
+  onPlayDailyBlitzTheme,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   progress: ReturnType<typeof useProgress>;
   onToast: (message: string) => void;
+  onPlayDailyBlitzTheme: (themeId: DailyBlitzThemeId) => void;
   wide?: boolean;
 }) {
   const router = useRouter();
   const { user, signOut, rename, deleteAccount } = useSession();
   const [deleteAsk, setDeleteAsk] = useState(false);
+  const [deleteStep, setDeleteStep] = useState<1 | 2>(1);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [showMoreAccount, setShowMoreAccount] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const shown = user ? user.nameChange || user.name : '';
+  const initial = (shown.trim().charAt(0) || 'P').toUpperCase();
   const freePlay = user?.role === 'admin' || user?.role === 'super';
   const activeWorldTheme = soloThemeForLevel(progress.lv);
-  const rows: { key: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides'; mark: string; label: string }[] = [
-    { key: 'snd', mark: '🔊', label: 'Sound' },
-    { key: 'hap', mark: '📳', label: 'Haptics' },
-    ...(activeWorldTheme ? [{ key: 'worldTheme' as const, mark: activeWorldTheme.emoji, label: activeWorldTheme.label }] : []),
-    { key: 'pathGuides', mark: '⊞', label: 'Path grid lines' },
-    { key: 'rem', mark: '🔔', label: 'Reminder' },
+  const appVersion = Constants.expoConfig?.version ?? '1.1.16';
+  const rows: {
+    key: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides';
+    label: string;
+    subtitle: string;
+    tint: string;
+    bg: string;
+  }[] = [
+    { key: 'snd', label: 'Sound', subtitle: 'Effects & UI clicks', tint: '#EA580C', bg: 'rgba(234,88,12,0.13)' },
+    { key: 'hap', label: 'Haptics', subtitle: 'Touch vibration feedback', tint: '#7C3AED', bg: 'rgba(124,58,237,0.13)' },
+    ...(activeWorldTheme
+      ? [{ key: 'worldTheme' as const, label: activeWorldTheme.label, subtitle: 'World stage colors & decor', tint: '#059669', bg: 'rgba(16,185,129,0.14)' }]
+      : []),
+    { key: 'pathGuides', label: 'Path grid lines', subtitle: 'Show arrow exit lanes', tint: '#2563EB', bg: 'rgba(37,99,235,0.13)' },
+    { key: 'rem', label: 'Reminder', subtitle: 'Daily streak nudge', tint: '#D97706', bg: 'rgba(245,158,11,0.15)' },
   ];
 
-  function runDelete() {
+  const deleteReasons = [
+    'Taking a break',
+    'Too hard or confusing',
+    'Starting fresh',
+    'Privacy or other',
+  ] as const;
+  const deleteTypedOk = deleteConfirmText.trim().toUpperCase() === 'DELETE';
+
+  function closeDeleteModal() {
     if (deleting) return;
+    setDeleteAsk(false);
+    setDeleteStep(1);
+    setDeleteReason('');
+    setDeleteConfirmText('');
+  }
+
+  function runDelete() {
+    if (deleting || !deleteTypedOk) return;
     setDeleting(true);
     void deleteAccount().then((error) => {
       setDeleting(false);
       setDeleteAsk(false);
+      setDeleteStep(1);
+      setDeleteReason('');
+      setDeleteConfirmText('');
       if (error) onToast('Could not delete this account');
     });
   }
 
+  function runCopyGuestId() {
+    if (!user?.guest) return;
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard
+        .writeText(user.id)
+        .then(() => onToast(`Copied ${user.id}`))
+        .catch(() => {
+          void Share.share({ message: user.id }).catch(() => undefined);
+        });
+      return;
+    }
+    void Share.share({ message: user.id }).catch(() => undefined);
+  }
+
+  function submitRename() {
+    setSaving(true);
+    void rename(draft).then((error) => {
+      setSaving(false);
+      if (error) {
+        onToast(error === 'name' || error === 'taken' ? AUTH_MESSAGES[error] : 'Could not save');
+        return;
+      }
+      setEditing(false);
+      onToast('Name saved');
+    });
+  }
+
   const deletePrompt = (
-    <Modal visible={deleteAsk} transparent animationType="fade" onRequestClose={() => { if (!deleting) setDeleteAsk(false); }}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
-        <View style={[styles.leaveCard, { backgroundColor: palette.card }]}>
-          <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 20, textAlign: 'center' }}>Are you sure you want to delete your account?</Text>
-          <Pressable accessibilityRole="button" disabled={deleting} sfx="click" onPress={runDelete} style={[styles.cta, { backgroundColor: colors.red }]}>
-            <Text style={[styles.ctaText, { color: colors.accentInk }]}>{deleting ? 'Deleting…' : 'Delete'}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={deleting} sfx="option" onPress={() => setDeleteAsk(false)} style={[styles.cta, { backgroundColor: palette.soft }]}>
-            <Text style={[styles.ctaText, { color: palette.ink }]}>Cancel</Text>
-          </Pressable>
+    <Modal visible={deleteAsk} transparent animationType="fade" onRequestClose={closeDeleteModal}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.52)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+        <View style={[styles.leaveCard, { backgroundColor: palette.card, gap: 12, maxWidth: 400, width: '100%' }]}>
+          {deleteStep === 1 ? (
+            <>
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 19, textAlign: 'center' }}>
+                Before you go…
+              </Text>
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 13.5, textAlign: 'center', lineHeight: 19 }}>
+                Why do you want to delete your account? Your level, coins, streak, and friends will be removed.
+              </Text>
+              <View style={{ gap: 8 }}>
+                {deleteReasons.map((reason) => {
+                  const picked = deleteReason === reason;
+                  return (
+                    <Pressable
+                      key={reason}
+                      accessibilityRole="button"
+                      sfx="option"
+                      onPress={() => setDeleteReason(reason)}
+                      style={{
+                        borderRadius: 14,
+                        borderWidth: picked ? 2 : 1,
+                        borderColor: picked ? palette.acc : palette.soft,
+                        backgroundColor: picked ? 'rgba(255,90,60,0.1)' : palette.paper,
+                        paddingVertical: 11,
+                        paddingHorizontal: 14,
+                      }}
+                    >
+                      <Text style={{ color: palette.ink, fontWeight: picked ? '800' : '600', fontSize: 13.5, textAlign: 'center' }}>
+                        {reason}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Pressable accessibilityRole="button" disabled={deleting} sfx="option" onPress={closeDeleteModal} style={[styles.cta, { backgroundColor: palette.ink }]}>
+                <Text style={[styles.ctaText, { color: palette.paper, fontSize: 15.5 }]}>Keep my account</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={!deleteReason}
+                sfx="option"
+                hitSlop={8}
+                onPress={() => setDeleteStep(2)}
+                style={{ alignSelf: 'center', opacity: deleteReason ? 1 : 0.4, paddingVertical: 4 }}
+              >
+                <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 12.5, textDecorationLine: 'underline' }}>
+                  Continue to delete
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 19, textAlign: 'center' }}>
+                Confirm delete
+              </Text>
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 13.5, textAlign: 'center', lineHeight: 19 }}>
+                This cannot be undone. Type <Text style={{ color: palette.ink, fontWeight: '900' }}>DELETE</Text> below to confirm.
+              </Text>
+              <TextInput
+                value={deleteConfirmText}
+                onChangeText={setDeleteConfirmText}
+                accessibilityLabel="Type DELETE to confirm"
+                placeholder="Type DELETE"
+                placeholderTextColor={palette.mute}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={10}
+                style={[
+                  styles.nameInput,
+                  {
+                    color: palette.ink,
+                    backgroundColor: palette.paper,
+                    borderColor: deleteTypedOk ? colors.red : palette.soft,
+                    textAlign: 'center',
+                    letterSpacing: 1.5,
+                  },
+                ]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={deleting}
+                sfx="option"
+                onPress={closeDeleteModal}
+                style={[styles.cta, { backgroundColor: palette.ink }]}
+              >
+                <Text style={[styles.ctaText, { color: palette.paper, fontSize: 15.5 }]}>Keep my account</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={deleting || !deleteTypedOk}
+                sfx="click"
+                onPress={runDelete}
+                style={[
+                  styles.cta,
+                  {
+                    backgroundColor: colors.red,
+                    opacity: deleting || !deleteTypedOk ? 0.35 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.ctaText, { color: colors.accentInk, fontSize: 15.5 }]}>
+                  {deleting ? 'Deleting…' : 'Delete permanently'}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={deleting}
+                sfx="option"
+                hitSlop={6}
+                onPress={() => setDeleteStep(1)}
+                style={{ alignSelf: 'center', paddingVertical: 2 }}
+              >
+                <Text style={{ color: palette.mute, fontWeight: '700', fontSize: 12 }}>← Back</Text>
+              </Pressable>
+            </>
+          )}
         </View>
       </View>
     </Modal>
@@ -1729,337 +3082,543 @@ function Settings({
     if (deleteAsk) playSfx('popup');
   }, [deleteAsk]);
 
-  if (wide) {
-    return (
-      <View style={{ flex: 1 }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={desk.pagePad}>
-        <Text style={[desk.pageTitle, { color: palette.ink }]}>Settings</Text>
-        <View style={desk.split}>
-          <View style={{ flex: 1.1, gap: 14 }}>
-            {user ? (
-              <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-                <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 8 }}>Username</Text>
-                {editing ? (
-                  <View style={{ gap: 10 }}>
-                    <TextInput
-                      value={draft}
-                      onChangeText={setDraft}
-                      accessibilityLabel="Username"
-                      placeholder="Username"
-                      placeholderTextColor={palette.mute}
-                      maxLength={20}
-                      autoCapitalize="none"
-                      style={[styles.nameInput, { color: palette.ink, borderColor: palette.soft }]}
-                    />
-                    <View style={styles.editRow}>
-                      <Pressable accessibilityRole="button" disabled={saving} onPress={() => setEditing(false)} style={[styles.editBtn, { backgroundColor: palette.soft }]}>
-                        <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Cancel</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={saving}
-                        onPress={() => {
-                          setSaving(true);
-                          void rename(draft).then((error) => {
-                            setSaving(false);
-                            if (error) {
-                              onToast(error === 'name' || error === 'taken' ? AUTH_MESSAGES[error] : 'Could not save');
-                              return;
-                            }
-                            setEditing(false);
-                            onToast('Name saved');
-                          });
-                        }}
-                        style={[styles.editBtn, { backgroundColor: palette.ink }]}
-                      >
-                        <Text style={[styles.ctaText, { color: palette.paper, fontSize: 15 }]}>{saving ? 'Saving' : 'Save'}</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                ) : (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={[styles.cardTitle, { color: palette.ink, fontSize: 22 }]} numberOfLines={1}>{shown}</Text>
-                      {user.guest && user.nameChange ? null : (
-                        <Text style={{ color: palette.mute, fontWeight: '700' }} numberOfLines={1}>
-                          {user.guest ? `Guest ID ${user.id}` : user.email}
-                        </Text>
-                      )}
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Edit name"
-                      onPress={() => {
-                        setDraft(shown);
-                        setEditing(true);
-                      }}
-                      style={[styles.editBtn, { backgroundColor: palette.soft }]}
-                    >
-                      <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Edit</Text>
-                    </Pressable>
-                  </View>
-                )}
-              </View>
-            ) : null}
-            <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 12 }}>Theme</Text>
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                {THEMES.map((theme) => {
-                  const locked = !freePlay && progress.lv < theme.unlock;
-                  const equipped = progress.theme === theme.name;
-                  return (
-                    <Pressable
-                      key={theme.name}
-                      accessibilityRole="button"
-                      accessibilityLabel={theme.name}
-                      sfx="option"
-                      onPress={() => {
-                        if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
-                        else patchProgress({ theme: theme.name });
-                      }}
-                      style={[desk.packCard, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.55 : 1 }]}
-                    >
-                      <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', textTransform: 'capitalize' }}>{theme.name}</Text>
-                      <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '700' }}>
-                        {locked ? `Level ${theme.unlock}` : equipped ? 'In use' : 'Use'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-            <View style={[desk.panel, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-              <Text style={{ color: palette.mute, fontWeight: '800', marginBottom: 4 }}>Seasonal theme</Text>
-              <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 12 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>
-              <HolidayThemePicker selected={progress.holidayTheme} palette={palette} wide />
-            </View>
-          </View>
-          <View style={[desk.panel, { flex: 0.9, backgroundColor: palette.card, borderColor: palette.soft, justifyContent: 'space-between' }]}>
-            <View>
-              {rows.map((row) => (
-                <View key={row.key} style={[styles.setRow, { borderBottomColor: palette.soft, borderBottomWidth: 1 }]}>
-                  <Text style={styles.tileMark}>{row.mark}</Text>
-                  <Text style={[styles.cardTitle, { color: palette.ink, flex: 1 }]}>{row.label}</Text>
-                  <Toggle
-                    on={progress[row.key]}
-                    ink={palette.ink}
-                    soft={palette.soft}
-                    paper={palette.paper}
-                    onPress={() => {
-                      patchProgress({ [row.key]: !progress[row.key] });
-                      if (row.key === 'rem' && !progress.rem) onToast('🔔');
-                    }}
-                  />
-                </View>
-              ))}
-            </View>
-            <View style={{ gap: 12, marginTop: 24 }}>
-              <Pressable accessibilityRole="button" onPress={signOut} style={[styles.cta, { backgroundColor: palette.ink }]}>
-                <Text style={[styles.ctaText, { color: palette.paper }]}>Sign out</Text>
-              </Pressable>
-              {user ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setDeleteAsk(true)}
-                  style={[styles.cta, { backgroundColor: colors.red }]}
-                >
-                  <Text style={[styles.ctaText, { color: colors.accentInk }]}>Delete account</Text>
-                </Pressable>
-              ) : null}
-              {freePlay ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => router.push(user?.role === 'super' ? '/super-admin' : '/admin')}
-                  style={[styles.cta, { backgroundColor: palette.acc }]}
-                >
-                  <Text style={[styles.ctaText, { color: colors.accentInk }]}>Admin panel</Text>
-                </Pressable>
-              ) : null}
-              <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, marginTop: 4 }}>
-                <LegalLinks ink={palette.ink} mute={palette.mute} />
-              </View>
-            </View>
-          </View>
-        </View>
-      </ScrollView>
-      {deletePrompt}
-      </View>
-    );
-  }
-  return (
-    <View style={{ flex: 1 }}>
-    <ScrollView contentContainerStyle={styles.pad}>
-      <Text style={[styles.h, { color: palette.ink }]}>Settings</Text>
-      {user ? (
-        <View style={[styles.card, styles.profileCard, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-          {editing ? (
-            <View style={{ flex: 1, gap: 10 }}>
-              <TextInput
-                value={draft}
-                onChangeText={setDraft}
-                accessibilityLabel="Username"
-                placeholder="Username"
-                placeholderTextColor={palette.mute}
-                maxLength={20}
-                autoCapitalize="none"
-                style={[styles.nameInput, { color: palette.ink, borderColor: palette.soft }]}
-              />
-              <View style={styles.editRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={saving}
-                  onPress={() => {
-                    setEditing(false);
-                  }}
-                  style={[styles.editBtn, { backgroundColor: palette.soft }]}
-                >
-                  <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={saving}
-                  onPress={() => {
-                    setSaving(true);
-                    void rename(draft).then((error) => {
-                      setSaving(false);
-                      if (error) {
-                        onToast(error === 'name' || error === 'taken' ? AUTH_MESSAGES[error] : 'Could not save');
-                        return;
-                      }
-                      setEditing(false);
-                      onToast('Name saved');
-                    });
-                  }}
-                  style={[styles.editBtn, { backgroundColor: palette.ink }]}
-                >
-                  <Text style={[styles.ctaText, { color: palette.paper, fontSize: 15 }]}>{saving ? 'Saving' : 'Save'}</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : (
-            <>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[styles.cardTitle, { color: palette.ink }]} numberOfLines={1}>
-                  {shown}
-                </Text>
-                {user.guest && user.nameChange ? null : (
-                  <Text style={{ color: palette.mute, fontWeight: '700' }} numberOfLines={1}>
-                    {user.guest ? `Guest ID ${user.id}` : user.email}
-                  </Text>
-                )}
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Edit name"
-                onPress={() => {
-                  setDraft(shown);
-                  setEditing(true);
-                }}
-                style={[styles.editBtn, { backgroundColor: palette.soft }]}
-              >
-                <Text style={[styles.ctaText, { color: palette.ink, fontSize: 15 }]}>Edit</Text>
-              </Pressable>
-            </>
-          )}
-        </View>
-      ) : null}
-      <Text style={[styles.section, { color: palette.mute }]}>Theme</Text>
-      <View style={styles.tileRow}>
-        {THEMES.map((theme) => {
-          const locked = !freePlay && progress.lv < theme.unlock;
-          const equipped = progress.theme === theme.name;
-          return (
+  const cardSurface = {
+    backgroundColor: palette.card,
+    borderColor: palette.soft,
+    borderWidth: 1,
+    borderRadius: 22,
+    padding: wide ? 20 : 16,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  } as const;
+
+  const sectionLabel = {
+    color: palette.acc,
+    fontWeight: '800' as const,
+    fontSize: 11,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase' as const,
+  };
+
+  const profileCard = user ? (
+    <View style={[cardSurface, { gap: 12 }]}>
+      {editing ? (
+        <View style={{ gap: 10 }}>
+          <Text style={sectionLabel}>Edit username</Text>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            accessibilityLabel="Username"
+            placeholder="Username"
+            placeholderTextColor={palette.mute}
+            maxLength={20}
+            autoCapitalize="none"
+            style={[styles.nameInput, { color: palette.ink, backgroundColor: palette.paper, borderColor: palette.soft }]}
+          />
+          <View style={styles.editRow}>
             <Pressable
-              key={theme.name}
               accessibilityRole="button"
-              accessibilityLabel={theme.name}
-              sfx="option"
+              disabled={saving}
               onPress={() => {
-                if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
-                else patchProgress({ theme: theme.name });
+                setEditing(false);
+                setShowMoreAccount(false);
               }}
-              style={[styles.tile, { backgroundColor: theme.swatch, borderColor: equipped ? palette.ink : palette.soft, borderWidth: equipped ? 3 : 1, opacity: locked ? 0.45 : 1 }]}
+              style={[styles.editBtn, { flex: 1, backgroundColor: palette.soft }]}
             >
-              <Text style={{ fontSize: 16, color: theme.name === 'ink' ? '#F1EFE8' : '#16161A' }}>
-                {locked ? '🔒' : equipped ? '✓' : ''}
-              </Text>
-              <Text style={{ color: theme.name === 'ink' ? '#F1EFE8' : '#16161A', fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
-                {theme.name}
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 14 }}>Cancel</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" disabled={saving} onPress={submitRename} style={[styles.editBtn, { flex: 1, backgroundColor: palette.ink }]}>
+              <Text style={{ color: palette.paper, fontWeight: '800', fontSize: 14 }}>{saving ? 'Saving…' : 'Save'}</Text>
+            </Pressable>
+          </View>
+          {showMoreAccount ? (
+            <Pressable
+              accessibilityRole="button"
+              sfx="option"
+              hitSlop={8}
+              onPress={() => {
+                setEditing(false);
+                setShowMoreAccount(false);
+                setDeleteAsk(true);
+              }}
+              style={{ alignSelf: 'center', marginTop: 4 }}
+            >
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12, textDecorationLine: 'underline' }}>
+                Delete account
               </Text>
             </Pressable>
-          );
-        })}
-      </View>
-      <Text style={[styles.section, { color: palette.mute, marginTop: 18 }]}>Seasonal theme</Text>
-      <Text style={{ color: palette.mute, fontWeight: '600', marginBottom: 10 }}>Snow and holiday decorations appear throughout the app. You can turn them off here.</Text>
-      <HolidayThemePicker selected={progress.holidayTheme} palette={palette} />
-      {rows.map((row) => (
-        <View key={row.key} style={[styles.setRow, { borderBottomColor: palette.soft, borderBottomWidth: 1 }]}>
-          <Text style={styles.tileMark}>{row.mark}</Text>
-          <Text style={[styles.cardTitle, { color: palette.ink, flex: 1 }]}>{row.label}</Text>
-          <Toggle
-            on={progress[row.key]}
-            ink={palette.ink}
-            soft={palette.soft}
-            paper={palette.paper}
-            onPress={() => {
-              patchProgress({ [row.key]: !progress[row.key] });
-              if (row.key === 'rem' && !progress.rem) onToast('🔔');
-            }}
-          />
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="More account options"
+              sfx="option"
+              hitSlop={8}
+              onPress={() => setShowMoreAccount(true)}
+              style={{ alignSelf: 'center', marginTop: 4, opacity: 0.65 }}
+            >
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5 }}>
+                More options
+              </Text>
+            </Pressable>
+          )}
         </View>
-      ))}
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <View
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: 26,
+              backgroundColor: 'rgba(255,90,60,0.14)',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <View
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                backgroundColor: palette.acc,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: '#fff', fontSize: 19, fontWeight: '900' }}>{initial}</Text>
+            </View>
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18, flexShrink: 1 }} numberOfLines={1}>
+                {shown}
+              </Text>
+              <View
+                style={{
+                  backgroundColor: 'rgba(245,158,11,0.16)',
+                  borderRadius: 99,
+                  paddingHorizontal: 9,
+                  paddingVertical: 2,
+                }}
+              >
+                <Text style={{ color: '#B45309', fontWeight: '800', fontSize: 11 }}>
+                  Lv {progress.lv}
+                </Text>
+              </View>
+            </View>
+            {user.guest && user.nameChange ? (
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12.5 }}>Guest account</Text>
+            ) : user.guest ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Copy Guest ID"
+                sfx="option"
+                hitSlop={6}
+                onPress={runCopyGuestId}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start' }}
+              >
+                <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 13 }} numberOfLines={1}>
+                  Guest · {user.id}
+                </Text>
+                <SettingsIcon name="copy" color={palette.mute} />
+              </Pressable>
+            ) : (
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 13 }} numberOfLines={1}>
+                {user.email}
+              </Text>
+            )}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Edit name"
+            sfx="option"
+            onPress={() => {
+              setDraft(shown);
+              setShowMoreAccount(false);
+              setEditing(true);
+            }}
+            style={{
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderRadius: 99,
+              backgroundColor: 'rgba(47,107,255,0.12)',
+            }}
+          >
+            <Text style={{ color: '#2F6BFF', fontWeight: '800', fontSize: 13 }}>Edit</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  ) : null;
+
+  const appearanceCard = (
+    <View style={[cardSurface, { gap: 14 }]}>
+      <View style={{ gap: 10 }}>
+        <Text style={sectionLabel}>Theme</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {THEMES.map((theme) => {
+            const locked = !freePlay && progress.lv < theme.unlock;
+            const equipped = progress.theme === theme.name;
+            const labelColor = theme.name === 'ink' ? '#F1EFE8' : '#16161A';
+            return (
+              <Pressable
+                key={theme.name}
+                accessibilityRole="button"
+                accessibilityLabel={theme.name}
+                sfx="option"
+                onPress={() => {
+                  if (locked) onToast(`Reach level ${theme.unlock} to unlock`);
+                  else patchProgress({ theme: theme.name });
+                }}
+                style={{
+                  flex: 1,
+                  minHeight: 54,
+                  borderRadius: 16,
+                  backgroundColor: theme.swatch,
+                  borderColor: equipped ? palette.acc : palette.soft,
+                  borderWidth: equipped ? 2.5 : 1,
+                  opacity: locked ? 0.52 : 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  {equipped ? <SettingsIcon name="check" color={labelColor} /> : locked ? <SettingsIcon name="lock" color={labelColor} /> : null}
+                  <Text style={{ color: labelColor, fontWeight: '800', fontSize: 13, textTransform: 'capitalize' }}>
+                    {theme.name}
+                  </Text>
+                </View>
+                {locked ? (
+                  <Text style={{ color: labelColor, fontSize: 10.5, fontWeight: '700', opacity: 0.8 }}>
+                    Lv {theme.unlock}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      <View style={{ height: 1, backgroundColor: palette.soft }} />
+      <TutorialTarget id="settings-theme" style={{ gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Text style={sectionLabel}>Daily Blitz</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Auto daily theme rotation"
+            accessibilityState={{ selected: (progress.dailyBlitzTheme ?? 'auto') === 'auto' }}
+            sfx="option"
+            onPress={() => patchProgress({ dailyBlitzTheme: 'auto' })}
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 99,
+              borderWidth: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? 2 : 1,
+              borderColor: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? palette.acc : palette.soft,
+              backgroundColor: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? palette.ink : palette.paper,
+            }}
+          >
+            <Text
+              style={{
+                color: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? palette.paper : palette.mute,
+                fontWeight: '800',
+                fontSize: 11,
+              }}
+            >
+              {(progress.dailyBlitzTheme ?? 'auto') === 'auto' ? '✓ Auto (Daily)' : 'Auto (Daily)'}
+            </Text>
+          </Pressable>
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {DAILY_BLITZ_THEME_LIST.map((theme) => {
+            const choice: DailyBlitzThemeChoice = progress.dailyBlitzTheme ?? 'auto';
+            const selected = choice === theme.id;
+            return (
+              <DailyBlitzThemeCard
+                key={theme.id}
+                theme={theme}
+                palette={palette}
+                selected={selected}
+                wide={wide}
+                onPress={() => {
+                  patchProgress({ dailyBlitzTheme: theme.id });
+                  onPlayDailyBlitzTheme(theme.id);
+                }}
+              />
+            );
+          })}
+        </View>
+      </TutorialTarget>
+      <View style={{ height: 1, backgroundColor: palette.soft }} />
+      <View style={{ gap: 8 }}>
+        <Text style={sectionLabel}>Seasonal</Text>
+        <HolidayThemePicker selected={progress.holidayTheme} palette={palette} />
+      </View>
+    </View>
+  );
+
+  const preferencesCard = (
+    <View style={[cardSurface, { paddingBottom: 6, gap: 4 }]}>
+      <Text style={[sectionLabel, { marginBottom: 2 }]}>Preferences</Text>
+      {rows.map((row, idx) => {
+        const active = progress[row.key];
+        return (
+          <View
+            key={row.key}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              paddingVertical: 13,
+              borderBottomColor: palette.soft,
+              borderBottomWidth: idx < rows.length - 1 ? 1 : 0,
+            }}
+          >
+            <View
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 12,
+                backgroundColor: active ? row.bg : palette.soft,
+                opacity: active ? 1 : 0.65,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <SettingsIcon name={row.key} color={active ? row.tint : palette.mute} />
+            </View>
+            <View style={{ flex: 1, gap: 1 }}>
+              <Text style={{ color: palette.ink, fontWeight: '700', fontSize: 15 }}>{row.label}</Text>
+              <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12 }}>{row.subtitle}</Text>
+            </View>
+            <Toggle
+              on={active}
+              ink={row.tint}
+              soft={palette.soft}
+              paper="#FFFFFF"
+              onPress={() => {
+                patchProgress({ [row.key]: !active });
+                if (row.key === 'rem' && !active) onToast('Daily reminder enabled');
+              }}
+            />
+          </View>
+        );
+      })}
+    </View>
+  );
+
+  const accountCard = (
+    <View style={[cardSurface, { gap: 10 }]}>
       <Pressable
         accessibilityRole="button"
         onPress={signOut}
-        style={[styles.cta, { backgroundColor: palette.ink, marginTop: 20 }]}
+        style={{
+          minHeight: 46,
+          borderRadius: 15,
+          backgroundColor: 'rgba(239,68,68,0.08)',
+          borderWidth: 1,
+          borderColor: 'rgba(239,68,68,0.22)',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
       >
-        <Text style={[styles.ctaText, { color: palette.paper }]}>Sign out</Text>
+        <Text style={{ color: '#DC2626', fontWeight: '800', fontSize: 15 }}>Sign out</Text>
       </Pressable>
-      {user ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setDeleteAsk(true)}
-          style={[styles.cta, { backgroundColor: colors.red, marginTop: 12 }]}
-        >
-          <Text style={[styles.ctaText, { color: colors.accentInk }]}>Delete account</Text>
-        </Pressable>
-      ) : null}
       {freePlay ? (
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push(user?.role === 'super' ? '/super-admin' : '/admin')}
-          style={[styles.cta, { backgroundColor: palette.acc, marginTop: 12 }]}
+          style={{
+            minHeight: 46,
+            borderRadius: 15,
+            backgroundColor: palette.acc,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
         >
-          <Text style={[styles.ctaText, { color: colors.accentInk }]}>Admin panel</Text>
+          <Text style={{ color: colors.accentInk, fontWeight: '800', fontSize: 15 }}>Admin panel</Text>
         </Pressable>
       ) : null}
-      <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, marginTop: 16 }}>
+      <View style={{ borderTopWidth: 1, borderTopColor: palette.soft, paddingTop: 4 }}>
         <LegalLinks ink={palette.ink} mute={palette.mute} />
       </View>
-    </ScrollView>
-    {deletePrompt}
     </View>
+  );
+
+  const versionFooter = (
+    <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 11.5, textAlign: 'center', opacity: 0.72, paddingVertical: 4 }}>
+      Dual Dart · v{appVersion}
+    </Text>
+  );
+
+  if (wide) {
+    return (
+      <View style={{ flex: 1 }}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ padding: 32, paddingBottom: 48, gap: 20, maxWidth: 960, width: '100%', alignSelf: 'center' }}
+        >
+          <Text style={[desk.pageTitle, { color: palette.ink }]}>Settings</Text>
+          <View style={{ flexDirection: 'row', gap: 20, alignItems: 'flex-start' }}>
+            <View style={{ flex: 1.05, gap: 16 }}>
+              {profileCard}
+              {appearanceCard}
+            </View>
+            <View style={{ flex: 0.95, gap: 16 }}>
+              {preferencesCard}
+              {accountCard}
+            </View>
+          </View>
+          {versionFooter}
+        </ScrollView>
+        {deletePrompt}
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={[styles.pad, { gap: 14 }]}>
+        <Text style={[styles.h, { color: palette.ink }]}>Settings</Text>
+        {profileCard}
+        {appearanceCard}
+        {preferencesCard}
+        {accountCard}
+        {versionFooter}
+      </ScrollView>
+      {deletePrompt}
+    </View>
+  );
+}
+
+function SettingsIcon({
+  name,
+  color,
+}: {
+  name: 'snd' | 'hap' | 'rem' | 'worldTheme' | 'pathGuides' | 'off' | 'christmas' | 'newYear' | 'check' | 'lock' | 'copy';
+  color: string;
+}) {
+  const stroke = {
+    width: 18,
+    height: 18,
+    fill: 'none' as const,
+    stroke: color,
+    strokeWidth: 1.9,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  };
+  if (name === 'snd') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Path d="M11 5L6 9H3v6h3l5 4V5z" />
+        <Path d="M15.5 8.5a5 5 0 010 7" />
+        <Path d="M18.5 6a8.5 8.5 0 010 12" />
+      </Svg>
+    );
+  }
+  if (name === 'hap') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Rect x="7" y="4" width="10" height="16" rx="2" />
+        <Path d="M4 9v6M20 9v6" />
+      </Svg>
+    );
+  }
+  if (name === 'worldTheme') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Circle cx="12" cy="12" r="8" />
+        <Path d="M4.5 12h15M12 4a12 12 0 010 16M12 4a12 12 0 000 16" />
+      </Svg>
+    );
+  }
+  if (name === 'pathGuides') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Rect x="4" y="4" width="16" height="16" rx="2" />
+        <Line x1="4" y1="12" x2="20" y2="12" />
+        <Line x1="12" y1="4" x2="12" y2="20" />
+      </Svg>
+    );
+  }
+  if (name === 'rem') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Path d="M6 17h12l-1.5-2.5V10a4.5 4.5 0 00-9 0v4.5L6 17z" />
+        <Path d="M10 19a2 2 0 004 0" />
+      </Svg>
+    );
+  }
+  if (name === 'off') {
+    return (
+      <Svg {...stroke} width={14} height={14} viewBox="0 0 24 24">
+        <Circle cx="12" cy="12" r="7" />
+      </Svg>
+    );
+  }
+  if (name === 'check') {
+    return (
+      <Svg {...stroke} width={13} height={13} strokeWidth={2.6} viewBox="0 0 24 24">
+        <Path d="M5 12.5l4.5 4.5L19 7.5" />
+      </Svg>
+    );
+  }
+  if (name === 'lock') {
+    return (
+      <Svg {...stroke} width={12.5} height={12.5} strokeWidth={2.1} viewBox="0 0 24 24">
+        <Rect x="5" y="11" width="14" height="10" rx="2" />
+        <Path d="M8 11V8a4 4 0 018 0v3" />
+      </Svg>
+    );
+  }
+  if (name === 'copy') {
+    return (
+      <Svg {...stroke} width={12.5} height={12.5} strokeWidth={2} viewBox="0 0 24 24">
+        <Rect x="9" y="9" width="11" height="11" rx="2" />
+        <Path d="M5 15H4a1 1 0 01-1-1V5a2 2 0 012-2h9a1 1 0 011 1v1" />
+      </Svg>
+    );
+  }
+  if (name === 'christmas') {
+    return (
+      <Svg {...stroke} width={14} height={14} viewBox="0 0 24 24">
+        <Path d="M12 3L6 11h4l-3 6h10l-3-6h4L12 3z" />
+        <Line x1="12" y1="17" x2="12" y2="21" />
+      </Svg>
+    );
+  }
+  return (
+    <Svg {...stroke} width={14} height={14} viewBox="0 0 24 24">
+      <Path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
+    </Svg>
   );
 }
 
 function HolidayThemePicker({
   selected,
   palette,
-  wide = false,
 }: {
   selected: HolidayTheme;
   palette: (typeof PALETTE)['paper'];
-  wide?: boolean;
 }) {
-  const options: { value: HolidayTheme; label: string; emoji: string }[] = [
-    { value: 'off', label: 'Off', emoji: '○' },
-    { value: 'christmas', label: 'Christmas', emoji: '🎄' },
-    { value: 'newYear', label: 'New Year', emoji: '🎆' },
+  const options: { value: HolidayTheme; label: string; activeBg: string; activeFg: string }[] = [
+    { value: 'off', label: 'Off', activeBg: palette.ink, activeFg: palette.paper },
+    { value: 'christmas', label: 'Christmas', activeBg: '#059669', activeFg: '#FFFFFF' },
+    { value: 'newYear', label: 'New Year', activeBg: '#7C3AED', activeFg: '#FFFFFF' },
   ];
 
   return (
-    <View style={{ flexDirection: 'row', gap: 8 }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        backgroundColor: palette.soft,
+        borderRadius: 14,
+        padding: 4,
+        gap: 4,
+      }}
+    >
       {options.map((option) => {
         const active = selected === option.value;
         return (
@@ -2067,23 +3626,21 @@ function HolidayThemePicker({
             key={option.value}
             accessibilityRole="button"
             accessibilityLabel={`${option.label} seasonal theme`}
+            sfx="option"
             onPress={() => patchProgress({ holidayTheme: option.value })}
             style={{
               flex: 1,
-              minHeight: wide ? 76 : 68,
-              paddingHorizontal: 4,
-              paddingVertical: 8,
+              minHeight: 38,
+              borderRadius: 11,
+              flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 4,
-              borderRadius: 16,
-              backgroundColor: active ? palette.ink : palette.soft,
-              borderColor: active ? palette.acc : palette.soft,
-              borderWidth: active ? 2 : 1,
+              gap: 6,
+              backgroundColor: active ? option.activeBg : 'transparent',
             }}
           >
-            <Text style={{ fontSize: wide ? 20 : 18 }}>{option.emoji}</Text>
-            <Text style={{ color: active ? palette.paper : palette.ink, fontWeight: '800', fontSize: 12 }}>
+            <SettingsIcon name={option.value} color={active ? option.activeFg : palette.ink} />
+            <Text style={{ color: active ? option.activeFg : palette.ink, fontWeight: '800', fontSize: 12.5 }}>
               {option.label}
             </Text>
           </Pressable>
@@ -2157,7 +3714,28 @@ function roomHasBot(room: NetRoom | null | undefined) {
   return Boolean(room?.players.some((player) => player.bot));
 }
 
-function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack: () => void }) {
+type DuelAutoAction =
+  | { type: 'create'; inviteFriendId: string; inviteFriendName: string; nonce: number }
+  | { type: 'join'; code: string; nonce: number }
+  | null;
+
+function Duel({
+  palette,
+  autoAction,
+  onAutoActionHandled,
+  onBack,
+  onOpenFriends,
+  onlineFriendCount = 0,
+  pendingSocialCount = 0,
+}: {
+  palette: (typeof PALETTE)['paper'];
+  autoAction?: DuelAutoAction;
+  onAutoActionHandled?: () => void;
+  onBack: () => void;
+  onOpenFriends?: () => void;
+  onlineFriendCount?: number;
+  pendingSocialCount?: number;
+}) {
   const router = useRouter();
   const { width: duelWidth } = useWindowDimensions();
   const progress = useProgress();
@@ -2165,6 +3743,10 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
   const playerName = user?.name || 'Player';
   const socketRef = useRef<Socket | null>(null);
   const localMatchRef = useRef(false);
+  const pendingFriendInviteRef = useRef<{ id: string; name: string } | null>(null);
+  const lastAutoNonceRef = useRef<number>(0);
+  const onAutoActionHandledRef = useRef(onAutoActionHandled);
+  onAutoActionHandledRef.current = onAutoActionHandled;
   const botMissedTurnRef = useRef<string | null>(null);
   const searchingRef = useRef(false);
   const searchAttemptRef = useRef(0);
@@ -2584,6 +4166,59 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
       coins: coinBalance(),
     });
   }
+
+  useEffect(() => {
+    if (!autoAction || lastAutoNonceRef.current === autoAction.nonce) return;
+    const currentAction = autoAction;
+    const timer = setTimeout(() => {
+      if (lastAutoNonceRef.current === currentAction.nonce) return;
+      lastAutoNonceRef.current = currentAction.nonce;
+      if (currentAction.type === 'create') {
+        pendingFriendInviteRef.current = {
+          id: currentAction.inviteFriendId,
+          name: currentAction.inviteFriendName,
+        };
+        setLobby('code');
+        setNote(`Creating room for ${currentAction.inviteFriendName}…`);
+        requestRoomCodeEvent('create', {
+          name: playerName,
+          emoji: '🚀',
+          mode: 'duel',
+          moveSeconds: 0,
+          coins: coinBalance(),
+        });
+      } else {
+        const cleanCode = currentAction.code.trim().toUpperCase();
+        setCode(cleanCode);
+        setLobby('code');
+        setNote(`Joining room ${cleanCode}…`);
+        requestRoomCodeEvent('join', {
+          code: cleanCode,
+          name: playerName,
+          emoji: '🐯',
+          coins: coinBalance(),
+        });
+      }
+      onAutoActionHandledRef.current?.();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [autoAction, playerName]);
+
+  useEffect(() => {
+    if (!room || room.started || !room.code || !user?.id) return;
+    const pending = pendingFriendInviteRef.current;
+    if (!pending) return;
+    pendingFriendInviteRef.current = null;
+    void inviteFriendToMatch(user.id, pending.id, room.code).then((res) => {
+      if (res.error) {
+        setNote(`Room ${room.code} ready — share this code with ${pending.name}`);
+      } else if (res.data?.delivered) {
+        setNote(`Invite sent to ${pending.name} · waiting to join…`);
+      } else {
+        setNote(`${pending.name} is offline — share code ${room.code}`);
+      }
+    });
+  }, [room, user?.id]);
 
   function joinRoom() {
     const next = code.trim().toUpperCase();
@@ -3008,6 +4643,47 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
             <Text style={[styles.ctaText, { color: '#fff' }]}>Stream</Text>
             <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Watch with a room code or link</Text>
           </Pressable>
+          {onOpenFriends ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add Friend"
+              sfx="option"
+              onPress={onOpenFriends}
+              style={[
+                styles.cta,
+                {
+                  backgroundColor: palette.card,
+                  borderWidth: pendingSocialCount > 0 ? 1.5 : 1,
+                  borderColor: pendingSocialCount > 0 ? '#EF4444' : palette.soft,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                },
+              ]}
+            >
+              <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(47,107,255,0.14)', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                <SocialIcon name="userPlus" color="#2F6BFF" size={18} />
+                {pendingSocialCount > 0 ? (
+                  <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 99, backgroundColor: '#EF4444', paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: palette.card }}>
+                    <Text style={{ color: '#fff', fontSize: 9, fontWeight: '900' }}>{pendingSocialCount > 9 ? '9+' : pendingSocialCount}</Text>
+                  </View>
+                ) : onlineFriendCount > 0 ? (
+                  <View style={{ position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 99, backgroundColor: '#10B981', borderWidth: 2, borderColor: palette.card }} />
+                ) : null}
+              </View>
+              <View style={{ alignItems: 'flex-start' }}>
+                <Text style={[styles.ctaText, { color: palette.ink }]}>Add Friend</Text>
+                <Text style={{ color: pendingSocialCount > 0 ? '#EF4444' : onlineFriendCount > 0 ? '#059669' : palette.mute, fontWeight: '600', fontSize: 12.5 }}>
+                  {pendingSocialCount > 0
+                    ? `${pendingSocialCount} new request${pendingSocialCount === 1 ? '' : 's'}`
+                    : onlineFriendCount > 0
+                      ? `${onlineFriendCount} online · invite to play`
+                      : 'Find friends and invite them to play'}
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {!room && lobby === 'code' ? (
@@ -3129,16 +4805,6 @@ function Duel({ palette, onBack }: { palette: (typeof PALETTE)['paper']; onBack:
           }}
           reaction={room.reaction}
           onLaunch={(id, info) => {
-            if (__DEV__) {
-              console.log('[duel] launch', {
-                id,
-                ownedLeft: info.ownedLeft,
-                turn: room.turn,
-                you,
-                bot: clientOwnsBotMatch(room),
-                myId,
-              });
-            }
             emitLaunch(id, info.ownedLeft);
           }}
           onMiss={emitMiss}
@@ -3297,8 +4963,10 @@ function Game({
   daily,
   attempt,
   worldTheme,
+  tutorialMode = false,
   hints,
   erasers,
+  inlineTutorialBar,
   onBack,
   onHint,
   onBuyEraser,
@@ -3312,8 +4980,10 @@ function Game({
   daily: boolean;
   attempt: number;
   worldTheme: boolean;
+  tutorialMode?: boolean;
   hints: number;
   erasers: number;
+  inlineTutorialBar?: ReactNode;
   onBack: () => void;
   onHint: () => void;
   onBuyEraser: () => boolean;
@@ -3547,10 +5217,16 @@ function Game({
   const leave = (
     <LeaveConfirm
       visible={leaveAsk}
+      title={tutorialMode ? 'Do you want to skip?' : 'Do you want to leave?'}
+      leaveLabel={tutorialMode ? 'Skip' : 'Leave'}
       cardColor={palette.card}
       inkColor={palette.ink}
       softColor={palette.soft}
-      onLeave={onBack}
+      detail={tutorialMode ? 'Skip the tutorial and go to Home.' : undefined}
+      onLeave={() => {
+        setLeaveAsk(false);
+        onBack();
+      }}
       onCancel={() => setLeaveAsk(false)}
     />
   );
@@ -3630,6 +5306,7 @@ function Game({
                   accent={palette.acc}
                   onPress={() => patchProgress({ pathGuides: !pathGuides })}
                 />
+                {inlineTutorialBar}
               </View>
             </GameStageIntro>
           </View>
@@ -3708,6 +5385,7 @@ function Game({
               accent={palette.acc}
               onPress={() => patchProgress({ pathGuides: !pathGuides })}
             />
+            {inlineTutorialBar}
           </View>
         </GameStageIntro>
       </View>
@@ -3793,6 +5471,68 @@ function Rise({ index, children }: { index: number; children: ReactNode }) {
     ]).start();
   }, [index, opacity, y]);
   return <Animated.View style={{ opacity, transform: [{ translateY: y }] }}>{children}</Animated.View>;
+}
+
+function SocialIcon({
+  name,
+  color,
+  size = 18,
+}: {
+  name: 'userPlus' | 'users' | 'gift' | 'zap' | 'swords';
+  color: string;
+  size?: number;
+}) {
+  const stroke = {
+    width: size,
+    height: size,
+    fill: 'none' as const,
+    stroke: color,
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  };
+  if (name === 'userPlus') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Circle cx="9.5" cy="8" r="3.5" />
+        <Path d="M3 19c0-3 2.9-5 6.5-5s6.5 2 6.5 5" />
+        <Line x1="19" y1="8" x2="19" y2="14" />
+        <Line x1="16" y1="11" x2="22" y2="11" />
+      </Svg>
+    );
+  }
+  if (name === 'users') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Circle cx="9" cy="8" r="3.5" />
+        <Path d="M3 19c0-3 2.7-5 6-5s6 2 6 5" />
+        <Path d="M16 5a3 3 0 010 6M19.5 19c0-2.2-1.4-3.9-3.5-4.6" />
+      </Svg>
+    );
+  }
+  if (name === 'gift') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Rect x="3" y="8" width="18" height="4" rx="1" />
+        <Path d="M5 12h14v7a2 2 0 01-2 2H7a2 2 0 01-2-2v-7z" />
+        <Line x1="12" y1="8" x2="12" y2="21" />
+        <Path d="M12 8H9a2.5 2.5 0 110-5c2.2 0 3 5 3 5zm0 0h3a2.5 2.5 0 100-5c-2.2 0-3 5-3 5z" />
+      </Svg>
+    );
+  }
+  if (name === 'zap') {
+    return (
+      <Svg {...stroke} viewBox="0 0 24 24">
+        <Path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+      </Svg>
+    );
+  }
+  return (
+    <Svg {...stroke} viewBox="0 0 24 24">
+      <Path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2" />
+      <Path d="M14.5 6.5L18 3h3v3l-3.5 3.5M5 14l4 4M7 17l-3 3M3 19l2 2" />
+    </Svg>
+  );
 }
 
 function NavIcon({ name, color }: { name: ScreenName; color: string }) {

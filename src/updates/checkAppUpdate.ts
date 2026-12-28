@@ -48,8 +48,8 @@ export async function runAppUpdateCheck(handlers: {
     // Load only after launch checks so an app binary missing the native module can use the fallback.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     updatesModule = require('sp-react-native-in-app-updates') as typeof import('sp-react-native-in-app-updates');
-  } catch (error) {
-    console.warn('Native in-app updates are unavailable; using the store fallback.', error);
+  } catch {
+    // Native in-app updates unavailable; use store fallback.
   }
 
   if (updatesModule) {
@@ -71,8 +71,8 @@ export async function runAppUpdateCheck(handlers: {
         }
         return;
       }
-    } catch (error) {
-      console.warn('In-app update check failed; using the server/store fallback.', error);
+    } catch {
+      // Fall back to server/store update check.
     }
   }
 

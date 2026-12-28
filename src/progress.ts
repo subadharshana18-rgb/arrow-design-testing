@@ -1,7 +1,15 @@
 import { useSyncExternalStore } from 'react';
 
+import { DAILY_BLITZ_THEME_LIST, type DailyBlitzThemeId } from './game/dailyBlitz';
+
 export type ThemeName = 'paper' | 'ink' | 'sage';
+export type DailyBlitzThemeChoice = 'auto' | DailyBlitzThemeId;
 export type HolidayTheme = 'off' | 'christmas' | 'newYear';
+
+const VALID_DAILY_BLITZ_THEMES = new Set<string>([
+  'auto',
+  ...DAILY_BLITZ_THEME_LIST.map((t) => t.id),
+]);
 
 export type Progress = {
   lv: number;
@@ -18,6 +26,7 @@ export type Progress = {
   /** Last calendar day the streak was counted. */
   streakOn: string;
   theme: ThemeName;
+  dailyBlitzTheme?: DailyBlitzThemeChoice;
   holidayTheme: HolidayTheme;
   stars: Record<string, number>;
   snd: boolean;
@@ -44,6 +53,8 @@ export type Progress = {
   multiplayerCompletedMatches: number;
   /** Completed-match count when the last multiplayer interstitial was attempted. */
   multiplayerInterstitialAt: number;
+  /** Referral reward claim keys already credited to this account's coin balance. */
+  referralClaims: string[];
 };
 
 const LEGACY_KEY = 'arrows_app';
@@ -60,6 +71,7 @@ const initial: Progress = {
   leaderboardPromptOn: '',
   streakOn: '',
   theme: 'paper',
+  dailyBlitzTheme: 'auto',
   holidayTheme: 'off',
   stars: {},
   snd: true,
@@ -77,6 +89,7 @@ const initial: Progress = {
   matchPayouts: [],
   multiplayerCompletedMatches: 0,
   multiplayerInterstitialAt: 0,
+  referralClaims: [],
 };
 
 function blank(): Progress {
@@ -87,6 +100,7 @@ function blank(): Progress {
     matchStakes: [],
     matchPayouts: [],
     dailyDone: [],
+    referralClaims: [],
   };
 }
 
@@ -95,6 +109,9 @@ function hydrate(saved: Partial<Progress> | null): Progress {
   const next = { ...initial, ...saved, stars: saved.stars ?? {} };
   if (next.theme !== 'paper' && next.theme !== 'ink' && next.theme !== 'sage') {
     next.theme = initial.theme;
+  }
+  if (typeof saved.dailyBlitzTheme !== 'string' || !VALID_DAILY_BLITZ_THEMES.has(saved.dailyBlitzTheme)) {
+    next.dailyBlitzTheme = initial.dailyBlitzTheme;
   }
   if (typeof saved.leaderboardPromptOn !== 'string') next.leaderboardPromptOn = '';
   next.holidayTheme =
@@ -115,6 +132,9 @@ function hydrate(saved: Partial<Progress> | null): Progress {
       ? Math.max(0, Math.min(saved.multiplayerInterstitialAt, next.multiplayerCompletedMatches))
       : initial.multiplayerInterstitialAt;
   next.dailyDone = Array.isArray(saved.dailyDone) ? saved.dailyDone.filter((day) => typeof day === 'string') : [];
+  next.referralClaims = Array.isArray(saved.referralClaims)
+    ? saved.referralClaims.filter((key) => typeof key === 'string' && key)
+    : [];
   if (typeof saved.daily === 'string' && saved.daily && !next.dailyDone.includes(saved.daily)) {
     next.dailyDone = [...next.dailyDone, saved.daily];
   }
@@ -399,6 +419,15 @@ export function coinBalance() {
 
 export function grantMatchAdCoins() {
   patchProgress({ coins: state.coins + MATCH_AD_REWARD_COINS });
+}
+
+export function creditReferralCoins(claimKey: string, amount: number): boolean {
+  if (!claimKey || amount <= 0 || state.referralClaims.includes(claimKey)) return false;
+  patchProgress({
+    coins: state.coins + Math.floor(amount),
+    referralClaims: [...state.referralClaims, claimKey].slice(-100),
+  });
+  return true;
 }
 
 export const ERASER_PRICE = 30;

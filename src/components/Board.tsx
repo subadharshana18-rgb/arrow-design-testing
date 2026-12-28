@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { playArrowSlide, playSfx } from '../audio/sfx';
 import { playMoveHaptic } from '../audio/haptics';
@@ -110,7 +110,7 @@ type BlockedCollision = {
   impactX: number;
   impactY: number;
 };
-function ArrowGlyph(props: ComponentProps<typeof BaseArrowGlyph>) {
+const ArrowGlyph = memo(function ArrowGlyph(props: ComponentProps<typeof BaseArrowGlyph>) {
   const id = props.arrowStyle?.id;
   if (
     props.frozen ||
@@ -148,7 +148,7 @@ function ArrowGlyph(props: ComponentProps<typeof BaseArrowGlyph>) {
       hit={props.color === colors.ink}
     />
   );
-}
+});
 
 function ArrowArrival({
   children,
@@ -177,6 +177,10 @@ function ArrowArrival({
     animation.start();
     return () => animation.stop();
   }, [delayMs, enabled, progress]);
+
+  if (!enabled) {
+    return <View pointerEvents="none">{children}</View>;
+  }
 
   return (
     <Animated.View pointerEvents="none" style={{ opacity: progress }}>
@@ -711,7 +715,7 @@ export function Board({
       {bare || mask || arena
         ? null
         : Array.from({ length: level.cols + 1 }, (_, c) => (
-          <Animated.View
+          <View
             key={`v${c}`}
             pointerEvents="none"
             style={[
@@ -727,7 +731,7 @@ export function Board({
       {bare || mask || arena
         ? null
         : Array.from({ length: level.rows + 1 }, (_, r) => (
-          <Animated.View
+          <View
             key={`h${r}`}
             pointerEvents="none"
             style={[
@@ -745,83 +749,104 @@ export function Board({
 
       {resting.map((arrow) => {
         const color = paint(arrow);
+        const rippleActive = Boolean(tapRipple && waterMotion && arrow.id !== waterMotion.arrowId);
         let dx = 0;
         let dy = 0;
         let distance = Infinity;
-        for (const cell of arrow.cells) {
-          const cellDx = cell.c * cellSize + cellSize / 2 - (waterMotion?.x ?? 0);
-          const cellDy = cell.r * cellSize + cellSize / 2 - (waterMotion?.y ?? 0);
-          const cellDistance = Math.hypot(cellDx, cellDy);
-          if (cellDistance < distance) {
-            dx = cellDx;
-            dy = cellDy;
-            distance = cellDistance;
+        if (rippleActive && waterMotion) {
+          for (const cell of arrow.cells) {
+            const cellDx = cell.c * cellSize + cellSize / 2 - waterMotion.x;
+            const cellDy = cell.r * cellSize + cellSize / 2 - waterMotion.y;
+            const cellDistance = Math.hypot(cellDx, cellDy);
+            if (cellDistance < distance) {
+              dx = cellDx;
+              dy = cellDy;
+              distance = cellDistance;
+            }
           }
         }
         const strength =
-          tapRipple && waterMotion && arrow.id !== waterMotion.arrowId && distance < waterMotion.radius
+          rippleActive && waterMotion && distance < waterMotion.radius
             ? 1 - distance / waterMotion.radius
             : 0;
-        const moveX = waterMotion?.progress.interpolate({
-          inputRange: [0, 0.25, 0.5, 0.75, 1],
-          outputRange: [
-            0,
-            (dx / Math.max(distance, 1)) * strength * 2.5,
-            (dx / Math.max(distance, 1)) * strength * -1.125,
-            (dx / Math.max(distance, 1)) * strength * 0.875,
-            0,
-          ],
-        });
-        const moveY = waterMotion?.progress.interpolate({
-          inputRange: [0, 0.25, 0.5, 0.75, 1],
-          outputRange: [
-            0,
-            (dy / Math.max(distance, 1)) * strength * 2.5,
-            (dy / Math.max(distance, 1)) * strength * -1.125,
-            (dy / Math.max(distance, 1)) * strength * 0.875,
-            0,
-          ],
-        });
-                return (
-          <Animated.View
+        const moveX =
+          strength > 0 && waterMotion
+            ? waterMotion.progress.interpolate({
+                inputRange: [0, 0.25, 0.5, 0.75, 1],
+                outputRange: [
+                  0,
+                  (dx / Math.max(distance, 1)) * strength * 2.5,
+                  (dx / Math.max(distance, 1)) * strength * -1.125,
+                  (dx / Math.max(distance, 1)) * strength * 0.875,
+                  0,
+                ],
+              })
+            : null;
+        const moveY =
+          strength > 0 && waterMotion
+            ? waterMotion.progress.interpolate({
+                inputRange: [0, 0.25, 0.5, 0.75, 1],
+                outputRange: [
+                  0,
+                  (dy / Math.max(distance, 1)) * strength * 2.5,
+                  (dy / Math.max(distance, 1)) * strength * -1.125,
+                  (dy / Math.max(distance, 1)) * strength * 0.875,
+                  0,
+                ],
+              })
+            : null;
+        const inner = (
+          <ArrowArrival enabled delayMs={revealDelays.get(arrow.id) ?? 0}>
+            <ArrowGlyph
+              arrow={arrow}
+              cell={cellSize}
+              width={width}
+              height={height}
+              color={arrow.id === hintId ? colors.teal : monochrome ? '#000000' : arrow.frozen ? '#8EDCF5' : color}
+              frozen={arrow.frozen}
+              arrowStyle={arrowStyle}
+            />
+            {arrow.hammer ? (
+              <Text
+                accessibilityLabel="Hammer arrow"
+                style={{
+                  position: 'absolute',
+                  left: arrow.cells[0].c * cellSize,
+                  top: arrow.cells[0].r * cellSize,
+                  fontSize: Math.max(14, Math.min(22, cellSize * 0.68)),
+                  textShadowColor: 'rgba(0,0,0,0.35)',
+                  textShadowRadius: 2,
+                  textShadowOffset: { width: 0, height: 1 },
+                  zIndex: 4,
+                }}
+              >
+                🔨
+              </Text>
+            ) : null}
+          </ArrowArrival>
+        );
+        if (tapRipple) {
+          return (
+            <Animated.View
+              key={`${levelStamp}-${arrow.id}`}
+              style={{
+                pointerEvents: 'none',
+                opacity: arrow.id === blockedCollision?.arrow.id ? 0 : 1,
+                transform: moveX && moveY ? [{ translateX: moveX }, { translateY: moveY }] : undefined,
+              }}
+            >
+              {inner}
+            </Animated.View>
+          );
+        }
+        return (
+          <View
             key={`${levelStamp}-${arrow.id}`}
-            style={{
-              pointerEvents: 'none',
-              opacity: arrow.id === blockedCollision?.arrow.id ? 0 : 1,
-              transform: [
-                ...(moveX && moveY ? [{ translateX: moveX }, { translateY: moveY }] : []),
-              ],
-            }}
+            pointerEvents="none"
+            style={{ opacity: arrow.id === blockedCollision?.arrow.id ? 0 : 1 }}
           >
-            <ArrowArrival enabled delayMs={revealDelays.get(arrow.id) ?? 0}>
-              <ArrowGlyph
-                arrow={arrow}
-                cell={cellSize}
-                width={width}
-                height={height}
-                color={arrow.id === hintId ? colors.teal : monochrome ? '#000000' : arrow.frozen ? '#8EDCF5' : color}
-                frozen={arrow.frozen}
-                arrowStyle={arrowStyle}
-              />
-              {arrow.hammer ? (
-                <Text
-                  accessibilityLabel="Hammer arrow"
-                  style={{
-                    position: 'absolute',
-                    left: arrow.cells[0].c * cellSize,
-                    top: arrow.cells[0].r * cellSize,
-                    fontSize: Math.max(14, Math.min(22, cellSize * 0.68)),
-                    textShadowColor: 'rgba(0,0,0,0.35)',
-                    textShadowRadius: 2,
-                    textShadowOffset: { width: 0, height: 1 },
-                    zIndex: 4,
-                  }}
-                >
-                  🔨
-                </Text>
-              ) : null}
-            </ArrowArrival>
-          </Animated.View>
+            {inner}
+          </View>
         );
       })}
 

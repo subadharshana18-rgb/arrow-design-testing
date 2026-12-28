@@ -66,9 +66,7 @@ function PushNotificationRouter() {
         const lastResponse = Notifications.getLastNotificationResponse();
         if (lastResponse) openWatch(lastResponse);
       })
-      .catch((error: unknown) => {
-        console.error('Could not initialize live-match notifications.', error);
-      });
+      .catch(() => undefined);
 
     return () => {
       active = false;

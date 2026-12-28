@@ -182,7 +182,7 @@ function parseGuest(raw: string | null): User | null {
   return null;
 }
 
-export async function playAsGuest(store: Kv): Promise<{ user: User } | { error: 'storage' }> {
+export async function playAsGuest(store: Kv): Promise<{ user: User; created: boolean } | { error: 'storage' }> {
   let raw: string | null;
   try {
     raw = await store.getItem(GUEST_KEY);
@@ -190,12 +190,12 @@ export async function playAsGuest(store: Kv): Promise<{ user: User } | { error: 
     return { error: 'storage' };
   }
   const existing = parseGuest(raw);
-  if (existing) return { user: existing };
+  if (existing) return { user: existing, created: false };
 
   const user: User = { id: createGuestId(), name: 'Guest', nameChange: null, email: '', guest: true };
   try {
     await store.setItem(GUEST_KEY, JSON.stringify(user));
-    return { user };
+    return { user, created: true };
   } catch {
     return { error: 'storage' };
   }

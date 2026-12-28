@@ -312,7 +312,13 @@ export default function OnlineScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.column}>
-          <TopBar title="Online match" onBack={() => router.back()} />
+          <TopBar
+            title="Online match"
+            onBack={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace('/');
+            }}
+          />
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
           {!room ? (

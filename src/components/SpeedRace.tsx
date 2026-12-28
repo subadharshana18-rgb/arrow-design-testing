@@ -122,9 +122,13 @@ function RacerProfile({
 
 export function SpeedRace({
   palette,
+  tutorialMode = false,
+  onTutorialSkip,
   onBack,
 }: {
   palette: { paper: string; ink: string; mute: string; soft: string; acc: string; card: string };
+  tutorialMode?: boolean;
+  onTutorialSkip?: () => void;
   onBack: () => void;
 }) {
   const router = useRouter();
@@ -375,10 +379,6 @@ export function SpeedRace({
         merged.winReason === 'clear' &&
         !hasDeclaredSpeedRaceWinner(merged.winnerId, merged.players);
       if (invalidClearResult) {
-        console.error('Ignoring Speed Race clear result without a winner in the room.', {
-          room: merged.code,
-          winnerId: merged.winnerId,
-        });
         merged = { ...merged, winnerId: null, winReason: null };
       }
       roomRef.current = merged;
@@ -610,6 +610,14 @@ export function SpeedRace({
   }
 
   function requestBack() {
+    if (tutorialMode) {
+      if (leaveAsk) {
+        setLeaveAsk(false);
+        return;
+      }
+      setLeaveAsk(true);
+      return;
+    }
     if (entryPromptVisible) {
       setEntryPromptVisible(false);
       setSearching(false);
@@ -629,6 +637,13 @@ export function SpeedRace({
 
   function confirmLeave() {
     setLeaveAsk(false);
+    if (tutorialMode && onTutorialSkip) {
+      socketRef.current?.emit('race-queue-leave');
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+      onTutorialSkip();
+      return;
+    }
     stopAndBack();
   }
 
@@ -638,7 +653,7 @@ export function SpeedRace({
       return true;
     });
     return () => sub.remove();
-  }, [leaveAsk, raceOver, searching, room?.started]);
+  }, [leaveAsk, raceOver, searching, room?.started, tutorialMode]);
 
   function raceAgain() {
     socketRef.current?.emit('race-queue-leave');
@@ -815,6 +830,7 @@ export function SpeedRace({
                   onClear={clearArrow}
                   onMiss={raceMiss}
                   clearOnTap="start"
+                  departPace="fast"
                   deferQueuedTap
                   touchBoost={1.25}
                   tapSlop={36}
@@ -873,15 +889,19 @@ export function SpeedRace({
       />
       <LeaveConfirm
         visible={leaveAsk}
+        title={tutorialMode ? 'Do you want to skip?' : 'Do you want to leave?'}
+        leaveLabel={tutorialMode ? 'Skip' : 'Leave'}
         cardColor={palette.card}
         inkColor={palette.ink}
         softColor={palette.soft}
         detail={
-          searching
-            ? 'Stop searching for a 1v1 opponent.'
-            : room?.started
-              ? 'You will leave this race.'
-              : undefined
+          tutorialMode
+            ? 'Skip the tutorial and go to Home.'
+            : searching
+              ? 'Stop searching for a 1v1 opponent.'
+              : room?.started
+                ? 'You will leave this race.'
+                : undefined
         }
         onLeave={confirmLeave}
         onCancel={() => setLeaveAsk(false)}

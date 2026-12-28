@@ -46,7 +46,8 @@ export default function RaceScreen() {
 
   function requestBack() {
     if (winner != null) {
-      router.back();
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
       return;
     }
     setLeaveAsk(true);
@@ -90,7 +91,14 @@ export default function RaceScreen() {
           }}
         />
       </View>
-      <LeaveConfirm visible={leaveAsk} onLeave={() => router.back()} onCancel={() => setLeaveAsk(false)} />
+      <LeaveConfirm
+        visible={leaveAsk}
+        onLeave={() => {
+          if (router.canGoBack()) router.back();
+          else router.replace('/');
+        }}
+        onCancel={() => setLeaveAsk(false)}
+      />
     </SafeAreaView>
   );
 }

@@ -14,8 +14,6 @@ export function playMoveHaptic() {
         : null;
 
   if (feedback) {
-    void feedback.catch((error: unknown) => {
-      if (__DEV__) console.warn('Move haptic failed', error);
-    });
+    void feedback.catch(() => undefined);
   }
 }

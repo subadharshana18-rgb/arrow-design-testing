@@ -70,12 +70,16 @@ async function main() {
   const guest = await playAsGuest(guestStore);
   assert.ok('user' in guest);
   if ('user' in guest) {
+    assert.equal(guest.created, true);
     assert.equal(guest.user.guest, true);
     assert.equal(guest.user.name, 'Guest');
     assert.match(guest.user.id, /^G-[A-Z2-9]{6}$/);
     const again = await playAsGuest(guestStore);
     assert.ok('user' in again);
-    if ('user' in again) assert.equal(again.user.id, guest.user.id);
+    if ('user' in again) {
+      assert.equal(again.created, false);
+      assert.equal(again.user.id, guest.user.id);
+    }
     const renamedGuest = await renameUser(guestStore, guest.user, 'River_1');
     assert.ok('user' in renamedGuest);
     if ('user' in renamedGuest) {
@@ -85,7 +89,10 @@ async function main() {
     assert.deepEqual(await deleteAccount(guestStore, guest.user), { ok: true });
     const freshGuest = await playAsGuest(guestStore);
     assert.ok('user' in freshGuest);
-    if ('user' in freshGuest) assert.notEqual(freshGuest.user.id, guest.user.id);
+    if ('user' in freshGuest) {
+      assert.equal(freshGuest.created, true);
+      assert.notEqual(freshGuest.user.id, guest.user.id);
+    }
   }
 
   if ('user' in created) {

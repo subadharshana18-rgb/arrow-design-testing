@@ -20,14 +20,16 @@ import { playableCellSize } from '../game/boardLayout';
 import {
   DAILY_BLITZ_BOARD_COUNT,
   DAILY_BLITZ_REWARDS,
+  DAILY_BLITZ_THEME_LIST,
   dailyBlitzGrade,
   dailyBlitzThemeIndex,
   type DailyBlitzGrade,
+  type DailyBlitzThemeId,
 } from '../game/dailyBlitz';
-import { makeDailyBlitzLevel } from '../game/generate';
-import { withoutArrow } from '../game/engine';
+import { makeDailyBlitzLevel, makeLevel } from '../game/generate';
+import { freeArrows, withoutArrow } from '../game/engine';
 import type { Arrow, Level } from '../game/types';
-import { playSfx, startDreamAmbient, stopDreamAmbient } from '../audio/sfx';
+import { playSfx, setSuppressDefaultSfx, startDreamAmbient, stopDreamAmbient } from '../audio/sfx';
 
 import {
   playBulbShatterAudio,
@@ -146,7 +148,7 @@ type ArrowPalette = {
 };
 
 type DailyThemeConfig = {
-  id: string;
+  id: DailyBlitzThemeId;
   label: string;
   Bg: ComponentType<BgProps>;
   Targets: ComponentType<TargetsProps>;
@@ -168,7 +170,13 @@ const FESTIVAL_THEME: DailyThemeConfig = {
   Beams: FestivalBeams,
   Explosions: FestivalExplosions,
   arrowPalette: { even: '#FFE169', odd: '#FFFDF5', beamAccent: '#FFE169' },
- arrowStyle: { ...THEME_ARROW_STYLES[0], id: 'gem-heart' },
+  arrowStyle: { ...THEME_ARROW_STYLES[0], id: 'gem-heart' },
+  startAmbient: () => {
+    playSfx('fireworks');
+  },
+  playStrike: (isFinale) => {
+    playSfx(isFinale ? 'fireworks' : 'cracker');
+  },
 };
 
 const STRANGER_THINGS_THEME: DailyThemeConfig = {
@@ -298,9 +306,10 @@ const KNOT_LOCK_THEME: DailyThemeConfig = {
     beamAccent: '#F8FAFC',
   },
   arrowStyle: { ...THEME_ARROW_STYLES[4], id: 'knotlock-anchor' },
-  startAmbient: () => knotAudio.startAmbient(0.22),
+  startAmbient: () => knotAudio.startAmbient(0.3),
   stopAmbient: () => knotAudio.stopAmbient(),
   playStrike: () => knotAudio.playSfx('untie', 0.95),
+  releaseAudio: () => knotAudio.releaseAmbient(),
 };
 
 const DEEP_SPACE_THEME: DailyThemeConfig = {
@@ -362,12 +371,24 @@ export type DailyBlitzResult = {
   coinsEarned: number;
 };
 
+export const DAILY_BLITZ_THEMES = DAILY_BLITZ_THEME_LIST;
+
 type Props = {
   palette: { paper: string; ink: string; mute: string; soft: string; acc: string; card: string };
   wide: boolean;
   onBack: () => void;
   onComplete: (result: DailyBlitzResult) => number;
   onContinue: () => void;
+  /** Optional theme override used only during interactive onboarding preview. */
+  previewThemeId?: DailyBlitzThemeId;
+  /** Safe sandboxed mode used during onboarding: no timer, heart loss, or reward writes. */
+  tutorialMode?: boolean;
+  /** Controls whether the animated tapping hand shows on the preview board. */
+  showTutorialHand?: boolean;
+  /** Fired when the player interacts with a real arrow during tutorialMode. */
+  onTutorialInteract?: () => void;
+  /** Fired when the player clears the entire preview board during tutorialMode. */
+  onTutorialBoardClear?: () => void;
 };
 
 function formatTime(milliseconds: number) {
@@ -441,32 +462,58 @@ function buildBoardCrackers(
   }
   return picked;
 }
+const THEME_INSTANT_BG: Record<DailyBlitzThemeId, string> = {
+  festival: '#2B0D06',
+  'stranger-things': '#1B0910',
+  'egypt-vault': '#2A1D0B',
+  'night-beach': '#051E30',
+  'knot-lock': '#1E150E',
+  'deep-space': '#080C22',
+  dreamland: '#2B103B',
+};
+
 export function DailyBlitz({
   palette,
   wide,
   onBack,
   onComplete,
   onContinue,
+  previewThemeId,
+  tutorialMode = false,
+  showTutorialHand = true,
+  onTutorialInteract,
+  onTutorialBoardClear,
 }: Props) {
   const { width, height } = useWindowDimensions();
   const [date] = useState(() => new Date());
-  const activeTheme = useMemo(
-    () => DAILY_THEME_ROTATION[dailyBlitzThemeIndex(date, DAILY_THEME_ROTATION.length)],
-    [date],
-  );
+  const activeTheme = useMemo(() => {
+    if (previewThemeId) {
+      const match = DAILY_THEME_ROTATION.find((theme) => theme.id === previewThemeId);
+      if (match) return match;
+    }
+    return DAILY_THEME_ROTATION[dailyBlitzThemeIndex(date, DAILY_THEME_ROTATION.length)];
+  }, [date, previewThemeId]);
   const ActiveBg = activeTheme.Bg as ComponentType<BgProps>;
   const ActiveTargets = activeTheme.Targets;
   const ActiveBeams = activeTheme.Beams;
   const ActiveExplosions = activeTheme.Explosions;
   const isKnotTheme = activeTheme.id === 'knot-lock';
 
-  const levels = useMemo(
-    () => Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => makeDailyBlitzLevel(date, index)),
-    [date],
+  const levelsCacheRef = useRef<Record<number, Level>>({});
+  const getLevel = useCallback(
+    (index: number): Level => {
+      const cached = levelsCacheRef.current[index];
+      if (cached) return cached;
+      const built = tutorialMode ? makeLevel(1) : makeDailyBlitzLevel(date, index);
+      levelsCacheRef.current[index] = built;
+      return built;
+    },
+    [date, tutorialMode],
   );
+  const firstLevel = useMemo(() => getLevel(0), [getLevel]);
   const [runKey, setRunKey] = useState(0);
   const [boardIndex, setBoardIndex] = useState(0);
-  const [arrows, setArrows] = useState<Arrow[]>(levels[0].arrows);
+  const [arrows, setArrows] = useState<Arrow[]>(firstLevel.arrows);
   const [knotBindings, setKnotBindings] = useState<KnotBinding[]>([]);
   const [clearedArrowIds, setClearedArrowIds] = useState<Set<string>>(() => new Set());
   const [blockedKnotIds, setBlockedKnotIds] = useState<Set<string>>(() => new Set());
@@ -487,7 +534,7 @@ export function DailyBlitz({
   const [boardBox, setBoardBox] = useState({ x: 0, y: 0, w: 0, h: 0 });
   const [celebration] = useState(() => new Animated.Value(0));
 
-  const arrowsRef = useRef(levels[0].arrows);
+  const arrowsRef = useRef(firstLevel.arrows);
   const knotBindingsRef = useRef<KnotBinding[]>([]);
   const clearedArrowIdsRef = useRef<Set<string>>(new Set());
   const heartsRef = useRef(STARTING_HEARTS);
@@ -504,7 +551,7 @@ export function DailyBlitz({
   const transitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hitTimeoutsRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
 
-  const currentLevel: Level = levels[boardIndex];
+  const currentLevel: Level = useMemo(() => getLevel(boardIndex), [boardIndex, getLevel]);
   const isLastBoard = boardIndex + 1 >= DAILY_BLITZ_BOARD_COUNT;
   const stageW = boardBox.w || Math.min(width - 28, 640);
   const stageH = boardBox.h || Math.min(height * 0.58, 520);
@@ -550,16 +597,39 @@ export function DailyBlitz({
       height,
       isLastBoard,
     );
-    targetsRef.current = initialTargets;
-    setTargets(initialTargets);
-  }, [boardBox.x, boardBox.y, boardIndex, boardH, boardW, height, isLastBoard, runKey, stageH, stageW, width]);
+    const nextTargets = tutorialMode ? initialTargets.slice(0, 5) : initialTargets;
+    targetsRef.current = nextTargets;
+    setTargets(nextTargets);
+  }, [boardBox.x, boardBox.y, boardIndex, boardH, boardW, height, isLastBoard, runKey, stageH, stageW, tutorialMode, width]);
 
   useEffect(() => {
+    const stopOtherAmbients = (keepId?: DailyBlitzThemeId) => {
+      if (keepId !== 'dreamland') stopDreamAmbient();
+      DAILY_THEME_ROTATION.forEach((theme) => {
+        if (theme.id === keepId) return;
+        if (theme.stopAmbient) void theme.stopAmbient();
+      });
+    };
+
     activeRef.current = true;
     startedAtRef.current = Date.now();
-    playSfx('start');
-    if (activeTheme.startAmbient) {
-      void activeTheme.startAmbient();
+    // Silence default app sounds and any other theme's ambient so only this theme's sound plays.
+    setSuppressDefaultSfx(true);
+    stopOtherAmbients(activeTheme.id);
+
+    if (!tutorialMode) {
+      if (activeTheme.id === 'dreamland') {
+        startDreamAmbient();
+      } else if (activeTheme.startAmbient) {
+        void activeTheme.startAmbient();
+      }
+    }
+    if (tutorialMode) {
+      return () => {
+        activeRef.current = false;
+        stopOtherAmbients();
+        setSuppressDefaultSfx(false);
+      };
     }
     const timer = setInterval(() => {
       if (activeRef.current) setElapsedMs(Date.now() - startedAtRef.current);
@@ -567,20 +637,10 @@ export function DailyBlitz({
     return () => {
       activeRef.current = false;
       clearInterval(timer);
-      if (activeTheme.stopAmbient) {
-        void activeTheme.stopAmbient();
-      }
+      stopOtherAmbients();
+      setSuppressDefaultSfx(false);
     };
-  }, [activeTheme, runKey]);
-
-  useEffect(() => {
-    if (activeTheme.id === 'dreamland') {
-      startDreamAmbient();
-      return () => stopDreamAmbient();
-    }
-    stopDreamAmbient();
-    return undefined;
-  }, [activeTheme.id]);
+  }, [activeTheme, runKey, tutorialMode]);
 
   useEffect(
     () => () => {
@@ -603,7 +663,6 @@ export function DailyBlitz({
       celebration.setValue(0);
       return;
     }
-    if (result.completed) playSfx('start');
     const animation = Animated.spring(celebration, {
       toValue: 1,
       useNativeDriver: nativeDriver,
@@ -653,8 +712,8 @@ export function DailyBlitz({
     releaseStrikeCountRef.current += 1;
     const isFinale = boardDone && isLastBoard;
 
-    // Skip beam/burst/strike SFX on arrows 1–4; strike on every 5th released arrow.
-    if (releaseStrikeCountRef.current % STRIKE_EVERY_N_ARROWS !== 0) {
+    // Skip beam/burst/strike SFX on arrows 1–4; strike on every 5th released arrow (always strike in tutorialMode).
+    if (!tutorialMode && releaseStrikeCountRef.current % STRIKE_EVERY_N_ARROWS !== 0) {
       if (isFinale) {
         if (activeTheme.playStrike) {
           void activeTheme.playStrike(true);
@@ -798,6 +857,9 @@ export function DailyBlitz({
     if (next.length === arrowsRef.current.length) return false;
     arrowsRef.current = next;
     setArrows(next);
+    if (tutorialMode) {
+      onTutorialInteract?.();
+    }
     clearedArrowsRunRef.current += 1;
 
     if (isKnotTheme) {
@@ -836,6 +898,24 @@ export function DailyBlitz({
     releaseArrowToHitCracker(releasedArrow, boardDone);
 
     if (boardDone) {
+      if (tutorialMode) {
+        transitioningRef.current = true;
+        setTransitioning(true);
+        if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
+        transitionTimeoutRef.current = setTimeout(() => {
+          transitionTimeoutRef.current = null;
+          if (onTutorialBoardClear) {
+            onTutorialBoardClear();
+            return;
+          }
+          const resetLevel = getLevel(boardIndex);
+          arrowsRef.current = resetLevel.arrows;
+          setArrows(resetLevel.arrows);
+          transitioningRef.current = false;
+          setTransitioning(false);
+        }, 550);
+        return true;
+      }
       transitioningRef.current = true;
       setTransitioning(true);
 
@@ -847,8 +927,9 @@ export function DailyBlitz({
           return;
         }
         const nextIndex = boardIndex + 1;
-        arrowsRef.current = levels[nextIndex].arrows;
-        setArrows(levels[nextIndex].arrows);
+        const nextLevel = getLevel(nextIndex);
+        arrowsRef.current = nextLevel.arrows;
+        setArrows(nextLevel.arrows);
         setBoardIndex(nextIndex);
         transitioningRef.current = false;
         setTransitioning(false);
@@ -859,6 +940,10 @@ export function DailyBlitz({
 
   function handleMiss() {
     if (!activeRef.current || transitioningRef.current) return;
+    if (tutorialMode) {
+      onTutorialInteract?.();
+      return;
+    }
     const nextPenalties = penaltiesRef.current + 1;
     penaltiesRef.current = nextPenalties;
     setPenalties(nextPenalties);
@@ -880,11 +965,19 @@ export function DailyBlitz({
   }
 
   function requestBack() {
-    if (result) {
+    if (result && !tutorialMode) {
       onContinue();
       return;
     }
     setLeaveAsk(true);
+  }
+
+  function confirmLeave() {
+    setLeaveAsk(false);
+    if (activeTheme.stopAmbient) {
+      void activeTheme.stopAmbient();
+    }
+    onBack();
   }
 
   useEffect(() => {
@@ -893,12 +986,12 @@ export function DailyBlitz({
         setLeaveAsk(false);
         return true;
       }
-      if (result) onContinue();
+      if (result && !tutorialMode) onContinue();
       else setLeaveAsk(true);
       return true;
     });
     return () => sub.remove();
-  }, [leaveAsk, onContinue, result]);
+  }, [leaveAsk, onContinue, result, tutorialMode]);
 
   function replay() {
     if (activeTheme.stopAmbient) {
@@ -916,8 +1009,9 @@ export function DailyBlitz({
     setBeams([]);
     setBursts([]);
     setBoardIndex(0);
-    arrowsRef.current = levels[0].arrows;
-    setArrows(levels[0].arrows);
+    const startLevel = getLevel(0);
+    arrowsRef.current = startLevel.arrows;
+    setArrows(startLevel.arrows);
     heartsRef.current = STARTING_HEARTS;
     setHearts(STARTING_HEARTS);
     penaltiesRef.current = 0;
@@ -931,10 +1025,20 @@ export function DailyBlitz({
   }
 
   const time = result?.elapsedMs ?? elapsedMs + penalties * PENALTY_MS;
-  const runTotalArrows = useMemo(
-    () => levels.reduce((sum, lvl) => sum + lvl.arrows.length, 0),
-    [levels],
-  );
+  const runTotalArrows = currentLevel.arrows.length;
+  const tutorialGuideArrow = useMemo(() => {
+    if (!tutorialMode || transitioning || arrows.length === 0) return undefined;
+    const open = freeArrows({ rows: currentLevel.rows, cols: currentLevel.cols, arrows });
+    if (!isKnotTheme) return open[0];
+    const activeIds = new Set(arrows.map((a) => a.id));
+    return (
+      open.find(
+        (candidate) =>
+          !findBlockingBinding(candidate.id, knotBindings, clearedArrowIds, activeIds),
+      ) ?? open[0]
+    );
+  }, [arrows, clearedArrowIds, currentLevel.cols, currentLevel.rows, isKnotTheme, knotBindings, transitioning, tutorialMode]);
+  const tutorialGuideHead = tutorialGuideArrow?.cells[tutorialGuideArrow.cells.length - 1];
 
   if (result) {
     const scale = celebration.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1] });
@@ -1020,7 +1124,7 @@ export function DailyBlitz({
   }
 
   return (
-    <View style={[styles.page, { backgroundColor: '#080C22' }]}>
+    <View style={[styles.page, { backgroundColor: THEME_INSTANT_BG[activeTheme.id] ?? '#080C22' }]}>
       <ActiveBg
         width={width}
         height={height}
@@ -1040,55 +1144,71 @@ export function DailyBlitz({
           <Text style={{ color: '#FFE169', fontWeight: '800', fontSize: 18 }}>←</Text>
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <Text style={[styles.title, { color: '#FFFDF5' }]}>Daily Blitz</Text>
-          <Text style={[styles.subtitle, { color: '#FFD166' }]}>Clear {DAILY_BLITZ_BOARD_COUNT} arrow boards</Text>
+          <Text style={[styles.title, { color: '#FFFDF5' }]}>
+            {tutorialMode ? activeTheme.label : 'Daily Blitz'}
+          </Text>
+          {tutorialMode ? null : (
+            <Text style={[styles.subtitle, { color: '#FFD166' }]}>
+              Clear {DAILY_BLITZ_BOARD_COUNT} arrow boards
+            </Text>
+          )}
         </View>
-        <View style={styles.noHints}>
-          <Text style={styles.noHintsText}>NO HINTS</Text>
-        </View>
+        {tutorialMode ? (
+          <View style={styles.noHints}>
+            <Text style={styles.noHintsText}>PREVIEW</Text>
+          </View>
+        ) : (
+          <View style={styles.noHints}>
+            <Text style={styles.noHintsText}>NO HINTS</Text>
+          </View>
+        )}
       </View>
 
-      <View style={styles.progressRow}>
-        <Text style={[styles.boardLabel, { color: '#FFD166' }]}>
-          BOARD {String(boardIndex + 1).padStart(2, '0')} / {DAILY_BLITZ_BOARD_COUNT}
-        </Text>
-        <Text style={[styles.timer, { color: '#FFFDF5' }]}>{formatTime(time)}</Text>
-      </View>
-      <View style={styles.progressTrack}>
-        {Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => (
-          <View
-            key={index}
-            style={[
-              styles.progressSegment,
-              {
-                backgroundColor:
-                  index < boardIndex
-                    ? '#FFD166'
-                    : index === boardIndex
-                      ? 'rgba(255, 209, 102, 0.55)'
-                      : 'rgba(255, 255, 255, 0.16)',
-              },
-            ]}
-          />
-        ))}
-      </View>
+      {tutorialMode ? null : (
+        <>
+          <View style={styles.progressRow}>
+            <Text style={[styles.boardLabel, { color: '#FFD166' }]}>
+              BOARD {String(boardIndex + 1).padStart(2, '0')} / {DAILY_BLITZ_BOARD_COUNT}
+            </Text>
+            <Text style={[styles.timer, { color: '#FFFDF5' }]}>{formatTime(time)}</Text>
+          </View>
+          <View style={styles.progressTrack}>
+            {Array.from({ length: DAILY_BLITZ_BOARD_COUNT }, (_, index) => (
+              <View
+                key={index}
+                style={[
+                  styles.progressSegment,
+                  {
+                    backgroundColor:
+                      index < boardIndex
+                        ? '#FFD166'
+                        : index === boardIndex
+                          ? 'rgba(255, 209, 102, 0.55)'
+                          : 'rgba(255, 255, 255, 0.16)',
+                  },
+                ]}
+              />
+            ))}
+          </View>
 
-      <View style={styles.statsRow}>
-        <HeartMeter
-          hearts={hearts}
-          maxHearts={STARTING_HEARTS}
-          impact={heartImpact}
-          filledColor="#FF4D6D"
-          emptyColor="rgba(255,255,255,0.28)"
-          size={22}
-        />
-        <View style={[styles.penaltyPill, { backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' }]}>
-          <Text style={{ color: '#FFFDF5', fontWeight: '800' }}>+{penalties * 3}s penalty</Text>
-        </View>
-        <Text style={[styles.arrowCount, { color: '#FFD166' }]}>
-          {arrows.length} left · {runTotalArrows} total
-        </Text>
-      </View>
+          <View style={styles.statsRow}>
+            <HeartMeter
+              hearts={hearts}
+              maxHearts={STARTING_HEARTS}
+              impact={heartImpact}
+              filledColor="#FF4D6D"
+              emptyColor="rgba(255,255,255,0.28)"
+              size={22}
+            />
+            <View style={[styles.penaltyPill, { backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' }]}>
+              <Text style={{ color: '#FFFDF5', fontWeight: '800' }}>+{penalties * 3}s penalty</Text>
+            </View>
+            <Text style={[styles.arrowCount, { color: '#FFD166' }]}>
+              {arrows.length} left · {runTotalArrows} total
+            </Text>
+          </View>
+        </>
+      )}
 
       <ActiveTargets targets={targets} />
       <ActiveBeams beams={beams} onBeamDone={handleBeamDone} />
@@ -1143,6 +1263,13 @@ export function DailyBlitz({
                 offsetY={0}
               />
             )}
+            {showTutorialHand && tutorialGuideHead ? (
+              <TutorialTapFinger
+                x={tutorialGuideHead.c * cellSize}
+                y={tutorialGuideHead.r * cellSize}
+                cell={cellSize}
+              />
+            ) : null}
           </View>
         </BoardZoom>
       </View>
@@ -1155,20 +1282,97 @@ export function DailyBlitz({
       />
 
       {heartImpact ? <HeartBreakImpact key={heartImpact.id} /> : null}
-      <Text style={[styles.instructions, { color: '#F1F5F9' }]}>
-        Clear paths only. A blocked tap costs a heart and adds 3 seconds.{'\n'}
-        S: 1:30 max · A: 2:00 max · B: 3:00 max · C: after 3:00
-      </Text>
 
       <LeaveConfirm
         visible={leaveAsk}
+        title={tutorialMode ? 'Do you want to skip?' : 'Do you want to leave?'}
+        leaveLabel={tutorialMode ? 'Skip' : 'Leave'}
         cardColor={palette.card}
         inkColor={palette.ink}
         softColor={palette.soft}
-        detail="Your current Daily Blitz run will not be saved."
-        onLeave={onBack}
+        detail={
+          tutorialMode
+            ? 'Skip the tutorial and go to Home.'
+            : 'Your current Daily Blitz run will not be saved.'
+        }
+        onLeave={confirmLeave}
         onCancel={() => setLeaveAsk(false)}
       />
+    </View>
+  );
+}
+
+function TutorialTapFinger({ x, y, cell }: { x: number; y: number; cell: number }) {
+  const [press] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(240),
+        Animated.timing(press, {
+          toValue: 1,
+          duration: 380,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: nativeDriver,
+        }),
+        Animated.timing(press, {
+          toValue: 0,
+          duration: 260,
+          useNativeDriver: nativeDriver,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [press]);
+  const size = Math.max(36, Math.min(48, cell * 1.1));
+  const glyphBoxW = Math.ceil(size * 1.4);
+  const glyphLineH = Math.ceil(size * 1.32);
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: x,
+        top: y,
+        width: cell,
+        height: cell,
+        zIndex: 35,
+        overflow: 'visible',
+      }}
+    >
+      <Animated.View
+        style={{
+          position: 'absolute',
+          left: cell / 2 - 18,
+          top: cell / 2 - 18,
+          width: 36,
+          height: 36,
+          borderRadius: 18,
+          borderWidth: 3,
+          borderColor: '#FFE169',
+          opacity: press.interpolate({ inputRange: [0, 0.65, 1], outputRange: [0, 0.25, 0.85] }),
+          transform: [{ scale: press.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1.4] }) }],
+        }}
+      />
+      <Animated.Text
+        allowFontScaling={false}
+        style={{
+          position: 'absolute',
+          left: cell / 2 - glyphBoxW / 2,
+          top: cell * 0.14,
+          width: glyphBoxW,
+          fontSize: size,
+          lineHeight: glyphLineH,
+          includeFontPadding: true,
+          textAlign: 'center',
+          transform: [
+            { translateY: press.interpolate({ inputRange: [0, 1], outputRange: [-6, 8] }) },
+            { scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.88] }) },
+          ],
+        }}
+      >
+        👆
+      </Animated.Text>
     </View>
   );
 }
