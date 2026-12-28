@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Platform } from 'react-native';
+import { memo, useMemo } from 'react';
+import { View } from 'react-native';
 import Svg, { Circle, Defs, G, Path, RadialGradient, Stop } from 'react-native-svg';
 
 import { CLASSIC_ARROW_STYLE, type ArrowVisualStyle } from '../game/arrowStyles';
@@ -23,7 +23,6 @@ type Point = { x: number; y: number };
 
 const TAIL_STUB_RATIO = 0.38;
 const BEND_RATIO = 0.2;   // less bend
-const REVEAL_MS = 0;    // slower reveal
 function isFinitePoint(p: Point | undefined): p is Point {
   return Boolean(p && Number.isFinite(p.x) && Number.isFinite(p.y));
 }
@@ -157,57 +156,35 @@ function bounds(parts: Point[], pad: number) {
   };
 }
 
-export function ArrowGlyph({
+export const ArrowGlyph = memo(function ArrowGlyph({
   arrow,
   cell,
   color,
   frozen = false,
   travel = 0,
-  revealDelayMs = 0,
-  revealKey,
 }: Props) {
-  const reveal = useRef(new Animated.Value(0)).current;
-  const [webRevealed, setWebRevealed] = useState(false);
-  const safeDelay = Math.max(0, revealDelayMs);
+  const geometry = useMemo(() => {
+    if (!Number.isFinite(cell) || cell <= 0) return null;
+    const points = travel > 0 ? flowedPoints(arrow, cell, travel) : restingPoints(arrow, cell);
+    if (points.length === 0) return null;
+    const { minX, minY, width, height, local } = bounds(points, Math.max(cell * 0.65, 16));
+    const localPoints = points.map(local);
+    return {
+      minX,
+      minY,
+      width,
+      height,
+      shaftD: roundedArcPath(localPoints, cell),
+      head: localPoints[localPoints.length - 1],
+      tail: localPoints[0],
+      angle: (headAngle(arrow, points) * 180) / Math.PI,
+    };
+  }, [arrow, cell, travel]);
 
-  useEffect(() => {
-    if (Platform.OS === 'web') {
-      setWebRevealed(false);
-      let innerRaf = 0;
-      const outerRaf = requestAnimationFrame(() => {
-        innerRaf = requestAnimationFrame(() => setWebRevealed(true));
-      });
-      return () => {
-        cancelAnimationFrame(outerRaf);
-        cancelAnimationFrame(innerRaf);
-      };
-    }
+  if (!geometry) return null;
 
-    reveal.setValue(0);
-    const anim = Animated.timing(reveal, {
-      toValue: 1,
-      duration: REVEAL_MS,
-      delay: safeDelay,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
-      useNativeDriver: true,
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [reveal, revealKey, safeDelay]);
-
-  if (!Number.isFinite(cell) || cell <= 0) return null;
-
+  const { minX, minY, width, height, shaftD, head, tail, angle } = geometry;
   const style = CLASSIC_ARROW_STYLE;
-  const points = travel > 0 ? flowedPoints(arrow, cell, travel) : restingPoints(arrow, cell);
-  if (points.length === 0) return null;
-
-  const { minX, minY, width, height, local } = bounds(points, Math.max(cell * 0.65, 16));
-  const localPoints = points.map(local);
-  const shaftD = roundedArcPath(localPoints, cell);
-  const head = localPoints[localPoints.length - 1];
-  const tail = localPoints[0];
-  const angle = (headAngle(arrow, points) * 180) / Math.PI;
-
   const gradient = style.headGradient;
   const gradId = `${gradient.id}-${arrow.id}`;
   const stroke = frozen ? '#6EC8E8' : color || style.shaftColor;
@@ -216,25 +193,10 @@ export function ArrowGlyph({
   // head path is measured in "cells", so scale it up to pixels
   const headTransform = `translate(${head.x} ${head.y}) rotate(${angle}) scale(${style.headScale * cell})`;
 
-  const translateY = reveal.interpolate({ inputRange: [0, 1], outputRange: [6, 0] });
-
-  const webAnimStyle = {
-    opacity: webRevealed ? 1 : 0,
-    transform: `translateY(${webRevealed ? 0 : 6}px)`,
-    transitionProperty: 'opacity, transform',
-    transitionDuration: `${REVEAL_MS}ms`,
-    transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    transitionDelay: `${safeDelay}ms`,
-    willChange: 'opacity, transform',
-  } as object;
-
   return (
-    <Animated.View
+    <View
       pointerEvents="none"
-      style={[
-        { position: 'absolute', left: minX, top: minY, width, height },
-        Platform.OS === 'web' ? webAnimStyle : { opacity: reveal, transform: [{ translateY }] },
-      ]}
+      style={{ position: 'absolute', left: minX, top: minY, width, height }}
     >
       <Svg width={width} height={height} style={{ overflow: 'visible' }}>
         <Defs>
@@ -291,6 +253,6 @@ export function ArrowGlyph({
           />
         ) : null}
       </Svg>
-    </Animated.View>
+    </View>
   );
-}
+});
