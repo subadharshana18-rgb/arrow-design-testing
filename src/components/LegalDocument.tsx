@@ -1,9 +1,11 @@
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LEGAL_UPDATED, type LegalSection } from '../legal/documents';
 import { colors } from '../theme';
+import { LeaveConfirm } from './LeaveConfirm';
 
 const CONTACT_EMAIL = 'contact@sharedboxchess.com';
 const DELETE_ACCOUNT_URL = 'https://arrow.sharedboxchess.com/delete-account';
@@ -49,6 +51,24 @@ function LegalParagraph({ text }: { text: string }) {
 
 export function LegalDocument({ title, sections }: { title: string; sections: LegalSection[] }) {
   const router = useRouter();
+  const [leaveAsk, setLeaveAsk] = useState(false);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (leaveAsk) {
+        setLeaveAsk(false);
+        return true;
+      }
+      setLeaveAsk(true);
+      return true;
+    });
+    return () => sub.remove();
+  }, [leaveAsk]);
+
+  function goHome() {
+    setLeaveAsk(false);
+    router.replace('/');
+  }
 
   return (
     <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
@@ -56,10 +76,7 @@ export function LegalDocument({ title, sections }: { title: string; sections: Le
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back"
-          onPress={() => {
-            if (router.canGoBack()) router.back();
-            else router.replace('/');
-          }}
+          onPress={() => setLeaveAsk(true)}
           style={styles.back}
         >
           <Text style={styles.backText}>Back</Text>
@@ -77,6 +94,18 @@ export function LegalDocument({ title, sections }: { title: string; sections: Le
           </View>
         ))}
       </ScrollView>
+      <LeaveConfirm
+        visible={leaveAsk}
+        title="Do you want to leave?"
+        detail="Return to the home page."
+        leaveLabel="Yes"
+        cancelLabel="Cancel"
+        cardColor={colors.card}
+        inkColor={colors.ink}
+        softColor={colors.line}
+        onLeave={goHome}
+        onCancel={() => setLeaveAsk(false)}
+      />
     </SafeAreaView>
   );
 }
