@@ -225,36 +225,44 @@ function DailyBlitzThemeCard({
       accessibilityLabel={`Play ${theme.label} Daily Blitz`}
       accessibilityState={{ selected }}
       sfx="option"
+      hitSlop={4}
       onPress={onPress}
-      style={{
+      style={({ pressed }) => ({
         flexGrow: 1,
         flexBasis: wide ? '22%' : '30%',
         minWidth: 96,
-        minHeight: 74,
-        borderRadius: 16,
+        minHeight: 82,
+        borderRadius: 18,
         paddingHorizontal: 10,
-        paddingVertical: 10,
-        backgroundColor: palette.paper,
+        paddingVertical: 11,
+        backgroundColor: selected ? `${theme.accent}18` : palette.paper,
         borderWidth: selected ? 2 : 1,
-        borderColor: selected ? palette.acc : palette.soft,
+        borderColor: selected ? theme.accent : palette.soft,
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 5,
-      }}
+        gap: 6,
+        shadowColor: '#000',
+        shadowOpacity: pressed ? 0.04 : 0.08,
+        shadowRadius: pressed ? 3 : 8,
+        shadowOffset: { width: 0, height: pressed ? 1 : 3 },
+        elevation: pressed ? 1 : 2,
+        opacity: pressed ? 0.88 : 1,
+        transform: [{ scale: pressed ? 0.96 : 1 }],
+      })}
     >
       <View
         style={{
-          width: 32,
-          height: 32,
-          borderRadius: 10,
+          width: 36,
+          height: 36,
+          borderRadius: 12,
           backgroundColor: `${theme.accent}24`,
           borderWidth: 1,
-          borderColor: `${theme.accent}66`,
+          borderColor: `${theme.accent}5E`,
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Text style={{ fontSize: 16 }}>{meta.icon}</Text>
+        <Text style={{ fontSize: 18 }}>{meta.icon}</Text>
       </View>
       <Text
         numberOfLines={1}
@@ -267,16 +275,26 @@ function DailyBlitzThemeCard({
       >
         {theme.label}
       </Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-        {selected ? <SettingsIcon name="check" color={palette.acc} /> : null}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 3,
+          paddingHorizontal: 8,
+          paddingVertical: 2,
+          borderRadius: 999,
+          backgroundColor: selected ? palette.acc : palette.soft,
+        }}
+      >
+        {selected ? <SettingsIcon name="check" color="#fff" /> : null}
         <Text
           style={{
-            color: selected ? palette.acc : palette.mute,
-            fontWeight: '700',
-            fontSize: 10,
+            color: selected ? '#fff' : palette.ink,
+            fontWeight: '800',
+            fontSize: 9.5,
           }}
         >
-          {selected ? 'Active' : 'Play'}
+          {selected ? 'Playing' : 'Play ▶'}
         </Text>
       </View>
     </Pressable>
@@ -520,6 +538,7 @@ function AppShellInner() {
   const slide = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
   const screenTransitionRef = useRef(false);
+  const transitionSafetyRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pill = useRef(new Animated.Value(0)).current;
   const navY = useRef(new Animated.Value(0)).current;
   const toastY = useRef(new Animated.Value(-80)).current;
@@ -534,25 +553,43 @@ function AppShellInner() {
     }, 2200);
   }
 
+  function safeMultiplayerBackTarget(): ScreenName {
+    return prev === 'multiplayer' || prev === 'race' || prev === 'duel' || prev === 'game' ? 'home' : prev;
+  }
+
+  function clearTransitionLock() {
+    if (transitionSafetyRef.current) {
+      clearTimeout(transitionSafetyRef.current);
+      transitionSafetyRef.current = null;
+    }
+    screenTransitionRef.current = false;
+  }
+
   function go(next: ScreenName, dir = 1) {
     if (next === 'settings' && onboarding.active && onboarding.step === 4) {
       onboarding.markSettingsEntered();
     }
-    if (next === screen || screenTransitionRef.current) return;
+    if (next === screen) return;
+    if (screenTransitionRef.current) {
+      clearTransitionLock();
+      fade.stopAnimation();
+      slide.stopAnimation();
+    }
     screenTransitionRef.current = true;
-    Animated.timing(fade, { toValue: 0, duration: 120, useNativeDriver: nativeDriver }).start(({ finished }) => {
+    transitionSafetyRef.current = setTimeout(clearTransitionLock, 520);
+    Animated.timing(fade, { toValue: 0, duration: 110, useNativeDriver: nativeDriver }).start(({ finished }) => {
       if (!finished) {
-        screenTransitionRef.current = false;
+        clearTransitionLock();
         return;
       }
       setScreen(next);
-      slide.setValue(dir * 36);
+      slide.setValue(dir * 32);
       fade.setValue(0);
       Animated.parallel([
-        Animated.timing(fade, { toValue: 1, duration: 320, useNativeDriver: nativeDriver }),
-        Animated.spring(slide, { toValue: 0, useNativeDriver: nativeDriver, speed: 16, bounciness: 5 }),
+        Animated.timing(fade, { toValue: 1, duration: 240, useNativeDriver: nativeDriver }),
+        Animated.spring(slide, { toValue: 0, useNativeDriver: nativeDriver, speed: 18, bounciness: 5 }),
       ]).start(() => {
-        screenTransitionRef.current = false;
+        clearTransitionLock();
       });
     });
   }
@@ -675,7 +712,9 @@ function AppShellInner() {
   }, [sheet, daily, streakEarned]);
 
   function play(level: number, isDaily = false, themeOverride: DailyBlitzThemeId | null = null) {
-    if (screenTransitionRef.current) return;
+    clearTransitionLock();
+    fade.stopAnimation();
+    slide.stopAnimation();
     const unlocked = readProgress().lv;
     if (!isDaily && !freePlay && level > unlocked) {
       showToast(`Finish level ${unlocked} first`);
@@ -692,8 +731,12 @@ function AppShellInner() {
     setResultStars(3);
     if (screen !== 'game') {
       slide.setValue(0);
-      fade.setValue(1);
+      fade.setValue(0);
       setScreen('game');
+      Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: nativeDriver }).start();
+    } else {
+      fade.setValue(1);
+      slide.setValue(0);
     }
     if (!isDaily && onboarding.active && (onboarding.step === 0 || onboarding.step === 1)) {
       onboarding.markRegularGameEntered();
@@ -864,7 +907,6 @@ function AppShellInner() {
       onMultiplayerSubStepChange={setMpSubStep}
       onAutoEnter1v1={() => {
         visitedMp1v1Ref.current = true;
-        setPrev('multiplayer');
         go('race', 1);
       }}
       onAutoExit1v1={() => {
@@ -1068,7 +1110,13 @@ function AppShellInner() {
       {screen === 'multiplayer' ? (
         <View style={[styles.pad, { flex: 1, justifyContent: 'flex-start' }]}>
           <View style={styles.bar}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => go(prev, -1)} style={[styles.chip, { backgroundColor: palette.soft }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              hitSlop={8}
+              onPress={() => go(safeMultiplayerBackTarget(), -1)}
+              style={[styles.chip, { backgroundColor: palette.soft }]}
+            >
               <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
             </Pressable>
             <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 22, flex: 1, textAlign: 'center' }}>Multiplayer</Text>
@@ -1084,7 +1132,6 @@ function AppShellInner() {
                 if (onboarding.active && onboarding.step === 5 && mpSubStep === '1v1') {
                   visitedMp1v1Ref.current = true;
                 }
-                setPrev('multiplayer');
                 go('race', 1);
               }}
               style={[styles.cta, { backgroundColor: palette.acc }]}
@@ -1159,10 +1206,8 @@ function AppShellInner() {
             if (onboarding.active && onboarding.step === 5 && visitedMp1v1Ref.current) {
               visitedMp1v1Ref.current = false;
               setMpSubStep('friends');
-              go('multiplayer', -1);
-              return;
             }
-            go(prev, -1);
+            go('multiplayer', -1);
           }}
         />
       ) : null}
@@ -1296,7 +1341,7 @@ function AppShellInner() {
             softColor={palette.soft}
             onLeave={() => {
               setHubLeaveAsk(false);
-              go(prev, -1);
+              go(safeMultiplayerBackTarget(), -1);
             }}
             onCancel={() => setHubLeaveAsk(false)}
           />
@@ -1453,7 +1498,7 @@ function AppShellInner() {
           softColor={palette.soft}
           onLeave={() => {
             setHubLeaveAsk(false);
-            go(prev, -1);
+            go(safeMultiplayerBackTarget(), -1);
           }}
           onCancel={() => setHubLeaveAsk(false)}
         />
