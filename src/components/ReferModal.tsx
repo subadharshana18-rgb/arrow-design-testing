@@ -138,8 +138,9 @@ function ReferIcon({
 }
 
 export function ReferModal({ visible, userId, user, palette, onClose, onToast, onOpenFriends }: Props) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const wide = width >= 640;
+  const isShort = height < 520;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<ReferralSummary | null>(null);
@@ -238,14 +239,22 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, isShort && styles.backdropShort]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close refer backdrop"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
         <View
           style={[
             styles.card,
+            isShort && styles.cardShort,
             {
               backgroundColor: palette.card,
               borderColor: palette.soft,
               maxWidth: wide ? 520 : 430,
+              maxHeight: isShort ? '94%' : '88%',
             },
           ]}
         >
@@ -260,10 +269,11 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close refer and earn"
+              hitSlop={10}
               onPress={onClose}
               style={[styles.closeBtn, { backgroundColor: palette.soft }]}
             >
-              <ReferIcon name="close" color={palette.ink} size={16} />
+              <ReferIcon name="close" color={palette.ink} size={17} />
             </Pressable>
           </View>
 
@@ -504,6 +514,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 18,
   },
+  backdropShort: {
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
   card: {
     width: '100%',
     maxHeight: '88%',
@@ -511,6 +525,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 20,
     gap: 12,
+    overflow: 'hidden',
+  },
+  cardShort: {
+    padding: 14,
+    gap: 8,
+    borderRadius: 22,
   },
   header: {
     flexDirection: 'row',
@@ -535,14 +555,15 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: 99,
     alignItems: 'center',
     justifyContent: 'center',
   },
   scroll: {
-    maxHeight: 460,
+    flexShrink: 1,
+    minHeight: 0,
   },
   content: {
     gap: 12,

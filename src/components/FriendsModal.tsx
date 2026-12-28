@@ -193,8 +193,9 @@ export function FriendsModal({
   onSummaryChange,
   onOpenRefer,
 }: Props) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const wide = width >= 640;
+  const isShort = height < 520;
   const [tab, setTab] = useState<TabKey>('friends');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -394,14 +395,22 @@ export function FriendsModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, isShort && styles.backdropShort]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close friends backdrop"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
         <View
           style={[
             styles.card,
+            isShort && styles.cardShort,
             {
               backgroundColor: palette.card,
               borderColor: palette.soft,
               maxWidth: wide ? 520 : 430,
+              maxHeight: isShort ? '94%' : '86%',
             },
           ]}
         >
@@ -429,10 +438,11 @@ export function FriendsModal({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close friends"
+              hitSlop={10}
               onPress={onClose}
               style={[styles.closeBtn, { backgroundColor: palette.soft }]}
             >
-              <FriendsIcon name="close" color={palette.ink} size={16} />
+              <FriendsIcon name="close" color={palette.ink} size={17} />
             </Pressable>
           </View>
 
@@ -926,6 +936,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 18,
   },
+  backdropShort: {
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
   card: {
     width: '100%',
     maxHeight: '86%',
@@ -933,6 +947,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 20,
     gap: 12,
+    overflow: 'hidden',
+  },
+  cardShort: {
+    padding: 14,
+    gap: 8,
+    borderRadius: 22,
   },
   header: {
     flexDirection: 'row',
@@ -956,8 +976,8 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: 99,
     alignItems: 'center',
     justifyContent: 'center',
@@ -996,7 +1016,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   scroll: {
-    maxHeight: 390,
+    flexShrink: 1,
+    minHeight: 0,
   },
   list: {
     gap: 8,
