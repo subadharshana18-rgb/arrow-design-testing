@@ -582,15 +582,11 @@ function AppShellInner() {
   useEffect(() => {
     if (screen !== 'multiplayer') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (hubLeaveAsk) {
-        setHubLeaveAsk(false);
-        return true;
-      }
-      setHubLeaveAsk(true);
+      go(safeMultiplayerBackTarget(), -1);
       return true;
     });
     return () => sub.remove();
-  }, [screen, hubLeaveAsk]);
+  }, [screen, prev]);
 
   useEffect(() => {
     const index = TABS.indexOf(screen);

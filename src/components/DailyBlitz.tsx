@@ -1314,11 +1314,21 @@ function TutorialTapFinger({ x, y, cell }: { x: number; y: number; cell: number 
     loop.start();
     return () => loop.stop();
   }, [press]);
-  const size = Math.max(40, cell * 1.15);
+  const size = Math.max(36, Math.min(48, cell * 1.1));
+  const glyphBoxW = Math.ceil(size * 1.4);
+  const glyphLineH = Math.ceil(size * 1.32);
   return (
     <View
       pointerEvents="none"
-      style={{ position: 'absolute', left: x, top: y, width: cell, height: cell, zIndex: 35 }}
+      style={{
+        position: 'absolute',
+        left: x,
+        top: y,
+        width: cell,
+        height: cell,
+        zIndex: 35,
+        overflow: 'visible',
+      }}
     >
       <Animated.View
         style={{
@@ -1335,11 +1345,16 @@ function TutorialTapFinger({ x, y, cell }: { x: number; y: number; cell: number 
         }}
       />
       <Animated.Text
+        allowFontScaling={false}
         style={{
           position: 'absolute',
-          left: cell * 0.14,
-          top: cell * 0.18,
+          left: cell / 2 - glyphBoxW / 2,
+          top: cell * 0.14,
+          width: glyphBoxW,
           fontSize: size,
+          lineHeight: glyphLineH,
+          includeFontPadding: true,
+          textAlign: 'center',
           transform: [
             { translateY: press.interpolate({ inputRange: [0, 1], outputRange: [-6, 8] }) },
             { scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.88] }) },

@@ -134,12 +134,15 @@ function AnimatedHandPointer({
         flexDirection: direction === 'left' ? 'row' : direction === 'right' ? 'row-reverse' : 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: direction === 'left' || direction === 'right' ? 2 : 0,
+        padding: compact ? 3 : 6,
+        overflow: 'visible',
+        gap: direction === 'left' || direction === 'right' ? 4 : 2,
         transform: [{ translateX }, { translateY }],
       }}
     >
       <DirectionalArrowSvg direction={direction} large={large && !compact} compact={compact} />
       <Text
+        allowFontScaling={false}
         style={[
           styles.handGlyph,
           large && !compact && styles.handGlyphLarge,
@@ -611,54 +614,59 @@ export function OnboardingPointers({
   const useSidePointer =
     (isDesktop && activeTargetId === 'settings-tab') || isShort;
 
+  const sideW = isShort ? 58 : 82;
+  const sideH = isShort ? 40 : 54;
+  const vertW = isShort ? 48 : 66;
+  const vertH = isShort ? 56 : 86;
+
   let pointerDirection: 'up' | 'down' | 'left' | 'right' = 'up';
   let pointerStyle: { left: number; top: number };
 
   if (isDesktop && activeTargetId === 'settings-tab') {
     pointerDirection = 'left';
     pointerStyle = {
-      left: spotlightRect.x + spotlightRect.width + 10,
-      top: spotlightRect.y + spotlightRect.height / 2 - (isShort ? 16 : 24),
+      left: Math.max(8, Math.min(width - sideW - 8, spotlightRect.x + spotlightRect.width + 8)),
+      top: Math.max(8, Math.min(height - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
     };
   } else if (activeTargetId === 'settings-theme') {
-    if (roomRight >= 64) {
+    if (roomRight >= sideW + 12) {
       pointerDirection = 'left';
       pointerStyle = {
-        left: Math.min(width - 56, spotlightRect.x + spotlightRect.width + 10),
-        top: spotlightRect.y + spotlightRect.height / 2 - (isShort ? 16 : 24),
+        left: Math.max(8, Math.min(width - sideW - 8, spotlightRect.x + spotlightRect.width + 8)),
+        top: Math.max(8, Math.min(height - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
       };
     } else {
       pointerDirection = 'down';
       pointerStyle = {
-        left: Math.max(8, Math.min(width - 56, spotlightRect.x + spotlightRect.width / 2 - 22)),
-        top: Math.max(6, spotlightRect.y - (isShort ? 44 : 62)),
+        left: Math.max(8, Math.min(width - vertW - 8, spotlightRect.x + spotlightRect.width / 2 - vertW / 2)),
+        top: Math.max(8, Math.min(height - vertH - 8, spotlightRect.y - vertH - 4)),
       };
     }
   } else if (useSidePointer) {
-    if (roomRight >= roomLeft && roomRight >= 54) {
+    if (roomRight >= roomLeft && roomRight >= sideW + 10) {
       pointerDirection = 'left';
       pointerStyle = {
-        left: Math.min(width - 48, spotlightRect.x + spotlightRect.width + 8),
-        top: Math.max(4, Math.min(height - 44, spotlightRect.y + spotlightRect.height / 2 - 16)),
+        left: Math.max(8, Math.min(width - sideW - 8, spotlightRect.x + spotlightRect.width + 8)),
+        top: Math.max(8, Math.min(height - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
       };
     } else {
       pointerDirection = 'right';
       pointerStyle = {
-        left: Math.max(4, spotlightRect.x - 48),
-        top: Math.max(4, Math.min(height - 44, spotlightRect.y + spotlightRect.height / 2 - 16)),
+        left: Math.max(8, Math.min(width - sideW - 8, spotlightRect.x - sideW - 8)),
+        top: Math.max(8, Math.min(height - sideH - 8, spotlightRect.y + spotlightRect.height / 2 - sideH / 2)),
       };
     }
   } else if (spotlightRect.y > height * 0.55) {
     pointerDirection = 'down';
     pointerStyle = {
-      left: Math.max(8, Math.min(width - 56, spotlightRect.x + spotlightRect.width / 2 - 22)),
-      top: Math.max(8, spotlightRect.y - 68),
+      left: Math.max(8, Math.min(width - vertW - 8, spotlightRect.x + spotlightRect.width / 2 - vertW / 2)),
+      top: Math.max(8, Math.min(height - vertH - 8, spotlightRect.y - vertH - 4)),
     };
   } else {
     pointerDirection = 'up';
     pointerStyle = {
-      left: Math.max(8, Math.min(width - 56, spotlightRect.x + spotlightRect.width / 2 - 22)),
-      top: Math.min(height - 68, spotlightRect.y + spotlightRect.height + 8),
+      left: Math.max(8, Math.min(width - vertW - 8, spotlightRect.x + spotlightRect.width / 2 - vertW / 2)),
+      top: Math.max(8, Math.min(height - vertH - 8, spotlightRect.y + spotlightRect.height + 6)),
     };
   }
 
@@ -953,17 +961,20 @@ const styles = StyleSheet.create({
   pointerWrap: {
     position: 'absolute',
     zIndex: 115,
+    overflow: 'visible',
   },
   handGlyph: {
     fontSize: 28,
-    textShadowColor: 'rgba(0,0,0,0.45)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 6,
+    lineHeight: 38,
+    includeFontPadding: true,
+    textAlign: 'center',
   },
   handGlyphLarge: {
     fontSize: 34,
+    lineHeight: 46,
   },
   handGlyphCompact: {
     fontSize: 20,
+    lineHeight: 28,
   },
 });
