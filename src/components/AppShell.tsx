@@ -1102,7 +1102,7 @@ function AppShellInner() {
               accessibilityRole="button"
               accessibilityLabel="Back"
               hitSlop={8}
-              onPress={leaveMultiplayer}
+              onPress={() => setHubLeaveAsk(true)}
               style={[styles.chip, { backgroundColor: palette.soft }]}
             >
               <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
