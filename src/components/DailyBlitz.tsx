@@ -969,6 +969,14 @@ export function DailyBlitz({
     setLeaveAsk(true);
   }
 
+  function confirmLeave() {
+    setLeaveAsk(false);
+    if (activeTheme.stopAmbient) {
+      void activeTheme.stopAmbient();
+    }
+    onBack();
+  }
+
   useEffect(() => {
     if (tutorialMode) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -1279,7 +1287,7 @@ export function DailyBlitz({
         inkColor={palette.ink}
         softColor={palette.soft}
         detail="Your current Daily Blitz run will not be saved."
-        onLeave={onBack}
+        onLeave={confirmLeave}
         onCancel={() => setLeaveAsk(false)}
       />
     </View>

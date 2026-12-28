@@ -541,6 +541,15 @@ function AppShellInner() {
     fade.setValue(1);
   }
 
+  function leaveGameInstant(target: ScreenName) {
+    clearTransitionLock();
+    fade.stopAnimation();
+    slide.stopAnimation();
+    setScreen(target);
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
   function clearTransitionLock() {
     if (transitionSafetyRef.current) {
       clearTimeout(transitionSafetyRef.current);
@@ -1013,7 +1022,7 @@ function AppShellInner() {
               ? progress.dailyBlitzTheme
               : undefined)
           }
-          onBack={() => go(prev === 'game' ? 'daily' : prev, -1)}
+          onBack={() => leaveGameInstant(prev === 'game' ? 'daily' : prev)}
           onComplete={(result) => {
             const reward = dailyChallengeReward(readProgress(), new Date(), result.coinsEarned);
             if (!reward) return 0;
@@ -1057,7 +1066,7 @@ function AppShellInner() {
               <OnboardingGridRowBar currentScreen={screen} isDailyGame={daily} />
             ) : null
           }
-          onBack={() => go(prev === 'game' ? 'levels' : prev, -1)}
+          onBack={() => leaveGameInstant(prev === 'game' ? 'levels' : prev)}
           onHint={() => {
             if (progress.hints < 1) showToast('💡 0');
             else patchProgress({ hints: progress.hints - 1 });
@@ -5131,7 +5140,10 @@ function Game({
       cardColor={palette.card}
       inkColor={palette.ink}
       softColor={palette.soft}
-      onLeave={onBack}
+      onLeave={() => {
+        setLeaveAsk(false);
+        onBack();
+      }}
       onCancel={() => setLeaveAsk(false)}
     />
   );

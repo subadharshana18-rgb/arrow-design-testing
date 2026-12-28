@@ -29,8 +29,10 @@ export function LeaveConfirm({
     if (visible) playSfx('popup');
   }, [visible]);
 
+  if (!visible) return null;
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+    <Modal visible transparent animationType="none" onRequestClose={onCancel}>
       <View style={styles.veil}>
         <SfxPressable
           accessibilityRole="button"

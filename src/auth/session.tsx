@@ -30,6 +30,18 @@ type SessionValue = {
 
 const SessionContext = createContext<SessionValue | null>(null);
 
+const AUTH_FETCH_TIMEOUT_MS = 5000;
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = AUTH_FETCH_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function canReachAccountServer() {
   if (Platform.OS !== 'web') return true;
   return typeof window !== 'undefined' && Boolean(window.location?.hostname);
@@ -38,7 +50,7 @@ function canReachAccountServer() {
 async function reserveUsername(id: string, name: string, release = ''): Promise<AuthFailure | null> {
   if (!canReachAccountServer()) return null;
   try {
-    const response = await fetch(`${apiBase()}/auth/username`, {
+    const response = await fetchWithTimeout(`${apiBase()}/auth/username`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, name, release }),
@@ -123,7 +135,7 @@ async function serverLogin(
 ): Promise<{ role: Role; user: User } | 'blocked' | 'unknown' | 'wrong' | 'unverified' | { unverified: true; email: string; name: string } | null> {
   if (!canReachAccountServer() && Platform.OS === 'web') return null;
   try {
-    const response = await fetch(`${apiBase()}/auth/login`, {
+    const response = await fetchWithTimeout(`${apiBase()}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
@@ -161,11 +173,11 @@ async function serverLogin(
 export async function fetchPendingVerification(login: string): Promise<{ email: string; name: string } | null> {
   if (!canReachAccountServer() && Platform.OS === 'web') return null;
   try {
-    const response = await fetch(`${apiBase()}/auth/register/pending`, {
+    const response = await fetchWithTimeout(`${apiBase()}/auth/register/pending`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ login: login.trim() }),
-    });
+    }, 4000);
     if (!response.ok) return null;
     const body = (await response.json()) as { pending?: boolean; email?: string; name?: string };
     if (!body.pending || !body.email || !body.name) return null;
@@ -182,7 +194,7 @@ async function syncPlayer(
   if (!canReachAccountServer() && Platform.OS === 'web') return null;
   const creds = user.guest ? null : await credentialRecord(deviceStore, user.id);
   try {
-    const response = await fetch(`${apiBase()}/auth/sync`, {
+    const response = await fetchWithTimeout(`${apiBase()}/auth/sync`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -227,8 +239,10 @@ export function SessionProvider({ children }: PropsWithChildren) {
   const user = useMemo(() => parseUser(session), [session]);
   const [invite, setInvite] = useState<{ code: string; from: string } | null>(null);
   const bootUserId = useRef<string | null | undefined>(undefined);
+  const activeUserIdRef = useRef<string | null>(user?.id ?? null);
 
   useLayoutEffect(() => {
+    activeUserIdRef.current = user?.id ?? null;
     if (isLoading) return;
     if (bootUserId.current === undefined) bootUserId.current = user?.id ?? null;
     if (!user) {
@@ -264,23 +278,26 @@ export function SessionProvider({ children }: PropsWithChildren) {
       signIn: async (email, password) => {
         const result = await matchAccount(deviceStore, { email, password });
         if ('user' in result) {
-          const access = await syncPlayer(result.user, 'password');
-          if (access === 'blocked') return 'blocked';
+          activeUserIdRef.current = result.user.id;
           setSession(JSON.stringify(result.user));
+          void syncPlayer(result.user, 'password').then((access) => {
+            if (access === 'blocked' && activeUserIdRef.current === result.user.id) {
+              setSession(null);
+            }
+          });
           return null;
         }
         const remote = await serverLogin(email, password);
         if (remote === 'blocked') return 'blocked';
         if (remote && typeof remote === 'object' && 'unverified' in remote) return remote;
         if (remote && typeof remote === 'object' && 'user' in remote) {
+          activeUserIdRef.current = remote.user.id;
           setSession(JSON.stringify(remote.user));
           return remote.role === 'user' ? null : remote.role;
         }
         if (result.error !== 'unknown' && result.error !== 'unknownName' && result.error !== 'wrong') return result.error;
         if (result.error === 'wrong' || remote === 'wrong') return 'wrong';
         if (result.error === 'unknown' || result.error === 'unknownName' || remote === 'unknown') {
-          const pending = await fetchPendingVerification(email);
-          if (pending) return { unverified: true, email: pending.email, name: pending.name };
           return result.error === 'unknownName' ? 'unknownName' : 'unknown';
         }
         return result.error;
@@ -346,10 +363,14 @@ export function SessionProvider({ children }: PropsWithChildren) {
       continueAsGuest: async () => {
         const result = await playAsGuest(deviceStore);
         if ('error' in result) return result.error;
-        const access = await syncPlayer(result.user, 'guest');
-        if (access === 'blocked') return 'blocked';
         if (result.created) await markOnboardingEligible(deviceStore, result.user.id);
+        activeUserIdRef.current = result.user.id;
         setSession(JSON.stringify(result.user));
+        void syncPlayer(result.user, 'guest').then((access) => {
+          if (access === 'blocked' && activeUserIdRef.current === result.user.id) {
+            setSession(null);
+          }
+        });
         return null;
       },
       continueWithGoogle: async (profile) => {
@@ -396,7 +417,10 @@ export function SessionProvider({ children }: PropsWithChildren) {
         setSession(null);
         return null;
       },
-      signOut: () => setSession(null),
+      signOut: () => {
+        activeUserIdRef.current = null;
+        setSession(null);
+      },
     }),
     [invite, isLoading, setSession, user],
   );
