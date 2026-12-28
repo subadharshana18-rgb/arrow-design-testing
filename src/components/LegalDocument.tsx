@@ -65,9 +65,10 @@ export function LegalDocument({ title, sections }: { title: string; sections: Le
     return () => sub.remove();
   }, [leaveAsk]);
 
-  function goHome() {
+  function goBackToSettings() {
     setLeaveAsk(false);
-    router.replace('/');
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/', params: { tab: 'settings' } });
   }
 
   return (
@@ -97,13 +98,13 @@ export function LegalDocument({ title, sections }: { title: string; sections: Le
       <LeaveConfirm
         visible={leaveAsk}
         title="Do you want to leave?"
-        detail="Return to the home page."
+        detail="Return to Settings."
         leaveLabel="Yes"
         cancelLabel="Cancel"
         cardColor={colors.card}
         inkColor={colors.ink}
         softColor={colors.line}
-        onLeave={goHome}
+        onLeave={goBackToSettings}
         onCancel={() => setLeaveAsk(false)}
       />
     </SafeAreaView>

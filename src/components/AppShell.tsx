@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import Constants from 'expo-constants';
@@ -315,7 +315,10 @@ function AppShellInner() {
     () => HOLIDAY_PALETTES[progress.holidayTheme] ?? PALETTE[progress.theme],
     [progress.holidayTheme, progress.theme],
   );
-  const [screen, setScreen] = useState<ScreenName>('home');
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [screen, setScreen] = useState<ScreenName>(() =>
+    params.tab === 'settings' ? 'settings' : 'home',
+  );
   const [prev, setPrev] = useState<ScreenName>('levels');
   const [levelNumber, setLevelNumber] = useState(1);
   const [attempt, setAttempt] = useState(0);
