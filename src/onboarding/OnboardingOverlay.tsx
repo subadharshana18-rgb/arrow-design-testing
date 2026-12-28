@@ -22,10 +22,14 @@ import {
 const nativeDriver = Platform.OS !== 'web';
 const SPOTLIGHT_PAD = 5;
 
+type MultiplayerSubStep = '1v1' | 'friends';
+
 type Props = {
   currentScreen: string;
   isDailyGame: boolean;
   placement?: 'top' | 'bottom';
+  multiplayerSubStep?: MultiplayerSubStep;
+  onMultiplayerSubStepChange?: (next: MultiplayerSubStep) => void;
   onFinishHome: () => void;
   onStartPlaying: () => void;
 };
@@ -33,6 +37,7 @@ type Props = {
 type PointerProps = {
   currentScreen: string;
   isDailyGame: boolean;
+  multiplayerSubStep?: MultiplayerSubStep;
 };
 
 function DirectionalArrowSvg({
@@ -183,12 +188,15 @@ function GlowFrame({ rect }: { rect: OnboardingRect }) {
 function activeSpotlightFor(
   step: number,
   currentScreen: string,
+  multiplayerSubStep: MultiplayerSubStep = '1v1',
 ): OnboardingTargetId | null {
   if (step === 1 && currentScreen === 'home') return 'home-play';
   if (step === 4 && currentScreen !== 'settings') return 'settings-tab';
   if (step === 4 && currentScreen === 'settings') return 'settings-theme';
   if (step === 5 && currentScreen === 'home') return 'multiplayer-button';
-  if (step === 5 && currentScreen === 'multiplayer') return 'multiplayer-add-friend';
+  if (step === 5 && currentScreen === 'multiplayer') {
+    return multiplayerSubStep === '1v1' ? 'multiplayer-1v1' : 'multiplayer-add-friend';
+  }
   return null;
 }
 
@@ -198,6 +206,7 @@ function captionFor(
   currentScreen: string,
   isDailyGame: boolean,
   fallbackTitle: string,
+  multiplayerSubStep: MultiplayerSubStep = '1v1',
 ): string {
   const isInsideRegularGame = step === 1 && currentScreen === 'game' && !isDailyGame;
   const isInsideSettings = step === 4 && currentScreen === 'settings';
@@ -216,7 +225,11 @@ function captionFor(
   if (step === 4 && !isInsideSettings) return '4/5 Settings · tap the Settings tab';
   if (isInsideSettings) return '4/5 Settings · Daily Blitz themes, next Multiplayer…';
   if (step === 5 && !isInsideMultiplayer) return '5/5 Multiplayer · tap Multiplayer';
-  if (isInsideMultiplayer) return '5/5 Multiplayer · 1v1 & Add Friend are here…';
+  if (isInsideMultiplayer) {
+    return multiplayerSubStep === '1v1'
+      ? '5/5 Multiplayer · 1v1 races live against players'
+      : '5/5 Multiplayer · Add Friend to invite & play';
+  }
   if (step === 6) return 'All done! Opening Level 2…';
   return fallbackTitle;
 }
@@ -229,6 +242,8 @@ export function OnboardingBar({
   currentScreen,
   isDailyGame,
   placement = 'top',
+  multiplayerSubStep = '1v1',
+  onMultiplayerSubStepChange,
   onFinishHome,
   onStartPlaying,
 }: Props) {
@@ -247,24 +262,30 @@ export function OnboardingBar({
   useEffect(() => {
     onStartPlayingRef.current = onStartPlaying;
   }, [onStartPlaying]);
+  const onMpChangeRef = useRef(onMultiplayerSubStepChange);
+  useEffect(() => {
+    onMpChangeRef.current = onMultiplayerSubStepChange;
+  }, [onMultiplayerSubStepChange]);
 
   const isNarrow = width < 640;
   const isShort = height < 520;
   const isBottom = placement === 'bottom';
   const isInsideSettings = step === 4 && currentScreen === 'settings';
   const isInsideMultiplayer = step === 5 && currentScreen === 'multiplayer';
-  const hasSpotlight = activeSpotlightFor(step, currentScreen) !== null;
+  const hasSpotlight = activeSpotlightFor(step, currentScreen, multiplayerSubStep) !== null;
 
   const autoAdvanceMs = active
-    ? isInsideSettings || isInsideMultiplayer
+    ? isInsideSettings
       ? 4000
-      : !hasSpotlight
-        ? step === 0
-          ? 3200
-          : step === 6
-            ? 2200
-            : 0
-        : 0
+      : isInsideMultiplayer
+        ? 3000
+        : !hasSpotlight
+          ? step === 0
+            ? 3200
+            : step === 6
+              ? 2200
+              : 0
+          : 0
     : 0;
 
   useEffect(() => {
@@ -280,6 +301,8 @@ export function OnboardingBar({
     const timer = setTimeout(() => {
       if (step === 6) {
         onStartPlayingRef.current();
+      } else if (isInsideMultiplayer && multiplayerSubStep === '1v1' && onMpChangeRef.current) {
+        onMpChangeRef.current('friends');
       } else {
         nextStep();
       }
@@ -288,12 +311,19 @@ export function OnboardingBar({
       anim.stop();
       clearTimeout(timer);
     };
-  }, [autoAdvanceMs, autoProgress, nextStep, step, currentScreen]);
+  }, [autoAdvanceMs, autoProgress, isInsideMultiplayer, multiplayerSubStep, nextStep, step, currentScreen]);
 
   if (!active) return null;
 
   const meta = ONBOARDING_STEPS[step];
-  const captionText = captionFor(step, canGoNext, currentScreen, isDailyGame, meta.title);
+  const captionText = captionFor(
+    step,
+    canGoNext,
+    currentScreen,
+    isDailyGame,
+    meta.title,
+    multiplayerSubStep,
+  );
 
   const controls = (
     <View style={[styles.controlsRow, isShort && styles.controlsRowShort]}>
@@ -516,7 +546,11 @@ export function OnboardingGridRowBar({
  * Non-blocking overlay (`pointerEvents="none"`) that draws only the pulsing glow ring
  * and a single pointing hand on the target button — zero dark scrim hiding other buttons.
  */
-export function OnboardingPointers({ currentScreen, isDailyGame }: PointerProps) {
+export function OnboardingPointers({
+  currentScreen,
+  isDailyGame,
+  multiplayerSubStep = '1v1',
+}: PointerProps) {
   const { width, height } = useWindowDimensions();
   const { active, step, targetRects, measureAllTargets } = useOnboarding();
 
@@ -531,13 +565,13 @@ export function OnboardingPointers({ currentScreen, isDailyGame }: PointerProps)
     return () => {
       timers.forEach((t) => clearTimeout(t));
     };
-  }, [active, currentScreen, height, isDailyGame, measureAllTargets, step, width]);
+  }, [active, currentScreen, height, isDailyGame, measureAllTargets, multiplayerSubStep, step, width]);
 
   if (!active) return null;
 
   const isDesktop = width >= 768;
   const isShort = height < 520;
-  const activeTargetId = activeSpotlightFor(step, currentScreen);
+  const activeTargetId = activeSpotlightFor(step, currentScreen, multiplayerSubStep);
   const spotlightRect = activeTargetId ? targetRects[activeTargetId] ?? null : null;
 
   if (!spotlightRect) return null;

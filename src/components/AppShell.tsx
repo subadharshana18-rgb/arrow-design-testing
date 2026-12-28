@@ -44,7 +44,7 @@ import {
 } from '../game/generate';
 import { makeQuickDuelLevel } from '../game/quickDuel';
 import type { Arrow, Level } from '../game/types';
-import { DAILY_BLITZ_THEME_LIST, type DailyBlitzThemeId } from '../game/dailyBlitz';
+import { DAILY_BLITZ_THEME_LIST, dailyBlitzThemeIndex, type DailyBlitzThemeId } from '../game/dailyBlitz';
 import {
   buyEraser,
   canAffordMatch,
@@ -150,15 +150,139 @@ const THEMES: { name: ThemeName; swatch: string; unlock: number }[] = [
   { name: 'ink', swatch: '#111114', unlock: 3 },
   { name: 'sage', swatch: '#A9C4A6', unlock: 6 },
 ];
-const DAILY_BLITZ_THEME_SWATCHES: Record<DailyBlitzThemeId, { bg: string; ink: string }> = {
-  festival: { bg: '#7C2D12', ink: '#FFF7D6' },
-  'stranger-things': { bg: '#27121C', ink: '#F8FAFC' },
-  'egypt-vault': { bg: '#3B2B12', ink: '#FEF3C7' },
-  'night-beach': { bg: '#082F49', ink: '#ECFEFF' },
-  'knot-lock': { bg: '#292018', ink: '#FDE68A' },
-  'deep-space': { bg: '#111827', ink: '#E0F2FE' },
-  dreamland: { bg: '#4A1D61', ink: '#FDF2F8' },
+const DAILY_BLITZ_THEME_SWATCHES: Record<
+  DailyBlitzThemeId,
+  { bg: string; ink: string; rim: string; icon: string; tagline: string }
+> = {
+  festival: {
+    bg: '#7C2D12',
+    ink: '#FFF7D6',
+    rim: 'rgba(253,186,116,0.48)',
+    icon: '🎆',
+    tagline: 'Fireworks & crackers',
+  },
+  'stranger-things': {
+    bg: '#2B1018',
+    ink: '#F8FAFC',
+    rim: 'rgba(252,165,165,0.45)',
+    icon: '💡',
+    tagline: 'Upside Down lights',
+  },
+  'egypt-vault': {
+    bg: '#3B2B12',
+    ink: '#FEF3C7',
+    rim: 'rgba(253,230,138,0.45)',
+    icon: '🏺',
+    tagline: 'Sundial & relics',
+  },
+  'night-beach': {
+    bg: '#082F49',
+    ink: '#ECFEFF',
+    rim: 'rgba(125,211,252,0.45)',
+    icon: '🌊',
+    tagline: 'Moonlit tide & pearls',
+  },
+  'knot-lock': {
+    bg: '#2A1E15',
+    ink: '#FDE68A',
+    rim: 'rgba(252,211,77,0.45)',
+    icon: '⚓',
+    tagline: 'Rope knots & locks',
+  },
+  'deep-space': {
+    bg: '#0F172A',
+    ink: '#E0F2FE',
+    rim: 'rgba(186,230,253,0.42)',
+    icon: '🪐',
+    tagline: 'Beacon & orrery',
+  },
+  dreamland: {
+    bg: '#4A1D61',
+    ink: '#FDF2F8',
+    rim: 'rgba(251,207,232,0.46)',
+    icon: '✨',
+    tagline: 'Fairy glow & clouds',
+  },
 };
+
+function DailyBlitzThemeCard({
+  theme,
+  selected = false,
+  wide = false,
+  onPress,
+}: {
+  theme: (typeof DAILY_BLITZ_THEME_LIST)[number];
+  selected?: boolean;
+  wide?: boolean;
+  onPress: () => void;
+}) {
+  const meta = DAILY_BLITZ_THEME_SWATCHES[theme.id];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Play ${theme.label} Daily Blitz`}
+      accessibilityState={{ selected }}
+      sfx="option"
+      onPress={onPress}
+      style={{
+        flexGrow: 1,
+        flexBasis: wide ? '46%' : '100%',
+        minWidth: wide ? 210 : undefined,
+        minHeight: 68,
+        borderRadius: 18,
+        paddingHorizontal: 13,
+        paddingVertical: 11,
+        backgroundColor: meta.bg,
+        borderWidth: selected ? 2.5 : 1.5,
+        borderColor: selected ? theme.accent : meta.rim,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 11,
+        shadowColor: '#000',
+        shadowOpacity: 0.14,
+        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 3 },
+        elevation: 2,
+      }}
+    >
+      <View
+        style={{
+          width: 42,
+          height: 42,
+          borderRadius: 13,
+          backgroundColor: 'rgba(255,255,255,0.12)',
+          borderWidth: 1,
+          borderColor: meta.rim,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Text style={{ fontSize: 20 }}>{meta.icon}</Text>
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <Text numberOfLines={1} style={{ color: meta.ink, fontWeight: '800', fontSize: 14, flexShrink: 1 }}>
+            {theme.label}
+          </Text>
+          {selected ? <SettingsIcon name="check" color={theme.accent} /> : null}
+        </View>
+        <Text numberOfLines={1} style={{ color: meta.ink, opacity: 0.78, fontWeight: '600', fontSize: 11.5 }}>
+          {meta.tagline}
+        </Text>
+      </View>
+      <View
+        style={{
+          paddingHorizontal: 11,
+          paddingVertical: 6,
+          borderRadius: 999,
+          backgroundColor: theme.accent,
+        }}
+      >
+        <Text style={{ color: '#111827', fontWeight: '900', fontSize: 11.5 }}>Play →</Text>
+      </View>
+    </Pressable>
+  );
+}
 const PALETTE = {
   paper: { paper: '#F6F3EC', ink: '#16161A', mute: '#8D8A82', soft: '#E9E5DA', acc: '#FF5A3C', card: '#FFFDF8' },
   ink: { paper: '#111114', ink: '#F1EFE8', mute: '#77756E', soft: '#26262B', acc: '#FF5A3C', card: '#1A1A1F' },
@@ -208,6 +332,7 @@ function AppShellInner() {
   const [attempt, setAttempt] = useState(0);
   const [daily, setDaily] = useState(false);
   const [dailyThemeOverride, setDailyThemeOverride] = useState<DailyBlitzThemeId | null>(null);
+  const [mpSubStep, setMpSubStep] = useState<'1v1' | 'friends'>('1v1');
   const [toast, setToast] = useState('');
   const [sheet, setSheet] = useState<'win' | 'lose' | null>(null);
   const [resultStars, setResultStars] = useState(3);
@@ -516,7 +641,7 @@ function AppShellInner() {
         setScreen('home');
         slide.setValue(0);
         fade.setValue(1);
-      } else if (onboarding.step === 5 && onboarding.completion.enteredMultiplayer && screen !== 'multiplayer') {
+      } else if (onboarding.step === 5 && onboarding.completion.enteredMultiplayer && screen !== 'multiplayer' && screen !== 'race') {
         setScreen('multiplayer');
         slide.setValue(0);
         fade.setValue(1);
@@ -629,6 +754,7 @@ function AppShellInner() {
 
   function playDuel() {
     if (onboarding.active && onboarding.step === 5) {
+      setMpSubStep('1v1');
       onboarding.markMultiplayerEntered();
     }
     setPrev(screen === 'multiplayer' || screen === 'duel' || screen === 'race' ? prev : screen);
@@ -710,6 +836,8 @@ function AppShellInner() {
       currentScreen={screen}
       isDailyGame={daily}
       placement={showTutorialBarOnTop ? 'top' : 'bottom'}
+      multiplayerSubStep={mpSubStep}
+      onMultiplayerSubStepChange={setMpSubStep}
       onFinishHome={() => {
         onboarding.finishTutorial();
         if (screen !== 'multiplayer') {
@@ -731,7 +859,7 @@ function AppShellInner() {
   );
 
   const onboardingPointersNode = (
-    <OnboardingPointers currentScreen={screen} isDailyGame={daily} />
+    <OnboardingPointers currentScreen={screen} isDailyGame={daily} multiplayerSubStep={mpSubStep} />
   );
 
   const slot = navW > 0 ? (navW - 14) / TABS.length : 0;
@@ -911,14 +1039,16 @@ function AppShellInner() {
           <Text style={{ color: palette.mute, fontWeight: '700', textAlign: 'center', marginBottom: 18 }}>
             Choose how you want to compete
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => go('race', 1)}
-            style={[styles.cta, { backgroundColor: palette.acc, marginBottom: 12 }]}
-          >
-            <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ 1v1</Text>
-            <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Clear your own board as fast as you can</Text>
-          </Pressable>
+          <TutorialTarget id="multiplayer-1v1" style={{ marginBottom: 12 }}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => go('race', 1)}
+              style={[styles.cta, { backgroundColor: palette.acc }]}
+            >
+              <Text style={[styles.ctaText, { color: '#fff' }]}>⚡ 1v1</Text>
+              <Text style={{ color: '#fff', fontWeight: '600', marginTop: 4 }}>Clear your own board as fast as you can</Text>
+            </Pressable>
+          </TutorialTarget>
           <TutorialTarget id="multiplayer-add-friend">
             <Pressable
               accessibilityRole="button"
@@ -2127,46 +2257,25 @@ function Daily({
   wide?: boolean;
 }) {
   const done = progress.daily === todayKey();
+  const activeDailyTheme =
+    (progress.dailyBlitzTheme && progress.dailyBlitzTheme !== 'auto'
+      ? DAILY_BLITZ_THEME_LIST.find((t) => t.id === progress.dailyBlitzTheme)
+      : undefined) ?? DAILY_BLITZ_THEME_LIST[dailyBlitzThemeIndex(new Date(), DAILY_BLITZ_THEME_LIST.length)];
+  const activeDailyMeta = DAILY_BLITZ_THEME_SWATCHES[activeDailyTheme.id];
   const dailyGamesGrid = (
     <View style={{ gap: 10 }}>
       <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 16 }}>
         Play all 7 Daily Blitz games
       </Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-        {DAILY_BLITZ_THEME_LIST.map((theme) => {
-          const swatch = DAILY_BLITZ_THEME_SWATCHES[theme.id];
-          return (
-            <Pressable
-              key={theme.id}
-              accessibilityRole="button"
-              accessibilityLabel={`Play ${theme.label}`}
-              sfx="option"
-              onPress={() => onPlayTheme(theme.id)}
-              style={{
-                flexGrow: 1,
-                flexBasis: wide ? '22%' : '45%',
-                minWidth: 118,
-                minHeight: 68,
-                borderRadius: 16,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
-                backgroundColor: swatch.bg,
-                borderWidth: 1.5,
-                borderColor: theme.accent,
-                justifyContent: 'space-between',
-                gap: 6,
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <View style={{ width: 9, height: 9, borderRadius: 99, backgroundColor: theme.accent }} />
-                <Text style={{ color: theme.accent, fontWeight: '800', fontSize: 11 }}>Play →</Text>
-              </View>
-              <Text numberOfLines={1} style={{ color: swatch.ink, fontWeight: '800', fontSize: 13 }}>
-                {theme.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+        {DAILY_BLITZ_THEME_LIST.map((theme) => (
+          <DailyBlitzThemeCard
+            key={theme.id}
+            theme={theme}
+            wide={wide}
+            onPress={() => onPlayTheme(theme.id)}
+          />
+        ))}
       </View>
     </View>
   );
@@ -2237,8 +2346,34 @@ function Daily({
                 <View key={i} style={[styles.pip, { backgroundColor: i < week ? palette.paper : 'rgba(255,255,255,0.2)' }]} />
               ))}
             </View>
-            <Pressable accessibilityRole="button" disabled={done} onPress={onPlay} style={[styles.cta, { backgroundColor: done ? 'rgba(255,255,255,0.2)' : '#2F6BFF' }]}>
-              <Text style={[styles.ctaText, { color: '#fff' }]}>{done ? 'Done for today' : 'Play Daily Blitz'}</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={done}
+              onPress={onPlay}
+              style={[
+                styles.cta,
+                {
+                  backgroundColor: done ? 'rgba(255,255,255,0.2)' : activeDailyMeta.bg,
+                  borderWidth: done ? 0 : 1.5,
+                  borderColor: activeDailyTheme.accent,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 20 }}>{done ? '✓' : activeDailyMeta.icon}</Text>
+              <View style={{ alignItems: 'flex-start' }}>
+                <Text style={[styles.ctaText, { color: '#fff', fontSize: 15.5 }]}>
+                  {done ? 'Done for today' : `Play ${activeDailyTheme.label}`}
+                </Text>
+                {done ? null : (
+                  <Text style={{ color: activeDailyTheme.accent, fontWeight: '700', fontSize: 11.5 }}>
+                    Daily Blitz · {activeDailyMeta.tagline}
+                  </Text>
+                )}
+              </View>
             </Pressable>
           </View>
         </View>
@@ -2297,8 +2432,35 @@ function Daily({
         </View>
         <Text style={{ fontSize: 28 }}>🎁</Text>
       </View>
-      <Pressable accessibilityRole="button" disabled={done} onPress={onPlay} style={[styles.cta, { backgroundColor: palette.ink, opacity: done ? 0.4 : 1 }]}>
-        <Text style={[styles.ctaText, { color: palette.paper }]}>{done ? '✓ Done for today' : 'Play Daily Blitz'}</Text>
+      <Pressable
+        accessibilityRole="button"
+        disabled={done}
+        onPress={onPlay}
+        style={[
+          styles.cta,
+          {
+            backgroundColor: done ? palette.ink : activeDailyMeta.bg,
+            opacity: done ? 0.45 : 1,
+            borderWidth: done ? 0 : 1.5,
+            borderColor: activeDailyTheme.accent,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+          },
+        ]}
+      >
+        <Text style={{ fontSize: 20 }}>{done ? '✓' : activeDailyMeta.icon}</Text>
+        <View style={{ alignItems: 'flex-start' }}>
+          <Text style={[styles.ctaText, { color: '#fff', fontSize: 15.5 }]}>
+            {done ? 'Done for today' : `Play ${activeDailyTheme.label}`}
+          </Text>
+          {done ? null : (
+            <Text style={{ color: activeDailyTheme.accent, fontWeight: '700', fontSize: 11.5 }}>
+              Daily Blitz · {activeDailyMeta.tagline}
+            </Text>
+          )}
+        </View>
       </Pressable>
       <View style={{ marginTop: 14 }}>
         {dailyGamesGrid}
@@ -2958,52 +3120,21 @@ function Settings({
             </Text>
           </Pressable>
         </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           {DAILY_BLITZ_THEME_LIST.map((theme) => {
             const choice: DailyBlitzThemeChoice = progress.dailyBlitzTheme ?? 'auto';
             const selected = choice === theme.id;
-            const swatch = DAILY_BLITZ_THEME_SWATCHES[theme.id];
             return (
-              <Pressable
+              <DailyBlitzThemeCard
                 key={theme.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Play ${theme.label} Daily Blitz`}
-                accessibilityState={{ selected }}
-                sfx="option"
+                theme={theme}
+                selected={selected}
+                wide={wide}
                 onPress={() => {
                   patchProgress({ dailyBlitzTheme: theme.id });
                   onPlayDailyBlitzTheme(theme.id);
                 }}
-                style={{
-                  flexGrow: 1,
-                  flexBasis: wide ? '22%' : '30%',
-                  minWidth: 94,
-                  minHeight: 58,
-                  borderRadius: 15,
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
-                  backgroundColor: swatch.bg,
-                  borderWidth: selected ? 2.5 : 1,
-                  borderColor: selected ? theme.accent : palette.soft,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 2,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <View style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: theme.accent }} />
-                  {selected ? <SettingsIcon name="check" color={swatch.ink} /> : null}
-                </View>
-                <Text
-                  numberOfLines={1}
-                  style={{ color: swatch.ink, fontWeight: '800', fontSize: 11.5, textAlign: 'center' }}
-                >
-                  {theme.label}
-                </Text>
-                <Text style={{ color: theme.accent, fontWeight: '700', fontSize: 9.5 }}>
-                  Play →
-                </Text>
-              </Pressable>
+              />
             );
           })}
         </View>

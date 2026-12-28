@@ -17,6 +17,7 @@ export type OnboardingTargetId =
   | 'daily-tab'
   | 'settings-tab'
   | 'multiplayer-button'
+  | 'multiplayer-1v1'
   | 'multiplayer-add-friend'
   | 'settings-panel'
   | 'settings-theme';
