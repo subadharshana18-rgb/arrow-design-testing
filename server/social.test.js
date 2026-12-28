@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const initSqlJs = require('sql.js');
 const {
-  REFERRAL_REWARD_COINS,
+  REFERRER_REWARD_COINS,
+  REFEREE_REWARD_COINS,
   applyReferralCode,
   claimReferralReward,
   ensureReferralCode,
@@ -77,7 +78,9 @@ async function main() {
   // 4. Applying valid code auto-adds both users as accepted friends.
   const applied = applyReferralCode(db, 'G-BBBB33', carolCode);
   assert.equal(applied.ok, true);
-  assert.equal(applied.rewardCoins, REFERRAL_REWARD_COINS);
+  assert.equal(applied.rewardCoins, REFEREE_REWARD_COINS);
+  assert.equal(applied.referrerRewardCoins, REFERRER_REWARD_COINS);
+  assert.equal(applied.refereeRewardCoins, REFEREE_REWARD_COINS);
   assert.equal(applyReferralCode(db, 'G-BBBB33', carolCode).error, 'already_referred');
   assert.equal(getFriendsPayload(db, 'u-carol').friends.some((f) => f.id === 'G-BBBB33'), true);
 
@@ -89,23 +92,25 @@ async function main() {
   const referralId = beforeSummary.invited[0].id;
   assert.equal(claimReferralReward(db, 'u-carol', referralId).error, 'not_qualified');
 
-  // 6. Qualify after first game -> both referrer and referee can claim exactly once.
+  // 6. Qualify after first game -> sharer gets 500 coins, receiver gets 100 coins (once each).
   const qualified = qualifyReferral(db, 'G-BBBB33');
   assert.equal(qualified.updated, true);
   assert.equal(qualifyReferral(db, 'G-BBBB33').updated, false);
 
   const carolClaim = claimReferralReward(db, 'u-carol', referralId);
   assert.equal(carolClaim.ok, true);
-  assert.equal(carolClaim.coins, REFERRAL_REWARD_COINS);
+  assert.equal(carolClaim.coins, 500);
   assert.equal(claimReferralReward(db, 'u-carol', referralId).error, 'already_claimed');
 
   const bobClaim = claimReferralReward(db, 'G-BBBB33', referralId);
   assert.equal(bobClaim.ok, true);
-  assert.equal(bobClaim.coins, REFERRAL_REWARD_COINS);
+  assert.equal(bobClaim.coins, 100);
   assert.equal(claimReferralReward(db, 'G-BBBB33', referralId).error, 'already_claimed');
 
   const afterSummary = getReferralSummary(db, 'u-carol', 'https://example.com');
-  assert.equal(afterSummary.stats.totalCoinsEarned, REFERRAL_REWARD_COINS);
+  assert.equal(afterSummary.stats.totalCoinsEarned, 500);
+  assert.equal(afterSummary.referrerRewardCoins, 500);
+  assert.equal(afterSummary.refereeRewardCoins, 100);
   assert.equal(afterSummary.invited[0].status, 'rewarded');
   assert.equal(afterSummary.invited[0].rewarded, true);
 

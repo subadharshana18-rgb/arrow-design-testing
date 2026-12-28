@@ -190,7 +190,7 @@ CREATE TABLE IF NOT EXISTS referrals (
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'qualified', 'rewarded')),
   referrer_rewarded INTEGER NOT NULL DEFAULT 0 CHECK (referrer_rewarded IN (0, 1)),
   referee_rewarded INTEGER NOT NULL DEFAULT 0 CHECK (referee_rewarded IN (0, 1)),
-  reward_coins INTEGER NOT NULL DEFAULT 100 CHECK (reward_coins > 0),
+  reward_coins INTEGER NOT NULL DEFAULT 500 CHECK (reward_coins > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   qualified_at TEXT,
   rewarded_at TEXT,

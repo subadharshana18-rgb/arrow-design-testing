@@ -1,6 +1,8 @@
 const crypto = require('crypto');
 
-const REFERRAL_REWARD_COINS = 100;
+const REFERRER_REWARD_COINS = 500;
+const REFEREE_REWARD_COINS = 100;
+const REFERRAL_REWARD_COINS = REFERRER_REWARD_COINS;
 const REFERRAL_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function canonicalPair(a, b) {
@@ -281,7 +283,7 @@ function getReferralSummary(db, userId, publicOrigin) {
       is_guest: row.is_guest,
     }),
     status: String(row.status),
-    rewardCoins: Number(row.reward_coins || REFERRAL_REWARD_COINS),
+    rewardCoins: REFERRER_REWARD_COINS,
     rewarded: Number(row.referrer_rewarded) === 1,
     canClaim: String(row.status) !== 'pending' && Number(row.referrer_rewarded) === 0,
     createdAt: String(row.created_at || ''),
@@ -311,7 +313,7 @@ function getReferralSummary(db, userId, publicOrigin) {
         }),
         code: String(incomingRow.code),
         status: String(incomingRow.status),
-        rewardCoins: Number(incomingRow.reward_coins || REFERRAL_REWARD_COINS),
+        rewardCoins: REFEREE_REWARD_COINS,
         rewarded: Number(incomingRow.referee_rewarded) === 1,
         canClaim:
           String(incomingRow.status) !== 'pending' && Number(incomingRow.referee_rewarded) === 0,
@@ -326,7 +328,9 @@ function getReferralSummary(db, userId, publicOrigin) {
   return {
     code,
     shareUrl,
-    rewardCoins: REFERRAL_REWARD_COINS,
+    rewardCoins: REFERRER_REWARD_COINS,
+    referrerRewardCoins: REFERRER_REWARD_COINS,
+    refereeRewardCoins: REFEREE_REWARD_COINS,
     stats: {
       invitedCount: invited.length,
       qualifiedCount: invited.filter((item) => item.status !== 'pending').length,
@@ -353,11 +357,18 @@ function applyReferralCode(db, refereeId, rawCode) {
 
   db.run(
     'INSERT INTO referrals (referrer_id, referee_id, code, status, reward_coins, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    [referrerId, refereeId, code, 'pending', REFERRAL_REWARD_COINS, nowIso()],
+    [referrerId, refereeId, code, 'pending', REFERRER_REWARD_COINS, nowIso()],
   );
   // GPay-style: redeeming a friend's referral code connects both players as friends.
   upsertAcceptedFriendship(db, referrerId, refereeId);
-  return { ok: true, referrerId, code, rewardCoins: REFERRAL_REWARD_COINS };
+  return {
+    ok: true,
+    referrerId,
+    code,
+    rewardCoins: REFEREE_REWARD_COINS,
+    referrerRewardCoins: REFERRER_REWARD_COINS,
+    refereeRewardCoins: REFEREE_REWARD_COINS,
+  };
 }
 
 function qualifyReferral(db, refereeId) {
@@ -407,7 +418,7 @@ function claimReferralReward(db, userId, referralId) {
   return {
     ok: true,
     claimKey: `${row.id}:${isReferrer ? 'referrer' : 'referee'}`,
-    coins: Number(row.reward_coins || REFERRAL_REWARD_COINS),
+    coins: isReferrer ? REFERRER_REWARD_COINS : REFEREE_REWARD_COINS,
   };
 }
 
@@ -610,6 +621,8 @@ function registerSocial(app, { getDb, save, io, live, getPublicOrigin }) {
 
 module.exports = {
   REFERRAL_REWARD_COINS,
+  REFERRER_REWARD_COINS,
+  REFEREE_REWARD_COINS,
   normalizeReferralCode,
   ensureReferralCode,
   getPendingMatchInvites,

@@ -455,7 +455,9 @@ export function OnboardingBar({
   const leaveConfirmModal = (
     <LeaveConfirm
       visible={leavePrompt !== null}
-      detail="Leave the tutorial?"
+      title="Do you want to skip?"
+      detail="Skip the tutorial and go to Home."
+      leaveLabel="Skip"
       onLeave={() => {
         setLeavePrompt(null);
         if (onExitToHome) onExitToHome();
@@ -596,7 +598,9 @@ export function OnboardingGridRowBar({
       </View>
       <LeaveConfirm
         visible={leavePrompt !== null}
-        detail="Leave the tutorial?"
+        title="Do you want to skip?"
+        detail="Skip the tutorial and go to Home."
+        leaveLabel="Skip"
         onLeave={() => {
           setLeavePrompt(null);
           if (onExitToHome) onExitToHome();

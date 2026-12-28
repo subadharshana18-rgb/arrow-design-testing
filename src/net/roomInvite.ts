@@ -34,13 +34,17 @@ export function shareRoomWatchLink(code: string) {
 const PLAY_STORE_APP_URL =
   'https://play.google.com/store/apps/details?id=com.dualdartmultiplayerarrow.app';
 
-export function shareReferralInvite(code: string, rewardCoins = 100) {
+export function shareReferralInvite(
+  code: string,
+  referrerRewardCoins = 500,
+  refereeRewardCoins = 100,
+) {
   const normalized = code.trim().toUpperCase();
 
   return Share.share(
     {
       title: 'Invite & Earn on Dual Dart',
-      message: `Play Dual Dart: Multiplayer Arrow with me!\nDownload the app:\n${PLAY_STORE_APP_URL}\n\nUse my referral code: ${normalized}\nWe both earn ${rewardCoins} free coins after your first game!`,
+      message: `Play Dual Dart: Multiplayer Arrow with me!\nShare ID: ${normalized}\nApp Link: ${PLAY_STORE_APP_URL}\n\nUse my Share ID to get ${refereeRewardCoins} coins after your first game (I get ${referrerRewardCoins} coins too)!`,
       url: PLAY_STORE_APP_URL,
     },
     { dialogTitle: 'Share referral code' },

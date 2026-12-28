@@ -84,6 +84,8 @@ export type ReferralSummary = {
   code: string;
   shareUrl: string;
   rewardCoins: number;
+  referrerRewardCoins?: number;
+  refereeRewardCoins?: number;
   stats: {
     invitedCount: number;
     qualifiedCount: number;

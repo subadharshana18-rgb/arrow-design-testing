@@ -1233,6 +1233,8 @@ function AppShellInner() {
       {screen === 'race' ? (
         <SpeedRace
           palette={palette}
+          tutorialMode={onboarding.active}
+          onTutorialSkip={leaveTutorialToHome}
           onBack={() => {
             if (onboarding.active && onboarding.step === 5 && visitedMp1v1Ref.current) {
               visitedMp1v1Ref.current = false;
@@ -1356,12 +1358,14 @@ function AppShellInner() {
           />
           <LeaveConfirm
             visible={exitAsk}
+            title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+            leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
             cardColor={palette.card}
             inkColor={palette.ink}
             softColor={palette.soft}
             detail={
               onboarding.active
-                ? 'Leave the tutorial?'
+                ? 'Skip the tutorial and go to Home.'
                 : 'This will close the app.'
             }
             onLeave={() => {
@@ -1373,12 +1377,14 @@ function AppShellInner() {
           />
           <LeaveConfirm
             visible={tabLeaveAsk}
+            title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+            leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
             cardColor={palette.card}
             inkColor={palette.ink}
             softColor={palette.soft}
             detail={
               onboarding.active
-                ? 'Leave the tutorial?'
+                ? 'Skip the tutorial and go to Home.'
                 : 'Return to the home screen.'
             }
             onLeave={() => {
@@ -1390,12 +1396,14 @@ function AppShellInner() {
           />
           <LeaveConfirm
             visible={hubLeaveAsk}
+            title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+            leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
             cardColor={palette.card}
             inkColor={palette.ink}
             softColor={palette.soft}
             detail={
               onboarding.active
-                ? 'Leave the tutorial?'
+                ? 'Skip the tutorial and go to Home.'
                 : undefined
             }
             onLeave={() => {
@@ -1542,12 +1550,14 @@ function AppShellInner() {
         />
         <LeaveConfirm
           visible={exitAsk}
+          title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+          leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
           cardColor={palette.card}
           inkColor={palette.ink}
           softColor={palette.soft}
           detail={
             onboarding.active
-              ? 'Leave the tutorial?'
+              ? 'Skip the tutorial and go to Home.'
               : 'This will close the app.'
           }
           onLeave={() => {
@@ -1559,12 +1569,14 @@ function AppShellInner() {
         />
         <LeaveConfirm
           visible={tabLeaveAsk}
+          title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+          leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
           cardColor={palette.card}
           inkColor={palette.ink}
           softColor={palette.soft}
           detail={
             onboarding.active
-              ? 'Leave the tutorial?'
+              ? 'Skip the tutorial and go to Home.'
               : 'Return to the home screen.'
           }
           onLeave={() => {
@@ -1576,12 +1588,14 @@ function AppShellInner() {
         />
         <LeaveConfirm
           visible={hubLeaveAsk}
+          title={onboarding.active ? 'Do you want to skip?' : 'Do you want to leave?'}
+          leaveLabel={onboarding.active ? 'Skip' : 'Leave'}
           cardColor={palette.card}
           inkColor={palette.ink}
           softColor={palette.soft}
           detail={
             onboarding.active
-              ? 'Leave the tutorial?'
+              ? 'Skip the tutorial and go to Home.'
               : undefined
           }
           onLeave={() => {
@@ -2066,7 +2080,7 @@ function Home({
         </View>
         <View style={{ flex: 1, gap: 1 }}>
           <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13.5 }} numberOfLines={1}>Refer &amp; Earn</Text>
-          <Text style={{ color: '#FEF08A', fontWeight: '800', fontSize: 11 }} numberOfLines={1}>Get 100 coins</Text>
+          <Text style={{ color: '#FEF08A', fontWeight: '800', fontSize: 11 }} numberOfLines={1}>Get 500 coins</Text>
         </View>
       </Pressable>
     </View>
@@ -2163,7 +2177,7 @@ function Home({
                     Refer &amp; Earn
                   </Text>
                   <Text style={{ color: '#FEF08A', fontWeight: '800', fontSize: 10.5 }} numberOfLines={1}>
-                    Get 100 coins
+                    Get 500 coins
                   </Text>
                 </View>
               </Pressable>
@@ -2713,8 +2727,8 @@ function Shop({
             <SocialIcon name="gift" color="#fff" size={22} />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 18 }}>Invite &amp; Earn +100 Coins</Text>
-            <Text style={{ color: palette.paper, opacity: 0.78, fontWeight: '600' }}>Share your code — both earn coins after your friend’s first game.</Text>
+            <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 18 }}>Invite &amp; Earn +500 Coins</Text>
+            <Text style={{ color: palette.paper, opacity: 0.78, fontWeight: '600' }}>You get 500 coins and your friend gets 100 coins after their first game.</Text>
           </View>
           <Text style={{ color: palette.acc, fontWeight: '900', fontSize: 15 }}>Refer →</Text>
         </Pressable>
@@ -2781,8 +2795,8 @@ function Shop({
           <SocialIcon name="gift" color="#fff" size={20} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 15 }}>Refer &amp; Earn +100 Coins</Text>
-          <Text style={{ color: palette.paper, opacity: 0.75, fontWeight: '600', fontSize: 12 }}>Both earn after friend’s 1st game</Text>
+          <Text style={{ color: palette.paper, fontWeight: '900', fontSize: 15 }}>Refer &amp; Earn +500 Coins</Text>
+          <Text style={{ color: palette.paper, opacity: 0.75, fontWeight: '600', fontSize: 12 }}>You +500 · Friend +100 after 1st game</Text>
         </View>
         <Text style={{ color: palette.acc, fontWeight: '900', fontSize: 14 }}>→</Text>
       </Pressable>
@@ -5200,10 +5214,12 @@ function Game({
   const leave = (
     <LeaveConfirm
       visible={leaveAsk}
+      title={tutorialMode ? 'Do you want to skip?' : 'Do you want to leave?'}
+      leaveLabel={tutorialMode ? 'Skip' : 'Leave'}
       cardColor={palette.card}
       inkColor={palette.ink}
       softColor={palette.soft}
-      detail={tutorialMode ? 'Leave the tutorial?' : undefined}
+      detail={tutorialMode ? 'Skip the tutorial and go to Home.' : undefined}
       onLeave={() => {
         setLeaveAsk(false);
         onBack();

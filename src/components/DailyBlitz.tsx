@@ -1278,12 +1278,14 @@ export function DailyBlitz({
 
       <LeaveConfirm
         visible={leaveAsk}
+        title={tutorialMode ? 'Do you want to skip?' : 'Do you want to leave?'}
+        leaveLabel={tutorialMode ? 'Skip' : 'Leave'}
         cardColor={palette.card}
         inkColor={palette.ink}
         softColor={palette.soft}
         detail={
           tutorialMode
-            ? 'Leave the tutorial?'
+            ? 'Skip the tutorial and go to Home.'
             : 'Your current Daily Blitz run will not be saved.'
         }
         onLeave={confirmLeave}

@@ -184,13 +184,13 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
         // Fallback to Share dialog below.
       }
     }
-    void shareReferralInvite(summary.code, summary.rewardCoins).catch(() => undefined);
+    void shareReferralInvite(summary.code, referrerReward, refereeReward).catch(() => undefined);
   }
 
   async function handleShare() {
     if (!summary?.code) return;
     try {
-      await shareReferralInvite(summary.code, summary.rewardCoins);
+      await shareReferralInvite(summary.code, referrerReward, refereeReward);
     } catch {
       setError('Could not open the share menu. Try Copy instead.');
     }
@@ -231,7 +231,8 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
     void loadSummary();
   }
 
-  const reward = summary?.rewardCoins ?? 100;
+  const referrerReward = summary?.referrerRewardCoins ?? summary?.rewardCoins ?? 500;
+  const refereeReward = summary?.refereeRewardCoins ?? 100;
   const readyToClaimCoins = summary
     ? summary.invited.filter((item) => item.canClaim).reduce((sum, item) => sum + item.rewardCoins, 0) +
       (summary.incomingReferral?.canClaim ? summary.incomingReferral.rewardCoins : 0)
@@ -264,7 +265,7 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.eyebrow, { color: palette.acc }]}>INVITE FRIENDS</Text>
-              <Text style={[styles.title, { color: palette.ink }]}>Earn {reward} Coins Each</Text>
+              <Text style={[styles.title, { color: palette.ink }]}>Earn {referrerReward} Coins</Text>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -281,9 +282,9 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
             {/* Connected 3-step visual flow */}
             <View style={[styles.stepsGrid, { backgroundColor: palette.paper, borderColor: palette.soft }]}>
               {[
-                { num: '1', label: 'Share code' },
+                { num: '1', label: 'Share ID & link' },
                 { num: '2', label: 'Friend plays' },
-                { num: '3', label: `Both +${reward}` },
+                { num: '3', label: `+${referrerReward} / +${refereeReward}` },
               ].map((step, idx) => (
                 <View key={step.num} style={styles.stepPill}>
                   <View style={[styles.stepBadge, { backgroundColor: idx === 2 ? '#10B981' : palette.acc }]}>
@@ -419,7 +420,7 @@ export function ReferModal({ visible, userId, user, palette, onClose, onToast, o
                       </Pressable>
                     </View>
                     <Text style={{ color: palette.mute, fontSize: 11, fontWeight: '600' }}>
-                      Both earn +{reward} coins once you finish 1 game.
+                      You get +{refereeReward} coins &amp; your friend gets +{referrerReward} coins after your 1st game.
                     </Text>
                   </View>
                 )}
