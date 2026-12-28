@@ -455,6 +455,16 @@ function buildBoardCrackers(
   }
   return picked;
 }
+const THEME_INSTANT_BG: Record<DailyBlitzThemeId, string> = {
+  festival: '#2B0D06',
+  'stranger-things': '#1B0910',
+  'egypt-vault': '#2A1D0B',
+  'night-beach': '#051E30',
+  'knot-lock': '#1E150E',
+  'deep-space': '#080C22',
+  dreamland: '#2B103B',
+};
+
 export function DailyBlitz({
   palette,
   wide,
@@ -1099,7 +1109,7 @@ export function DailyBlitz({
   }
 
   return (
-    <View style={[styles.page, { backgroundColor: '#080C22' }]}>
+    <View style={[styles.page, { backgroundColor: THEME_INSTANT_BG[activeTheme.id] ?? '#080C22' }]}>
       <ActiveBg
         width={width}
         height={height}

@@ -231,7 +231,7 @@ function DailyBlitzThemeCard({
         flexGrow: 1,
         flexBasis: wide ? '22%' : '30%',
         minWidth: 96,
-        minHeight: 82,
+        minHeight: 74,
         borderRadius: 18,
         paddingHorizontal: 10,
         paddingVertical: 11,
@@ -275,28 +275,6 @@ function DailyBlitzThemeCard({
       >
         {theme.label}
       </Text>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 3,
-          paddingHorizontal: 8,
-          paddingVertical: 2,
-          borderRadius: 999,
-          backgroundColor: selected ? palette.acc : palette.soft,
-        }}
-      >
-        {selected ? <SettingsIcon name="check" color="#fff" /> : null}
-        <Text
-          style={{
-            color: selected ? '#fff' : palette.ink,
-            fontWeight: '800',
-            fontSize: 9.5,
-          }}
-        >
-          {selected ? 'Playing' : 'Play ▶'}
-        </Text>
-      </View>
     </Pressable>
   );
 }
@@ -731,9 +709,14 @@ function AppShellInner() {
     setResultStars(3);
     if (screen !== 'game') {
       slide.setValue(0);
-      fade.setValue(0);
-      setScreen('game');
-      Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: nativeDriver }).start();
+      if (isDaily) {
+        fade.setValue(1);
+        setScreen('game');
+      } else {
+        fade.setValue(0);
+        setScreen('game');
+        Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: nativeDriver }).start();
+      }
     } else {
       fade.setValue(1);
       slide.setValue(0);
