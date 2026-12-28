@@ -95,7 +95,11 @@ export type ReferralSummary = {
 
 async function readJson<T>(response: Response): Promise<{ data?: T; error?: string }> {
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) return { error: body?.error || 'request_failed' };
+  if (!response.ok) {
+    if (body?.error) return { error: body.error };
+    if (response.status === 404) return { error: 'not_deployed' };
+    return { error: 'request_failed' };
+  }
   return { data: body };
 }
 
@@ -269,6 +273,10 @@ export function socialErrorMessage(code?: string): string {
       return 'Sync with the game server first (npm run server) to load your referral code.';
     case 'not_friends':
       return 'Add this player as a friend first.';
+    case 'not_deployed':
+      return 'Friends & Refer is not live on this server yet. Please try again after the server updates.';
+    case 'request_failed':
+      return 'Could not load this right now. Please try again.';
     default:
       return 'Something went wrong. Please try again.';
   }
