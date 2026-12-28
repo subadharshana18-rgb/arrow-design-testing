@@ -773,6 +773,18 @@ function AppShellInner() {
   }
 
   useEffect(() => {
+    if (!onboarding.active || onboarding.step !== 5 || !friendsOpen || !visitedMpFriendsRef.current) {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      visitedMpFriendsRef.current = false;
+      setFriendsOpen(false);
+      onboarding.goToStep(6);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [friendsOpen, onboarding]);
+
+  useEffect(() => {
     if (!onboarding.active || onboarding.step !== 5 || screen !== 'settings') return;
     const timer = setTimeout(() => {
       setScreen('home');
@@ -847,8 +859,23 @@ function AppShellInner() {
       currentScreen={screen}
       isDailyGame={daily}
       placement={showTutorialBarOnTop ? 'top' : 'bottom'}
+      pauseAuto={friendsOpen}
       multiplayerSubStep={mpSubStep}
       onMultiplayerSubStepChange={setMpSubStep}
+      onAutoEnter1v1={() => {
+        visitedMp1v1Ref.current = true;
+        setPrev('multiplayer');
+        go('race', 1);
+      }}
+      onAutoExit1v1={() => {
+        visitedMp1v1Ref.current = false;
+        setMpSubStep('friends');
+        go('multiplayer', -1);
+      }}
+      onAutoOpenFriends={() => {
+        visitedMpFriendsRef.current = true;
+        setFriendsOpen(true);
+      }}
       onFinishHome={() => {
         onboarding.finishTutorial();
         if (screen !== 'multiplayer') {

@@ -28,8 +28,12 @@ type Props = {
   currentScreen: string;
   isDailyGame: boolean;
   placement?: 'top' | 'bottom';
+  pauseAuto?: boolean;
   multiplayerSubStep?: MultiplayerSubStep;
   onMultiplayerSubStepChange?: (next: MultiplayerSubStep) => void;
+  onAutoEnter1v1?: () => void;
+  onAutoExit1v1?: () => void;
+  onAutoOpenFriends?: () => void;
   onFinishHome: () => void;
   onStartPlaying: () => void;
 };
@@ -226,12 +230,12 @@ function captionFor(
   if (isInsideSettings) return '4/5 Settings · Daily Blitz themes, next Multiplayer…';
   if (step === 5 && !isInsideMultiplayer) return '5/5 Multiplayer · tap Multiplayer';
   if (step === 5 && currentScreen === 'race') {
-    return '5/5 1v1 · tap ← Back to see Add Friend';
+    return '5/5 1v1 · returning to Add Friend…';
   }
   if (isInsideMultiplayer) {
     return multiplayerSubStep === '1v1'
-      ? '5/5 Multiplayer · tap 1v1 to explore'
-      : '5/5 Multiplayer · tap Add Friend to explore';
+      ? '5/5 Multiplayer · opening 1v1…'
+      : '5/5 Multiplayer · opening Add Friend…';
   }
   if (step === 6) return 'All done! Opening Level 2…';
   return fallbackTitle;
@@ -245,8 +249,12 @@ export function OnboardingBar({
   currentScreen,
   isDailyGame,
   placement = 'top',
+  pauseAuto = false,
   multiplayerSubStep = '1v1',
   onMultiplayerSubStepChange,
+  onAutoEnter1v1,
+  onAutoExit1v1,
+  onAutoOpenFriends,
   onFinishHome,
   onStartPlaying,
 }: Props) {
@@ -269,23 +277,41 @@ export function OnboardingBar({
   useEffect(() => {
     onMpChangeRef.current = onMultiplayerSubStepChange;
   }, [onMultiplayerSubStepChange]);
+  const onAutoEnter1v1Ref = useRef(onAutoEnter1v1);
+  useEffect(() => {
+    onAutoEnter1v1Ref.current = onAutoEnter1v1;
+  }, [onAutoEnter1v1]);
+  const onAutoExit1v1Ref = useRef(onAutoExit1v1);
+  useEffect(() => {
+    onAutoExit1v1Ref.current = onAutoExit1v1;
+  }, [onAutoExit1v1]);
+  const onAutoOpenFriendsRef = useRef(onAutoOpenFriends);
+  useEffect(() => {
+    onAutoOpenFriendsRef.current = onAutoOpenFriends;
+  }, [onAutoOpenFriends]);
 
   const isNarrow = width < 640;
   const isShort = height < 520;
   const isBottom = placement === 'bottom';
   const isInsideSettings = step === 4 && currentScreen === 'settings';
+  const isInsideMultiplayer = step === 5 && currentScreen === 'multiplayer';
+  const isInsideRace = step === 5 && currentScreen === 'race';
   const hasSpotlight = activeSpotlightFor(step, currentScreen, multiplayerSubStep) !== null;
 
-  const autoAdvanceMs = active
+  const autoAdvanceMs = active && !pauseAuto
     ? isInsideSettings
       ? 4000
-      : !hasSpotlight
-        ? step === 0
-          ? 3200
-          : step === 6
-            ? 2200
+      : isInsideMultiplayer
+        ? 2200
+        : isInsideRace
+          ? 3000
+          : !hasSpotlight
+            ? step === 0
+              ? 3200
+              : step === 6
+                ? 2200
+                : 0
             : 0
-        : 0
     : 0;
 
   useEffect(() => {
@@ -301,6 +327,12 @@ export function OnboardingBar({
     const timer = setTimeout(() => {
       if (step === 6) {
         onStartPlayingRef.current();
+      } else if (isInsideMultiplayer && multiplayerSubStep === '1v1') {
+        onAutoEnter1v1Ref.current?.();
+      } else if (isInsideRace) {
+        onAutoExit1v1Ref.current?.();
+      } else if (isInsideMultiplayer && multiplayerSubStep === 'friends') {
+        onAutoOpenFriendsRef.current?.();
       } else {
         nextStep();
       }
@@ -309,7 +341,7 @@ export function OnboardingBar({
       anim.stop();
       clearTimeout(timer);
     };
-  }, [autoAdvanceMs, autoProgress, nextStep, step, currentScreen]);
+  }, [autoAdvanceMs, autoProgress, isInsideMultiplayer, isInsideRace, multiplayerSubStep, nextStep, step, currentScreen]);
 
   if (!active) return null;
 
