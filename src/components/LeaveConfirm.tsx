@@ -32,8 +32,15 @@ export function LeaveConfirm({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <View style={styles.veil}>
+        <SfxPressable
+          accessibilityRole="button"
+          accessibilityLabel="Cancel leave"
+          sfx="none"
+          onPress={onCancel}
+          style={StyleSheet.absoluteFill}
+        />
         <View style={[styles.card, { backgroundColor: cardColor }]}>
-          <Text style={[styles.title, { color: inkColor }]}>Are you sure you want to leave?</Text>
+          <Text style={[styles.title, { color: inkColor }]}>Do you want to leave?</Text>
           {detail ? <Text style={[styles.detail, { color: inkColor }]}>{detail}</Text> : null}
           <SfxPressable accessibilityRole="button" sfx="click" onPress={onLeave} style={[styles.cta, { backgroundColor: colors.accent }]}>
             <Text style={styles.leaveText}>Leave</Text>

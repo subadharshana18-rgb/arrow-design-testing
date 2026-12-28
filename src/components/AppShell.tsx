@@ -529,6 +529,17 @@ function AppShellInner() {
     return prev === 'multiplayer' || prev === 'race' || prev === 'duel' || prev === 'game' ? 'home' : prev;
   }
 
+  function leaveMultiplayer() {
+    clearTransitionLock();
+    fade.stopAnimation();
+    slide.stopAnimation();
+    setHubLeaveAsk(false);
+    setFriendsOpen(false);
+    setScreen(safeMultiplayerBackTarget());
+    slide.setValue(0);
+    fade.setValue(1);
+  }
+
   function clearTransitionLock() {
     if (transitionSafetyRef.current) {
       clearTimeout(transitionSafetyRef.current);
@@ -582,11 +593,15 @@ function AppShellInner() {
   useEffect(() => {
     if (screen !== 'multiplayer') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      go(safeMultiplayerBackTarget(), -1);
+      if (hubLeaveAsk) {
+        setHubLeaveAsk(false);
+        return true;
+      }
+      setHubLeaveAsk(true);
       return true;
     });
     return () => sub.remove();
-  }, [screen, prev]);
+  }, [screen, hubLeaveAsk]);
 
   useEffect(() => {
     const index = TABS.indexOf(screen);
@@ -1087,7 +1102,7 @@ function AppShellInner() {
               accessibilityRole="button"
               accessibilityLabel="Back"
               hitSlop={8}
-              onPress={() => go(safeMultiplayerBackTarget(), -1)}
+              onPress={leaveMultiplayer}
               style={[styles.chip, { backgroundColor: palette.soft }]}
             >
               <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
@@ -1312,10 +1327,7 @@ function AppShellInner() {
             cardColor={palette.card}
             inkColor={palette.ink}
             softColor={palette.soft}
-            onLeave={() => {
-              setHubLeaveAsk(false);
-              go(safeMultiplayerBackTarget(), -1);
-            }}
+            onLeave={leaveMultiplayer}
             onCancel={() => setHubLeaveAsk(false)}
           />
           <FriendsModal
@@ -1469,10 +1481,7 @@ function AppShellInner() {
           cardColor={palette.card}
           inkColor={palette.ink}
           softColor={palette.soft}
-          onLeave={() => {
-            setHubLeaveAsk(false);
-            go(safeMultiplayerBackTarget(), -1);
-          }}
+          onLeave={leaveMultiplayer}
           onCancel={() => setHubLeaveAsk(false)}
         />
         <FriendsModal
@@ -4672,16 +4681,6 @@ function Duel({
           }}
           reaction={room.reaction}
           onLaunch={(id, info) => {
-            if (__DEV__) {
-              console.log('[duel] launch', {
-                id,
-                ownedLeft: info.ownedLeft,
-                turn: room.turn,
-                you,
-                bot: clientOwnsBotMatch(room),
-                myId,
-              });
-            }
             emitLaunch(id, info.ownedLeft);
           }}
           onMiss={emitMiss}

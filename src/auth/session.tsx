@@ -307,10 +307,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
             return error;
           }
           // Unknown / 404 — API host missing the verify route (not deployed) or SMTP failure.
-          if (__DEV__) console.warn('[signup] send-code failed', response.status, url, body);
           return 'mail';
-        } catch (error) {
-          if (__DEV__) console.warn('[signup] send-code unreachable', url, error);
+        } catch {
           return 'mail';
         }
       },

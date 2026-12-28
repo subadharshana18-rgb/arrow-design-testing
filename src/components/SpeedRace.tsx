@@ -375,10 +375,6 @@ export function SpeedRace({
         merged.winReason === 'clear' &&
         !hasDeclaredSpeedRaceWinner(merged.winnerId, merged.players);
       if (invalidClearResult) {
-        console.error('Ignoring Speed Race clear result without a winner in the room.', {
-          room: merged.code,
-          winnerId: merged.winnerId,
-        });
         merged = { ...merged, winnerId: null, winReason: null };
       }
       roomRef.current = merged;

@@ -24,16 +24,15 @@ export async function showMultiplayerInterstitialIfDue(): Promise<void> {
   try {
     const unitId = isAdUnitConfigured(configuredUnit) ? configuredUnit : ads.TestIds.INTERSTITIAL;
     ad = ads.InterstitialAd.createForAdRequest(unitId);
-  } catch (error) {
-    console.warn('Multiplayer interstitial could not be created.', error);
+  } catch {
     return;
   }
 
   if (!claimMultiplayerInterstitialOpportunity()) {
     try {
       ad.destroy();
-    } catch (error) {
-      console.warn('Multiplayer interstitial cleanup failed.', error);
+    } catch {
+      // Ignore cleanup failure.
     }
     return;
   }
@@ -46,23 +45,23 @@ export async function showMultiplayerInterstitialIfDue(): Promise<void> {
       finish(new Error('Interstitial ad timed out.'));
     }, 15_000);
 
-    function finish(error?: unknown) {
+    function finish(_error?: unknown) {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
       for (const unsubscribe of unsubscribers) {
         try {
           unsubscribe();
-        } catch (cleanupError) {
-          console.warn('Multiplayer interstitial listener cleanup failed.', cleanupError);
+        } catch {
+          // Ignore listener cleanup failure.
         }
       }
       try {
         ad.destroy();
-      } catch (cleanupError) {
-        console.warn('Multiplayer interstitial cleanup failed.', cleanupError);
+      } catch {
+        // Ignore cleanup failure.
       }
-      if (error) console.warn('Multiplayer interstitial failed.', error);
+      void _error;
       resolve();
     }
 

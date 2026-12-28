@@ -105,10 +105,9 @@ export function MatchEntryPrompt({
         adsInitializationRef.current = ads.default().initialize();
       }
       await adsInitializationRef.current;
-    } catch (error) {
+    } catch {
       adsInitializationRef.current = null;
       if (!cancelled) {
-        if (__DEV__) console.warn('Match rewarded ad SDK failed to initialize', error);
         setAdMessage('Ads could not be initialized. Please try again.');
         cancelInitialization();
       }
@@ -133,8 +132,7 @@ export function MatchEntryPrompt({
         const body = (await response.json()) as { nonce?: string };
         if (!body.nonce) throw new Error('Reward verification setup returned no session.');
         rewardNonce = body.nonce;
-      } catch (error) {
-        if (__DEV__) console.warn('Match reward verification could not start', error);
+      } catch {
         setAdMessage('Secure reward verification is unavailable. Please try again later.');
         cleanupAd();
         return;
@@ -191,8 +189,7 @@ export function MatchEntryPrompt({
               return;
             }
           }
-        } catch (error) {
-          if (__DEV__) console.warn('Match server-side reward check failed', error);
+        } catch {
           setAdMessage('Waiting for Google’s verified reward…');
         }
 
@@ -226,8 +223,7 @@ export function MatchEntryPrompt({
         const adLabel = useTestRewardedAd ? 'Test ad' : 'Ad';
         const rewardLabel = reward ? ` (${reward.amount} ${reward.type})` : '';
         setAdMessage(`${adLabel} loaded${rewardLabel}. Showing now…`);
-        void ad.show().catch((error: unknown) => {
-          if (__DEV__) console.warn('Match rewarded ad failed to show', error);
+        void ad.show().catch(() => {
           setAdMessage('The ad could not be shown. Please try again.');
           cleanupAd();
         });
@@ -258,13 +254,11 @@ export function MatchEntryPrompt({
             setAdMessage(
               'The ad closed without an earned-reward callback. No coins were added; please try again.',
             );
-            if (__DEV__) console.warn('Match rewarded ad closed without an earned-reward event.');
           }
           cleanupAd();
         }, 10_000);
       }),
-      ad.addAdEventListener(ads.AdEventType.ERROR, (error) => {
-        if (__DEV__) console.warn('Match rewarded ad failed to load', error);
+      ad.addAdEventListener(ads.AdEventType.ERROR, () => {
         setAdMessage('No ad is available right now. Please try again later.');
         cleanupAd();
       }),
@@ -275,8 +269,7 @@ export function MatchEntryPrompt({
     setAdMessage('Loading ad…');
     try {
       ad.load();
-    } catch (error) {
-      if (__DEV__) console.warn('Match rewarded ad could not load', error);
+    } catch {
       setAdMessage('The ad could not be loaded. Please try again.');
       cleanupAd();
     }
