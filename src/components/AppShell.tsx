@@ -1030,25 +1030,7 @@ function AppShellInner() {
           wide={wide}
           progress={progress}
           onPlay={() => play(9, true)}
-          onPlayTheme={(themeId) => {
-            if (
-              !isDailyBlitzThemeUnlocked(
-                themeId,
-                progress.lv,
-                progress.multiplayerCompletedMatches,
-              )
-            ) {
-              showToast(
-                dailyBlitzUnlockMessage(
-                  themeId,
-                  progress.lv,
-                  progress.multiplayerCompletedMatches,
-                ),
-              );
-              return;
-            }
-            play(9, true, themeId);
-          }}
+          onPlayTheme={(themeId) => play(9, true, themeId)}
         />
       ) : null}
       {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} onRefer={() => setReferOpen(true)} /> : null}
