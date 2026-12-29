@@ -1044,17 +1044,10 @@ function AppShellInner() {
       ) : null}
       {screen === 'game' && daily ? (
         <DailyBlitz
-          key={`daily-blitz-${attempt}-${dailyThemeOverride ?? progress.dailyBlitzTheme ?? 'auto'}`}
+          key={`daily-blitz-${attempt}-${dailyThemeOverride ?? 'daily'}`}
           palette={palette}
           wide={width >= 1080}
-          previewThemeId={
-            dailyThemeOverride ??
-            (progress.dailyBlitzTheme &&
-            progress.dailyBlitzTheme !== 'auto' &&
-            progress.dailyBlitzTheme !== 'off'
-              ? progress.dailyBlitzTheme
-              : undefined)
-          }
+          previewThemeId={dailyThemeOverride ?? undefined}
           onBack={() => leaveGameInstant(prev === 'game' ? 'daily' : prev)}
           onComplete={(result) => {
             const reward = dailyChallengeReward(readProgress(), new Date(), result.coinsEarned);
@@ -2485,11 +2478,7 @@ function Daily({
 }) {
   const done = progress.daily === todayKey();
   const activeDailyTheme =
-    (progress.dailyBlitzTheme &&
-    progress.dailyBlitzTheme !== 'auto' &&
-    progress.dailyBlitzTheme !== 'off'
-      ? DAILY_BLITZ_THEME_LIST.find((t) => t.id === progress.dailyBlitzTheme)
-      : undefined) ?? DAILY_BLITZ_THEME_LIST[dailyBlitzThemeIndex(new Date(), DAILY_BLITZ_THEME_LIST.length)];
+    DAILY_BLITZ_THEME_LIST[dailyBlitzThemeIndex(new Date(), DAILY_BLITZ_THEME_LIST.length)];
   const activeDailyMeta = DAILY_BLITZ_THEME_SWATCHES[activeDailyTheme.id];
   const dailyGamesGrid = (
     <View style={{ gap: 10 }}>
@@ -2502,7 +2491,7 @@ function Daily({
             key={theme.id}
             theme={theme}
             palette={palette}
-            selected={progress.dailyBlitzTheme === theme.id}
+            selected={activeDailyTheme.id === theme.id}
             wide={wide}
             onPress={() => onPlayTheme(theme.id)}
           />
