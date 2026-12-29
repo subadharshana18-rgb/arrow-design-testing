@@ -3325,9 +3325,6 @@ function Settings({
         <Text style={{ color: palette.ink, fontWeight: '900', fontSize: 17 }}>
           Daily Blitz themes
         </Text>
-        <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12.5, lineHeight: 17 }}>
-          Background, colours and sounds across the whole app.
-        </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
           <Pressable
             accessibilityRole="button"
@@ -3427,9 +3424,6 @@ function Settings({
             );
           })}
         </View>
-        <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12, lineHeight: 17, marginTop: 2 }}>
-          Locked themes open with multiplayer games and solo levels. Tap one to see what&apos;s left.
-        </Text>
       </TutorialTarget>
     </View>
   );
