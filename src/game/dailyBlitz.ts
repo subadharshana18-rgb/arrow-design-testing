@@ -30,10 +30,10 @@ export const DAILY_BLITZ_UNLOCK_RULES: Record<
   festival: null,
   'night-beach': null,
   dreamland: null,
-  'stranger-things': { level: 10, multiplayer: 3 },
-  'egypt-vault': { level: 20, multiplayer: 6 },
-  'knot-lock': { level: 30, multiplayer: 10 },
-  'deep-space': { level: 40, multiplayer: 15 },
+  'stranger-things': { level: 20, multiplayer: 10 },
+  'egypt-vault': { level: 30, multiplayer: 20 },
+  'knot-lock': { level: 40, multiplayer: 30 },
+  'deep-space': { level: 50, multiplayer: 40 },
 };
 
 export function isDailyBlitzThemeUnlocked(
