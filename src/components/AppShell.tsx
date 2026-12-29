@@ -18,7 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import Constants from 'expo-constants';
 
-import { playSfx } from '../audio/sfx';
+import { playSfx, setSuppressDefaultSfx } from '../audio/sfx';
 import { AUTH_MESSAGES } from '../auth/accounts';
 import { useSession } from '../auth/session';
 import { playableCellSize } from '../game/boardLayout';
@@ -44,7 +44,14 @@ import {
 } from '../game/generate';
 import { makeQuickDuelLevel } from '../game/quickDuel';
 import type { Arrow, Level } from '../game/types';
-import { DAILY_BLITZ_THEME_LIST, dailyBlitzThemeIndex, type DailyBlitzThemeId } from '../game/dailyBlitz';
+import {
+  DAILY_BLITZ_SETTINGS_ORDER,
+  DAILY_BLITZ_THEME_LIST,
+  dailyBlitzThemeIndex,
+  dailyBlitzUnlockMessage,
+  isDailyBlitzThemeUnlocked,
+  type DailyBlitzThemeId,
+} from '../game/dailyBlitz';
 import {
   buyEraser,
   canAffordMatch,
@@ -79,7 +86,13 @@ import { ResultEmoji } from './ResultEmoji';
 import { LeaveConfirm } from './LeaveConfirm';
 import { StreakEarnedModal, type StreakEarnedInfo } from './StreakEarnedModal';
 import { DailyClaimFlow } from './DailyClaimFlow';
-import { DailyBlitz } from './DailyBlitz';
+import {
+  DailyBlitz,
+  getDailyBlitzThemeConfig,
+  startDailyBlitzThemeAmbient,
+  stopAllDailyBlitzAmbients,
+  THEME_INSTANT_BG,
+} from './DailyBlitz';
 import { FriendsModal } from './FriendsModal';
 import { ReferModal } from './ReferModal';
 import {
@@ -200,7 +213,7 @@ const DAILY_BLITZ_THEME_SWATCHES: Record<
     bg: '#4A1D61',
     ink: '#FDF2F8',
     rim: 'rgba(251,207,232,0.46)',
-    icon: '✨',
+    icon: '🦄',
     tagline: 'Fairy glow & clouds',
   },
 };
@@ -1017,7 +1030,25 @@ function AppShellInner() {
           wide={wide}
           progress={progress}
           onPlay={() => play(9, true)}
-          onPlayTheme={(themeId) => play(9, true, themeId)}
+          onPlayTheme={(themeId) => {
+            if (
+              !isDailyBlitzThemeUnlocked(
+                themeId,
+                progress.lv,
+                progress.multiplayerCompletedMatches,
+              )
+            ) {
+              showToast(
+                dailyBlitzUnlockMessage(
+                  themeId,
+                  progress.lv,
+                  progress.multiplayerCompletedMatches,
+                ),
+              );
+              return;
+            }
+            play(9, true, themeId);
+          }}
         />
       ) : null}
       {screen === 'shop' ? <Shop palette={palette} wide={wide} progress={progress} onToast={showToast} onRefer={() => setReferOpen(true)} /> : null}
@@ -1027,7 +1058,6 @@ function AppShellInner() {
           wide={wide}
           progress={progress}
           onToast={showToast}
-          onPlayDailyBlitzTheme={(themeId) => play(9, true, themeId)}
         />
       ) : null}
       {screen === 'game' && daily ? (
@@ -1037,7 +1067,9 @@ function AppShellInner() {
           wide={width >= 1080}
           previewThemeId={
             dailyThemeOverride ??
-            (progress.dailyBlitzTheme && progress.dailyBlitzTheme !== 'auto'
+            (progress.dailyBlitzTheme &&
+            progress.dailyBlitzTheme !== 'auto' &&
+            progress.dailyBlitzTheme !== 'off'
               ? progress.dailyBlitzTheme
               : undefined)
           }
@@ -2471,7 +2503,9 @@ function Daily({
 }) {
   const done = progress.daily === todayKey();
   const activeDailyTheme =
-    (progress.dailyBlitzTheme && progress.dailyBlitzTheme !== 'auto'
+    (progress.dailyBlitzTheme &&
+    progress.dailyBlitzTheme !== 'auto' &&
+    progress.dailyBlitzTheme !== 'off'
       ? DAILY_BLITZ_THEME_LIST.find((t) => t.id === progress.dailyBlitzTheme)
       : undefined) ?? DAILY_BLITZ_THEME_LIST[dailyBlitzThemeIndex(new Date(), DAILY_BLITZ_THEME_LIST.length)];
   const activeDailyMeta = DAILY_BLITZ_THEME_SWATCHES[activeDailyTheme.id];
@@ -2857,13 +2891,11 @@ function Settings({
   palette,
   progress,
   onToast,
-  onPlayDailyBlitzTheme,
   wide = false,
 }: {
   palette: (typeof PALETTE)['paper'];
   progress: ReturnType<typeof useProgress>;
   onToast: (message: string) => void;
-  onPlayDailyBlitzTheme: (themeId: DailyBlitzThemeId) => void;
   wide?: boolean;
 }) {
   const router = useRouter();
@@ -3302,60 +3334,121 @@ function Settings({
         </View>
       </View>
       <View style={{ height: 1, backgroundColor: palette.soft }} />
-      <TutorialTarget id="settings-theme" style={{ gap: 8 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <Text style={sectionLabel}>Daily Blitz</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Auto daily theme rotation"
-            accessibilityState={{ selected: (progress.dailyBlitzTheme ?? 'auto') === 'auto' }}
-            sfx="option"
-            onPress={() => patchProgress({ dailyBlitzTheme: 'auto' })}
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              borderRadius: 99,
-              borderWidth: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? 2 : 1,
-              borderColor: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? palette.acc : palette.soft,
-              backgroundColor: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? palette.ink : palette.paper,
-            }}
-          >
-            <Text
-              style={{
-                color: (progress.dailyBlitzTheme ?? 'auto') === 'auto' ? palette.paper : palette.mute,
-                fontWeight: '800',
-                fontSize: 11,
-              }}
-            >
-              {(progress.dailyBlitzTheme ?? 'auto') === 'auto' ? '✓ Auto (Daily)' : 'Auto (Daily)'}
-            </Text>
-          </Pressable>
-        </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {DAILY_BLITZ_THEME_LIST.map((theme) => {
-            const choice: DailyBlitzThemeChoice = progress.dailyBlitzTheme ?? 'auto';
-            const selected = choice === theme.id;
-            return (
-              <DailyBlitzThemeCard
-                key={theme.id}
-                theme={theme}
-                palette={palette}
-                selected={selected}
-                wide={wide}
-                onPress={() => {
-                  patchProgress({ dailyBlitzTheme: theme.id });
-                  onPlayDailyBlitzTheme(theme.id);
-                }}
-              />
-            );
-          })}
-        </View>
-      </TutorialTarget>
-      <View style={{ height: 1, backgroundColor: palette.soft }} />
       <View style={{ gap: 8 }}>
         <Text style={sectionLabel}>Seasonal</Text>
         <HolidayThemePicker selected={progress.holidayTheme} palette={palette} />
       </View>
+      <View style={{ height: 1, backgroundColor: palette.soft }} />
+      <TutorialTarget id="settings-theme" style={{ gap: 8 }}>
+        <Text style={{ color: palette.ink, fontWeight: '900', fontSize: 17 }}>
+          Daily Blitz themes
+        </Text>
+        <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12.5, lineHeight: 17 }}>
+          Background, colours and sounds across the whole app.
+        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Turn Daily Blitz theme off"
+            accessibilityState={{
+              selected: (progress.dailyBlitzTheme ?? 'off') === 'off' || progress.dailyBlitzTheme === 'auto',
+            }}
+            sfx="option"
+            onPress={() => {
+              patchProgress({ dailyBlitzTheme: 'off' });
+              onToast('Default theme active');
+            }}
+            style={{
+              paddingHorizontal: 18,
+              paddingVertical: 11,
+              borderRadius: 999,
+              backgroundColor:
+                (progress.dailyBlitzTheme ?? 'off') === 'off' || progress.dailyBlitzTheme === 'auto'
+                  ? palette.ink
+                  : palette.soft,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text
+              style={{
+                color:
+                  (progress.dailyBlitzTheme ?? 'off') === 'off' || progress.dailyBlitzTheme === 'auto'
+                    ? palette.paper
+                    : palette.ink,
+                fontWeight: '800',
+                fontSize: 13.5,
+              }}
+            >
+              Off
+            </Text>
+          </Pressable>
+          {DAILY_BLITZ_SETTINGS_ORDER.map((themeId) => {
+            const theme = DAILY_BLITZ_THEME_LIST.find((t) => t.id === themeId);
+            if (!theme) return null;
+            const meta = DAILY_BLITZ_THEME_SWATCHES[theme.id];
+            const unlocked = isDailyBlitzThemeUnlocked(
+              theme.id,
+              progress.lv,
+              progress.multiplayerCompletedMatches,
+            );
+            const selected = (progress.dailyBlitzTheme ?? 'off') === theme.id;
+            return (
+              <Pressable
+                key={theme.id}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  unlocked
+                    ? `${theme.label} Daily Blitz theme`
+                    : `${theme.label} locked`
+                }
+                accessibilityState={{ selected, disabled: !unlocked }}
+                sfx="option"
+                onPress={() => {
+                  if (!unlocked) {
+                    onToast(
+                      dailyBlitzUnlockMessage(
+                        theme.id,
+                        progress.lv,
+                        progress.multiplayerCompletedMatches,
+                      ),
+                    );
+                    return;
+                  }
+                  patchProgress({ dailyBlitzTheme: theme.id });
+                  onToast(`${theme.label} theme selected`);
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  paddingHorizontal: 15,
+                  paddingVertical: 11,
+                  borderRadius: 999,
+                  backgroundColor: selected ? palette.ink : palette.soft,
+                  opacity: unlocked ? 1 : 0.62,
+                  borderWidth: selected ? 1.5 : 0,
+                  borderColor: selected ? palette.acc : 'transparent',
+                }}
+              >
+                <Text style={{ fontSize: 14 }}>{unlocked ? meta.icon : '🔒'}</Text>
+                <Text
+                  style={{
+                    color: selected ? palette.paper : unlocked ? palette.ink : palette.mute,
+                    fontWeight: '800',
+                    fontSize: 13.5,
+                  }}
+                >
+                  {theme.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={{ color: palette.mute, fontWeight: '600', fontSize: 12, lineHeight: 17, marginTop: 2 }}>
+          Locked themes open with multiplayer games and solo levels. Tap one to see what&apos;s left.
+        </Text>
+      </TutorialTarget>
     </View>
   );
 
@@ -4992,16 +5085,44 @@ function Game({
   onLose: () => void;
 }) {
   const progress = useProgress();
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
   const pathGuides = progress.pathGuides;
+  const selectedBlitzId =
+    !daily &&
+    progress.dailyBlitzTheme &&
+    progress.dailyBlitzTheme !== 'off' &&
+    progress.dailyBlitzTheme !== 'auto' &&
+    isDailyBlitzThemeUnlocked(
+      progress.dailyBlitzTheme,
+      progress.lv,
+      progress.multiplayerCompletedMatches,
+    )
+      ? progress.dailyBlitzTheme
+      : null;
+  const activeBlitzTheme = useMemo(
+    () => (selectedBlitzId ? getDailyBlitzThemeConfig(selectedBlitzId) : undefined),
+    [selectedBlitzId],
+  );
   const level = useMemo(() => {
     const base = daily ? makeDailyLevel() : makeLevel(levelNumber);
+    if (activeBlitzTheme) return { ...base, surface: 'transparent' };
     if (worldTheme) return base;
     return { ...base, surface: '#FFFDF8' };
-  }, [daily, levelNumber, worldTheme]);
+  }, [activeBlitzTheme, daily, levelNumber, worldTheme]);
   const soloTheme = useMemo(() => {
-    if (!worldTheme) return null;
+    if (!worldTheme || activeBlitzTheme) return null;
     return soloThemeForLevel(daily ? 50 : levelNumber);
-  }, [daily, levelNumber, worldTheme]);
+  }, [activeBlitzTheme, daily, levelNumber, worldTheme]);
+
+  useEffect(() => {
+    if (!activeBlitzTheme) return undefined;
+    setSuppressDefaultSfx(true);
+    startDailyBlitzThemeAmbient(activeBlitzTheme.id);
+    return () => {
+      stopAllDailyBlitzAmbients();
+      setSuppressDefaultSfx(false);
+    };
+  }, [activeBlitzTheme]);
   const bossLevel = !daily && soloIsBossLevel(levelNumber);
   const bigBoard = daily || bossLevel || level.rows >= 32;
   const introKey = `${daily ? 'd' : 'l'}-${levelNumber}-${attempt}`;
@@ -5147,6 +5268,9 @@ function Game({
     arrowsRef.current = next;
     setArrows((current) => withoutArrow(current, id));
     setHintId(null);
+    if (activeBlitzTheme?.playStrike) {
+      void activeBlitzTheme.playStrike(next.length === 0);
+    }
     if (next.length === 0) finish('win');
   }
 
@@ -5197,7 +5321,16 @@ function Game({
         touchBoost={1.5}
         tapSlop={20}
         tapRipple={false}
-        monochrome
+        monochrome={!activeBlitzTheme}
+        colorFor={
+          activeBlitzTheme
+            ? (arrow) =>
+                arrow.cells.length % 2 === 0
+                  ? activeBlitzTheme.arrowPalette.even
+                  : activeBlitzTheme.arrowPalette.odd
+            : undefined
+        }
+        arrowStyle={activeBlitzTheme?.arrowStyle}
         onHammerImpact={(id) => {
           const next = arrowsRef.current.map((arrow) =>
             arrow.id === id ? { ...arrow, frozen: false } : arrow,
@@ -5232,16 +5365,24 @@ function Game({
   );
 
   if (wide) {
+    const stageBg = activeBlitzTheme
+      ? THEME_INSTANT_BG[activeBlitzTheme.id]
+      : soloTheme?.stage ?? colors.bg;
     return (
-      <View style={[desk.game, { backgroundColor: soloTheme?.stage ?? colors.bg }]}>
+      <View style={[desk.game, { backgroundColor: stageBg, overflow: 'hidden' }]}>
+        {activeBlitzTheme ? (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <activeBlitzTheme.Bg width={winWidth} height={winHeight} celebrating={false} />
+          </View>
+        ) : null}
         <View style={{ flex: 1, minHeight: 0, flexDirection: 'row', gap: 22 }}>
-          <View style={[desk.gameSide, { backgroundColor: palette.card, borderColor: palette.soft }]}>
-            <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.chip, { backgroundColor: palette.soft, alignSelf: 'flex-start' }]}>
-              <Text style={[styles.chipText, { color: palette.ink }]}>Back</Text>
+          <View style={[desk.gameSide, { backgroundColor: activeBlitzTheme ? 'rgba(15,23,42,0.78)' : palette.card, borderColor: activeBlitzTheme ? 'rgba(255,255,255,0.18)' : palette.soft }]}>
+            <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.chip, { backgroundColor: activeBlitzTheme ? 'rgba(255,255,255,0.16)' : palette.soft, alignSelf: 'flex-start' }]}>
+              <Text style={[styles.chipText, { color: activeBlitzTheme ? '#FFFDF8' : palette.ink }]}>Back</Text>
             </Pressable>
             <View style={{ gap: 8 }}>
-              <Text style={{ color: palette.mute, fontWeight: '800' }}>{daily ? 'Daily puzzle' : 'Solo'}</Text>
-              <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 40 }}>{daily ? 'Today' : levelNumber}</Text>
+              <Text style={{ color: activeBlitzTheme ? 'rgba(255,253,248,0.7)' : palette.mute, fontWeight: '800' }}>{daily ? 'Daily puzzle' : 'Solo'}</Text>
+              <Text style={{ color: activeBlitzTheme ? '#FFFDF8' : palette.ink, fontWeight: '800', fontSize: 40 }}>{daily ? 'Today' : levelNumber}</Text>
               {daily ? (
                 <Text style={{ color: palette.mute, fontWeight: '800' }}>🔥 Hard mode</Text>
               ) : (
@@ -5263,27 +5404,27 @@ function Game({
                   </Text>
                 </>
               ) : null}
-              <HeartMeter hearts={hearts} maxHearts={SOLO_HEARTS} impact={heartImpact} filledColor={palette.acc} emptyColor={palette.mute} size={22} />
-              <Text style={{ color: palette.mute, fontWeight: '700', lineHeight: 20 }}>
+              <HeartMeter hearts={hearts} maxHearts={SOLO_HEARTS} impact={heartImpact} filledColor={palette.acc} emptyColor={activeBlitzTheme ? 'rgba(255,255,255,0.35)' : palette.mute} size={22} />
+              <Text style={{ color: activeBlitzTheme ? 'rgba(255,253,248,0.78)' : palette.mute, fontWeight: '700', lineHeight: 20 }}>
                 Tap an arrow when its path is clear. A blocked tap costs a heart.
               </Text>
             </View>
             <View style={{ gap: 16 }}>
-              <View style={[styles.meter, { backgroundColor: palette.soft }]}>
+              <View style={[styles.meter, { backgroundColor: activeBlitzTheme ? 'rgba(255,255,255,0.2)' : palette.soft }]}>
                 <View
                   style={[
                     styles.meterFill,
-                    { backgroundColor: soloTheme?.accent ?? colors.accent, width: `${total === 0 ? 0 : (cleared / total) * 100}%` },
+                    { backgroundColor: activeBlitzTheme ? palette.acc : soloTheme?.accent ?? colors.accent, width: `${total === 0 ? 0 : (cleared / total) * 100}%` },
                   ]}
                 />
               </View>
-              <Pressable accessibilityRole="button" onPress={pressHint} style={[styles.cta, { backgroundColor: palette.ink, flexDirection: 'row', gap: 8 }]}>
-                <Text style={[styles.ctaText, { color: palette.paper }]}>Hint · {hints}</Text>
+              <Pressable accessibilityRole="button" onPress={pressHint} style={[styles.cta, { backgroundColor: activeBlitzTheme ? palette.acc : palette.ink, flexDirection: 'row', gap: 8 }]}>
+                <Text style={[styles.ctaText, { color: activeBlitzTheme ? '#FFFDF8' : palette.paper }]}>Hint · {hints}</Text>
               </Pressable>
             </View>
           </View>
           <View
-            style={[desk.gameStage, { backgroundColor: soloTheme?.stage ?? colors.bg }]}
+            style={[desk.gameStage, { backgroundColor: activeBlitzTheme ? 'transparent' : soloTheme?.stage ?? colors.bg }]}
             onLayout={(event) => setBox({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
           >
             {!daily && soloTheme ? <SoloBoardTop theme={soloTheme} /> : null}
@@ -5321,18 +5462,31 @@ function Game({
     <View
       style={[
         styles.pad,
-        { flex: 1, paddingBottom: 8, position: 'relative', backgroundColor: soloTheme?.stage ?? colors.bg },
+        {
+          flex: 1,
+          paddingBottom: 8,
+          position: 'relative',
+          overflow: 'hidden',
+          backgroundColor: activeBlitzTheme
+            ? THEME_INSTANT_BG[activeBlitzTheme.id]
+            : soloTheme?.stage ?? colors.bg,
+        },
       ]}
     >
+      {activeBlitzTheme ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <activeBlitzTheme.Bg width={winWidth} height={winHeight} celebrating={false} />
+        </View>
+      ) : null}
       <GameChromeIntro introKey={introKey}>
         <View style={styles.bar}>
-          <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.chip, { backgroundColor: palette.soft }]}>
-            <Text style={[styles.chipText, { color: palette.ink }]}>←</Text>
+          <Pressable accessibilityRole="button" onPress={requestBack} style={[styles.chip, { backgroundColor: activeBlitzTheme ? 'rgba(255,255,255,0.18)' : palette.soft }]}>
+            <Text style={[styles.chipText, { color: activeBlitzTheme ? '#FFFDF8' : palette.ink }]}>←</Text>
           </Pressable>
           <View style={{ alignItems: 'center', flex: 1, paddingHorizontal: 6 }}>
-            <Text style={{ color: palette.ink, fontWeight: '800', fontSize: 18 }}>{daily ? '📅 Daily' : `Level ${levelNumber}`}</Text>
+            <Text style={{ color: activeBlitzTheme ? '#FFFDF8' : palette.ink, fontWeight: '800', fontSize: 18 }}>{daily ? '📅 Daily' : `Level ${levelNumber}`}</Text>
           </View>
-          <HeartMeter hearts={hearts} maxHearts={SOLO_HEARTS} impact={heartImpact} filledColor={palette.acc} emptyColor={palette.mute} size={20} />
+          <HeartMeter hearts={hearts} maxHearts={SOLO_HEARTS} impact={heartImpact} filledColor={palette.acc} emptyColor={activeBlitzTheme ? 'rgba(255,255,255,0.35)' : palette.mute} size={20} />
         </View>
         {timerEnabled ? (
           <View style={{ alignItems: 'center', gap: 4, paddingVertical: 4 }}>

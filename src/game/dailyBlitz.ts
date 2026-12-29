@@ -10,6 +10,53 @@ export const DAILY_BLITZ_THEME_LIST = [
 ] as const;
 export type DailyBlitzThemeId = (typeof DAILY_BLITZ_THEME_LIST)[number]['id'];
 export type DailyBlitzThemeMeta = (typeof DAILY_BLITZ_THEME_LIST)[number];
+
+/** Display order in Settings matching unlocked-first layout. */
+export const DAILY_BLITZ_SETTINGS_ORDER: readonly DailyBlitzThemeId[] = [
+  'festival',
+  'night-beach',
+  'dreamland',
+  'stranger-things',
+  'egypt-vault',
+  'knot-lock',
+  'deep-space',
+];
+
+/** Unlock requirements for Daily Blitz themes (first 3 open immediately). */
+export const DAILY_BLITZ_UNLOCK_RULES: Record<
+  DailyBlitzThemeId,
+  { level: number; multiplayer: number } | null
+> = {
+  festival: null,
+  'night-beach': null,
+  dreamland: null,
+  'stranger-things': { level: 10, multiplayer: 3 },
+  'egypt-vault': { level: 20, multiplayer: 6 },
+  'knot-lock': { level: 30, multiplayer: 10 },
+  'deep-space': { level: 40, multiplayer: 15 },
+};
+
+export function isDailyBlitzThemeUnlocked(
+  id: DailyBlitzThemeId,
+  soloLevel: number,
+  multiplayerCompleted: number,
+): boolean {
+  const rule = DAILY_BLITZ_UNLOCK_RULES[id];
+  if (!rule) return true;
+  return soloLevel >= rule.level || multiplayerCompleted >= rule.multiplayer;
+}
+
+export function dailyBlitzUnlockMessage(
+  id: DailyBlitzThemeId,
+  soloLevel: number,
+  multiplayerCompleted: number,
+): string {
+  const rule = DAILY_BLITZ_UNLOCK_RULES[id];
+  if (!rule) return 'Unlocked';
+  const levelsLeft = Math.max(0, rule.level - soloLevel);
+  const mpLeft = Math.max(0, rule.multiplayer - multiplayerCompleted);
+  return `Unlock at Lv ${rule.level} (${levelsLeft} left) or ${rule.multiplayer} multiplayer games (${mpLeft} left).`;
+}
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 // Local midnight start of the seven-theme cycle.
 const THEME_ROTATION_START_LOCAL_MS = new Date(2026, 11, 16, 0, 0, 0, 0).getTime();

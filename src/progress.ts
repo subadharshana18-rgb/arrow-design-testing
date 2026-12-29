@@ -3,10 +3,11 @@ import { useSyncExternalStore } from 'react';
 import { DAILY_BLITZ_THEME_LIST, type DailyBlitzThemeId } from './game/dailyBlitz';
 
 export type ThemeName = 'paper' | 'ink' | 'sage';
-export type DailyBlitzThemeChoice = 'auto' | DailyBlitzThemeId;
+export type DailyBlitzThemeChoice = 'off' | 'auto' | DailyBlitzThemeId;
 export type HolidayTheme = 'off' | 'christmas' | 'newYear';
 
 const VALID_DAILY_BLITZ_THEMES = new Set<string>([
+  'off',
   'auto',
   ...DAILY_BLITZ_THEME_LIST.map((t) => t.id),
 ]);
@@ -71,7 +72,7 @@ const initial: Progress = {
   leaderboardPromptOn: '',
   streakOn: '',
   theme: 'paper',
-  dailyBlitzTheme: 'auto',
+  dailyBlitzTheme: 'off',
   holidayTheme: 'off',
   stars: {},
   snd: true,

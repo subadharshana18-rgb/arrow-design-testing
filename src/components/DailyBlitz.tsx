@@ -362,6 +362,28 @@ const DAILY_THEME_ROTATION: readonly DailyThemeConfig[] = [
   DREAMLAND_THEME,       // Slot 6 -> Day 7, 14, 21...
 ];
 
+export function getDailyBlitzThemeConfig(id: DailyBlitzThemeId): DailyThemeConfig | undefined {
+  return DAILY_THEME_ROTATION.find((theme) => theme.id === id);
+}
+
+export function stopAllDailyBlitzAmbients(keepId?: DailyBlitzThemeId) {
+  if (keepId !== 'dreamland') stopDreamAmbient();
+  DAILY_THEME_ROTATION.forEach((theme) => {
+    if (theme.id === keepId) return;
+    if (theme.stopAmbient) void theme.stopAmbient();
+  });
+}
+
+export function startDailyBlitzThemeAmbient(id: DailyBlitzThemeId) {
+  stopAllDailyBlitzAmbients(id);
+  if (id === 'dreamland') {
+    startDreamAmbient();
+    return;
+  }
+  const config = getDailyBlitzThemeConfig(id);
+  if (config?.startAmbient) void config.startAmbient();
+}
+
 export type DailyBlitzResult = {
   completed: boolean;
   boardsCompleted: number;
@@ -462,7 +484,7 @@ function buildBoardCrackers(
   }
   return picked;
 }
-const THEME_INSTANT_BG: Record<DailyBlitzThemeId, string> = {
+export const THEME_INSTANT_BG: Record<DailyBlitzThemeId, string> = {
   festival: '#2B0D06',
   'stranger-things': '#1B0910',
   'egypt-vault': '#2A1D0B',
